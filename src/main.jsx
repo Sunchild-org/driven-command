@@ -20,3 +20,8 @@ initTheme();
   }
   render(<App />, document.getElementById('app'));
 })();
+
+/* Keep the app's files on the phone so it opens with no signal (see public/sw.js). */
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}

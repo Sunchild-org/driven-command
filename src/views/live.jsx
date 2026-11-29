@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast } from '../ui.jsx';
 import { savePriv } from '../lib/model.js';
-import { uid, today, pad, toMin, hm, diffMin, clean, num } from '../lib/util.js';
+import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { planFor, ensureDay, patchSession } from '../lib/plan.js';
 
 /*
@@ -79,18 +79,22 @@ export function Live({ prog, priv, readOnly }) {
   const peak = Math.max(0, ...(live.counts || []).map((c) => num(c.n)));
   const finished = !!live.ended;
 
-  const startNext = () => {
+  /* The item that "Start next item" would start (-1 when everything has started). */
+  const ti = next ? cur + 1 : cur < 0 ? 0 : now_ && !live.started[now_.id] ? cur : -1;
+  const startNext = () => startAt(nowHM());
+  const startOnTime = () => {
+    if (!items[ti] || toMin(items[ti].time) == null) { toast('This item has no planned time.', true); return; }
+    startAt(items[ti].time);
+  };
+  const startAt = (at) => {
     if (readOnly) return;
-    const ti = next ? cur + 1 : cur < 0 ? 0 : now_ && !live.started[now_.id] ? cur : -1;
     if (ti < 0) {
       /* nothing left to start: this is the end of the programme */
       if (!now_ || live.ended) return;
-      const at = nowHM();
       save({ ended: at }, withLog((d) => patchSession(d, t, now_.id, { ae: at })));
       return;
     }
     const target = items[ti];
-    const at = nowHM();
     const prev = items[ti - 1];
     save({ started: { ...live.started, [target.id]: at } }, withLog((d) => {
       let out = patchSession(d, t, target.id, { as: at });
@@ -106,6 +110,21 @@ export function Live({ prog, priv, readOnly }) {
       if (prev) out = patchSession(out, t, prev.id, { ae: '' });
       return out;
     }));
+  };
+  /* Set the real start (and end) of any item, for example when you were late tapping. */
+  const saveTimes = (r, start, end) => {
+    const i = items.findIndex((x) => x.id === r.id);
+    const prev = items[i - 1];
+    save({ started: { ...live.started, [r.id]: start || '' } }, withLog((d) => {
+      let out = patchSession(d, t, r.id, { as: start || '', ae: end || '' });
+      if (prev && start) out = patchSession(out, t, prev.id, { ae: start });
+      return out;
+    }));
+  };
+  const actualEnd = (r) => {
+    const d = (priv.days || []).find((x) => x.date === t);
+    const s = d && d.sessions.find((x) => x.pid === r.id);
+    return (s && s.ae) || '';
   };
   const setWho = (name) => {
     if (!now_) return;
@@ -123,7 +142,7 @@ export function Live({ prog, priv, readOnly }) {
         <span class="lbl">{finished ? 'All done' : now_ ? 'Now' : 'Not started'}</span>
         <div class="what">{now_ ? now_.item : 'Waiting for the first item'}</div>
         <div class="who">
-          {now_ ? [whoOf(now_), 'planned ' + hm(now_.time), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
+          {now_ ? [whoOf(now_), 'planned ' + span(now_.time, now_.end), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
         </div>
         {curDiff != null && curDiff !== 0 && <div class="slipnote">{curDiff > 0 ? 'Started ' + curDiff + ' min late' : 'Started ' + -curDiff + ' min early'}</div>}
       </div>
@@ -143,7 +162,7 @@ export function Live({ prog, priv, readOnly }) {
         <div class="upnext">
           <span class="lbl">Up next</span>
           <b>{next.item}</b>
-          <span class="mute small">{[whoOf(next), hm(next.time)].filter(Boolean).join(' · ')}</span>
+          <span class="mute small">{[whoOf(next), span(next.time, next.end)].filter(Boolean).join(' · ')}</span>
         </div>
       )}
 
@@ -152,6 +171,12 @@ export function Live({ prog, priv, readOnly }) {
           <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : finished ? 'Ended ' + hm(live.ended) : 'End programme'}</button>
           <button onClick={() => setSheet('issue')}><Icon n="flag" />Log issue</button>
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
+        </div>
+      )}
+      {!readOnly && ti >= 0 && items[ti] && (
+        <div class="row" style="margin-top:8px;gap:16px">
+          {items[ti].time && <button class="lnk" onClick={startOnTime}>Started on time ({hm(items[ti].time)})</button>}
+          <button class="lnk" onClick={() => setSheet({ times: items[ti] })}>Set start time</button>
         </div>
       )}
       {!readOnly && now_ && (
@@ -168,19 +193,36 @@ export function Live({ prog, priv, readOnly }) {
           const d = st ? diffMin(r.time, st) : null;
           const state = i === cur ? 'on' : i < cur ? 'past' : '';
           return (
-            <div class={'li static runrow ' + state}>
+            <div class={'li static runrow ' + state} style={readOnly ? '' : 'cursor:pointer'} onClick={() => !readOnly && setSheet({ times: r })}>
               <span class="rt">{hm(r.time) || '-'}</span>
-              <span class="grow"><span class="t">{r.item}</span><div class="s">{whoOf(r)}</div></span>
+              <span class="grow"><span class="t">{r.item}</span><div class="s">{[whoOf(r), r.end ? 'to ' + hm(r.end) : ''].filter(Boolean).join(' · ')}</div></span>
               {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : i === cur ? <span class="badge gold">Now</span> : null}
             </div>
           );
         })}
       </div>
 
+      {sheet && sheet.times && <TimesSheet r={sheet.times} started={live.started[sheet.times.id] || ''} ended={actualEnd(sheet.times)} onSave={(a, b) => { saveTimes(sheet.times, a, b); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
       {sheet === 'count' && <CountSheet live={live} onSave={(c) => save({ counts: c })} onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+/** Set when an item really started and ended. Use the planned time with one tap. */
+function TimesSheet({ r, started, ended, onSave, onClose }) {
+  const [a, setA] = useState(started || '');
+  const [b, setB] = useState(ended || '');
+  return (
+    <Sheet title={r.item} onClose={onClose}>
+      <p class="small mute">Planned {span(r.time, r.end) || 'no time set'}. Fix the real times here if you were late tapping.</p>
+      <label class="f">Started at<input type="time" value={a} onInput={(e) => setA(e.target.value)} /></label>
+      {r.time && <button class="lnk" onClick={() => setA(r.time)}>Use the planned start ({hm(r.time)})</button>}
+      <label class="f" style="margin-top:10px">Ended at (optional)<input type="time" value={b} onInput={(e) => setB(e.target.value)} /></label>
+      {r.end && <button class="lnk" onClick={() => setB(r.end)}>Use the planned end ({hm(r.end)})</button>}
+      <button class="btn pri block" style="margin-top:14px" onClick={() => onSave(a, b)}>Save times</button>
+    </Sheet>
   );
 }
 

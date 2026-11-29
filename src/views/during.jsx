@@ -18,16 +18,18 @@ function ItemsEditor({ items, onSave }) {
       {items.map((r, i) => (
         <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
           <div class="row">
-            <div style="width:110px;flex:none"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
-            <div class="grow"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
+            <div style="width:116px;flex:none"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
+            <span class="small mute">to</span>
+            <div style="width:116px;flex:none"><Text type="time" value={r.end} onSave={(v) => onSave(arr.set(items, i, { end: v }))} /></div>
           </div>
+          <div style="margin-top:6px"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           <div class="row" style="margin-top:6px">
             <div class="grow"><Text value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
             <RowTools i={i} n={items.length} onMove={(i, d) => onSave(arr.move(items, i, d))} onDel={(i) => onSave(arr.del(items, i))} />
           </div>
         </div>
       ))}
-      <div class="btns"><button class="btn sm" onClick={() => onSave([...items, { id: uid(), time: '', item: '', who: '' }])}>+ Add item</button><button class="btn sm" onClick={() => setPaste(true)}>Paste a list</button></div>
+      <div class="btns"><button class="btn sm" onClick={() => onSave([...items, { id: uid(), time: '', end: '', item: '', who: '' }])}>+ Add item</button><button class="btn sm" onClick={() => setPaste(true)}>Paste a list</button></div>
       {paste && <PasteRun onClose={() => setPaste(false)} onAdd={(x) => { onSave([...items, ...x]); setPaste(false); }} />}
     </div>
   );
@@ -47,7 +49,7 @@ export function ReadItems({ items, me, now }) {
       const mine = me && isMeIn(r.who, me);
       return (
         <div class={'li static' + (mine ? ' mine' : '')}>
-          <span class="b6 nowrap" style="width:72px">{hm(r.time)}</span>
+          <span class="b6 nowrap" style="width:72px">{hm(r.time)}{r.end ? <div class="s mute" style="font-weight:400">to {hm(r.end)}</div> : null}</span>
           <span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span>
           {i === cur ? <span class="badge gold">Now</span> : mine ? <span class="badge good">You</span> : null}
         </div>
@@ -212,16 +214,20 @@ export function RunSheet({ prog, priv, readOnly }) {
 function PasteRun({ onClose, onAdd }) {
   const [t, setT] = useState('');
   const parse = () => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-    const m = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
-    let time = '', rest = l;
-    if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; time = String(h).padStart(2, '0') + ':' + m[2]; rest = l.slice(m[0].length); }
+    const to24 = (hh, mm, ap) => { let h = +hh; ap = (ap || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return String(h).padStart(2, '0') + ':' + mm; };
+    /* "10:00-10:30 Opening prayer" has a start and an end; "10:00 Opening prayer" has only a start */
+    const rg = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
+    const m = rg || /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
+    let time = '', end = '', rest = l;
+    if (rg) { time = to24(rg[1], rg[2], rg[3] || rg[6]); end = to24(rg[4], rg[5], rg[6]); rest = l.slice(rg[0].length); }
+    else if (m) { time = to24(m[1], m[2], m[3]); rest = l.slice(m[0].length); }
     rest = rest.replace(/^\d{1,2}[:.]\d{2}\s*(am|pm)?\s*[-–]\s*/i, '');
     const [item, who] = rest.split(/\s+[-–|]\s+|\s*\|\s*/);
-    return { id: uid(), time, item: clean(item), who: clean(who || '') };
+    return { id: uid(), time, end, item: clean(item), who: clean(who || '') };
   });
   return (
     <Sheet title="Paste a run order" onClose={onClose}>
-      <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00 Opening prayer - Bro. Tunde</b>.</p>
+      <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00-10:30 Opening prayer - Bro. Tunde</b>. The end time is optional.</p>
       <textarea rows="8" value={t} onInput={(e) => setT(e.target.value)} />
       <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length || ''} items</button>
     </Sheet>

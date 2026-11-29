@@ -46,16 +46,16 @@ export async function importBackup(data, { includeMembers = false } = {}) {
 function planFromOldDays(o) {
   const tidy = (x) => clean(x).replace(/[.\s]+$/, '');
   const multi = !!o.date && !!o.end && o.end > o.date;
-  const days = (o.days || []).map((d, di) => ({ di, date: d.d || '', label: d.l || '', items: (d.s || []).map((x, si) => ({ si, time: x.ps || '', item: tidy(x.t), who: tidy(x.who) })).filter((x) => x.item) }));
+  const days = (o.days || []).map((d, di) => ({ di, date: d.d || '', label: d.l || '', items: (d.s || []).map((x, si) => ({ si, time: x.ps || '', end: x.pe || '', item: tidy(x.t), who: tidy(x.who) })).filter((x) => x.item) }));
   const filled = days.filter((d) => d.items.length);
   const pids = (o.days || []).map((d) => (d.s || []).map(() => uid()));
   const out = { runOrder: [], specialDays: [], leaders: {}, pids };
   if (!filled.length) return out;
-  const sig = (d) => d.items.map((x) => x.time + '|' + lower(x.item)).join(';');
+  const sig = (d) => d.items.map((x) => x.time + '-' + x.end + '|' + lower(x.item)).join(';');
   let best = filled[0], bestN = 0;
   filled.forEach((d) => { const n = filled.filter((x) => sig(x) === sig(d)).length; if (n > bestN) { best = d; bestN = n; } });
   const usualIds = best.items.map(() => uid());
-  out.runOrder = best.items.map((x, i) => ({ id: usualIds[i], time: x.time, item: x.item, who: multi ? '' : x.who }));
+  out.runOrder = best.items.map((x, i) => ({ id: usualIds[i], time: x.time, end: x.end, item: x.item, who: multi ? '' : x.who }));
   filled.forEach((d) => {
     if (!multi) { d.items.forEach((x, i) => { out.pids[d.di][x.si] = usualIds[i]; }); return; }
     if (sig(d) === sig(best)) {
@@ -64,7 +64,7 @@ function planFromOldDays(o) {
         if (x.who) { out.leaders[d.date] = { ...(out.leaders[d.date] || {}), [usualIds[i]]: x.who }; }
       });
     } else {
-      const items = d.items.map((x) => { const id = uid(); out.pids[d.di][x.si] = id; return { id, time: x.time, item: x.item, who: x.who }; });
+      const items = d.items.map((x) => { const id = uid(); out.pids[d.di][x.si] = id; return { id, time: x.time, end: x.end, item: x.item, who: x.who }; });
       out.specialDays.push({ id: uid(), date: d.date, label: d.label, items });
     }
   });

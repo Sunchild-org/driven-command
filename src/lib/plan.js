@@ -28,7 +28,7 @@ export function planFor(prog, priv, date) {
   else if (usual.length) { base = usual; src = 'usual'; }
   else {
     const d = ((priv && priv.days) || []).find((x) => x.date === date);
-    base = d ? d.sessions.filter((s) => clean(s.title)).map((s) => ({ id: s.pid || s.id, time: s.ps, item: s.title, who: s.who })) : [];
+    base = d ? d.sessions.filter((s) => clean(s.title)).map((s) => ({ id: s.pid || s.id, time: s.ps, end: s.pe, item: s.title, who: s.who })) : [];
     src = 'daylog';
   }
   const items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: lead[r.id] ? lead[r.id] : r.who || '', usualWho: r.who || '' }));
@@ -46,7 +46,7 @@ export function ensureDay(days, date, items, label) {
   const ses = (d.sessions || []).filter((s) => clean(s.title) || s.as || s.ae).map((s) => ({ ...s }));
   items.forEach((r, i) => {
     const at = ses.findIndex((s) => s.pid === r.id || (!s.pid && s.title === r.item && s.ps === r.time));
-    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: r.time || '', pe: items[i + 1] ? items[i + 1].time || '' : '', as: '', ae: '', note: '' });
+    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: r.time || '', pe: r.end || (items[i + 1] ? items[i + 1].time || '' : ''), as: '', ae: '', note: '' });
     else ses[at].pid = r.id;
   });
   d.sessions = ses;

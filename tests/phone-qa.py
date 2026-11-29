@@ -82,6 +82,15 @@ async def main():
         await pg.locator('input[type=number]').fill('120'); await pg.get_by_role('button',name='Save').click(); await pg.wait_for_timeout(400)
         rec('Live: headcount saved', await pg.get_by_text('Headcount (120)').count()==1)
         await ctx.close()
+        # on-time start and editing a start time
+        ctx,pg,errs=await newpage(b,'owner','midnight')
+        await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(1000)
+        await pg.get_by_text('Sola Scriptura (sample)').first.click(); await pg.wait_for_timeout(700)
+        await pg.get_by_text('Started on time').click(); await pg.wait_for_timeout(500)
+        rec('Live: Started on time marks the item on time', await pg.locator('.runrow .badge', has_text='On time').count()>=1)
+        await pg.locator('.runrow').first.click(); await pg.wait_for_timeout(400)
+        rec('Live: tapping an item opens its times', await pg.get_by_text('Started at').count()==1 and await pg.get_by_role('button',name='Save times').count()==1)
+        await ctx.close()
         # live fills the day log + led-by-someone-else
         ctx,pg,errs=await newpage(b,'owner','midnight')
         await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(1000)
@@ -103,6 +112,7 @@ async def main():
         rec('Run sheet: multi-day shows Usual/Special/Leaders', all([await pg.get_by_role('tab',name=n).count()==1 for n in ['Usual day','Special days','Leaders']]))
         await pg.get_by_text('+ Add item').first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_placeholder('Item (e.g. Word session)').first.fill('Teaching'); await pg.wait_for_timeout(900)
+        rec('Run sheet: each item has a start and an end time', await pg.locator('input[type=time]').count()>=2)
         await pg.get_by_role('tab',name='Leaders').click(); await pg.wait_for_timeout(500)
         rec('Leaders: grid has a row for every day', await pg.get_by_placeholder('Who leads?').count()==7, str(await pg.get_by_placeholder('Who leads?').count()))
         await pg.get_by_placeholder('Who leads it?').fill('Sir Ezra'); await pg.get_by_role('button',name='Fill empty days').click(); await pg.wait_for_timeout(900)

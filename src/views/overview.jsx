@@ -1,6 +1,7 @@
 import { useApp, Empty, Sec, Meter, YearBadge } from '../ui.jsx';
 import { useCol, useDocs, useOpenTasks } from '../lib/hooks.js';
 import { P, checkpoint } from '../lib/model.js';
+import { LiveCard } from './livecard.jsx';
 import { today, addDays, range, rel, plural, num } from '../lib/util.js';
 
 /** Read-only view for leadership (CEC, Setman): progress and finished reports. */
@@ -29,8 +30,9 @@ export function Overview() {
         <div class="stat"><b>{upcoming.length}</b><span>Coming up</span></div>
         <div class="stat"><b>{tasks.filter((x) => x.status !== 'done').length}</b><span>Open tasks</span></div>
       </div>
+      {upcoming.filter((p) => p.start <= t).map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
       <Sec title="Coming up" />
-      {!upcoming.length ? <Empty title="Nothing scheduled" /> : <div class="stack">{upcoming.slice(0, 6).map((p) => {
+      {!upcoming.filter((p) => p.start > t).length ? <Empty title="Nothing else scheduled" /> : <div class="stack">{upcoming.filter((p) => p.start > t).slice(0, 6).map((p) => {
         const cp = checkpoint(p, privOf(p.id));
         return (
           <a class="card tap" href={'#/programmes/' + p.id} style="text-decoration:none;color:inherit">

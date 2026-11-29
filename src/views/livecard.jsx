@@ -1,0 +1,54 @@
+import { todayItems } from '../lib/plan.js';
+import { today, hm, toMin } from '../lib/util.js';
+import { isMeIn } from './during.jsx';
+
+/** Where the day stands: before the first item, running, or finished. Uses Live taps when we can see them, else the clock. */
+export function dayState(items, live, nowMin) {
+  const started = (live && live.started) || {};
+  const tapped = items.map((r, i) => (started[r.id] ? i : -1)).filter((i) => i >= 0);
+  let cur = tapped.length ? Math.max(...tapped) : -1;
+  if (!tapped.length) items.forEach((r, i) => { const m = toMin(r.time); if (m != null && m <= nowMin) cur = i; });
+  const now = cur >= 0 ? items[cur] : null;
+  const next = items[cur + 1] || null;
+  const nowEnd = now && toMin(now.end);
+  let state = now ? 'on' : 'before';
+  if (live && live.ended) state = 'done';
+  else if (now && !next && !tapped.length) {
+    /* by the clock: the last item ends at its end time, or an hour after it starts if it has none */
+    const fin = nowEnd != null ? nowEnd : toMin(now.time) != null ? toMin(now.time) + 60 : null;
+    if (fin != null && nowMin >= fin) state = 'done';
+  }
+  const nm = next && toMin(next.time);
+  const until = nm != null ? (nm - nowMin + 1440) % 1440 : null;
+  const behind = now && started[now.id] && toMin(now.time) != null ? ((toMin(started[now.id]) - toMin(now.time) + 1440 + 720) % 1440) - 720 : 0;
+  return { cur, now, next, state, until, behind };
+}
+
+const inMin = (u) => (u == null || u > 90 ? '' : u < 1 ? ' (in under a minute)' : ' (in ' + u + ' min)');
+
+/** The event-day card on everyone's home screen. priv is null for directors (they only see the published plan). */
+export function LiveCard({ p, priv, me, href }) {
+  const t = today();
+  const pl = todayItems(p, priv, t);
+  const items = pl.items;
+  const live = priv && priv.live && priv.live.date === t ? priv.live : null;
+  const d = new Date();
+  const s = dayState(items, live, d.getHours() * 60 + d.getMinutes());
+  const on = s.state === 'on';
+  const mine = me ? items.filter((r, i) => i >= Math.max(s.cur, 0) && isMeIn(r.who, me) && s.state !== 'done') : [];
+  const sub = s.state === 'done' ? (live && live.ended ? 'Ended ' + hm(live.ended) : 'Finished for today')
+    : on ? 'Happening now'
+    : 'Happening today';
+  return (
+    <a class={'evcard' + (on ? ' islive' : '')} href={href || '#/programmes/' + p.id} style="display:block;text-decoration:none;margin:14px 0 12px">
+      <div class="top-row">
+        <span class="grow"><span class="nm">{p.name}</span><span class="meta">{sub}</span></span>
+        {on ? <span class="livebadge"><i></i>{pl.title ? 'LIVE · ' + pl.title : 'LIVE'}</span> : <span class="badge gold">{pl.title || (s.state === 'done' ? 'Done' : 'Today')}</span>}
+      </div>
+      {on && <div class="nowbig">{s.now.item}{s.now.who ? <small> · {s.now.who}</small> : null}</div>}
+      {s.state !== 'done' && s.next && <div class="small meta" style="margin-top:8px">Next: {s.next.item} at {hm(s.next.time)}{inMin(s.until)}</div>}
+      {on && s.behind >= 5 && <div class="behind">Running {s.behind} min behind</div>}
+      {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
+    </a>
+  );
+}

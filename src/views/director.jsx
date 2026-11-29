@@ -7,6 +7,7 @@ import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
+import { LiveCard } from './livecard.jsx';
 import { isMulti, planFor, eventDates as eventDatesOf } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
@@ -63,7 +64,7 @@ export function MyTasks() {
         <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
       </div>
 
-      {happening.map((e) => <HappeningCard e={e} me={name} />)}
+      {happening.map((e) => <LiveCard p={e} priv={null} me={name} />)}
 
       {prayers.length > 0 && (<>
         <Sec title="Your prayer slots"><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
@@ -249,28 +250,3 @@ export function DirectorEvent({ prog }) {
 }
 
 /** For a director on the day of an event: what is running now, and one tap to the run order. */
-function HappeningCard({ e, me }) {
-  const pl = planFor(e, null, today());
-  const items = pl.items;
-  const d = new Date();
-  const m = d.getHours() * 60 + d.getMinutes();
-  let cur = -1;
-  items.forEach((r, i) => { const t = toMinutes(r.time); if (t != null && t <= m) cur = i; });
-  const now = cur >= 0 ? items[cur] : null;
-  const next = items[cur + 1];
-  const nm = next && toMinutes(next.time);
-  const until = nm != null ? ((nm - m + 1440) % 1440) : null;
-  const mine = items.filter((r) => isMeIn(r.who, me));
-  return (
-    <a class="evcard islive" href={'#/programmes/' + e.id} style="display:block;text-decoration:none;margin-top:14px">
-      <div class="top-row">
-        <span class="grow"><span class="nm">{e.name}</span>
-          <span class="meta">{now ? 'Happening now' : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
-        <span class="livebadge"><i></i>{pl.title ? 'LIVE · ' + pl.title : 'LIVE'}</span>
-      </div>
-      {now && <div class="nowbig">{now.item}{now.who ? <small> · {now.who}</small> : null}</div>}
-      {next && <div class="small meta" style="margin-top:8px">Next: {next.item} at {hm(next.time)}{until != null && until <= 90 ? ' (in ' + until + ' min)' : ''}</div>}
-      {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
-    </a>
-  );
-}

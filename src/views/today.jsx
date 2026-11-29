@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
-import { todayItems } from '../lib/plan.js';
+import { LiveCard } from './livecard.jsx';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
@@ -53,7 +53,7 @@ export function Today() {
         <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
       </div>
 
-      {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
+      {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
 
       <Sec title="Needs you" count={needs.length || null} />
       {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
@@ -164,34 +164,3 @@ function NextEvent({ p, priv, then }) {
   </>);
 }
 
-/** Shown on the day of an event: what is running now, and one tap into Live mode. */
-function LiveCard({ p, priv }) {
-  const t = today();
-  const pl = todayItems(p, priv, t);
-  const items = pl.items;
-  const live = priv && priv.live && priv.live.date === t ? priv.live : { started: {} };
-  const d = new Date();
-  const nowMin = d.getHours() * 60 + d.getMinutes();
-  const tapped = items.map((r, i) => (live.started[r.id] ? i : -1)).filter((i) => i >= 0);
-  let cur = tapped.length ? Math.max(...tapped) : -1;
-  if (!tapped.length) items.forEach((r, i) => { const m = toMin(r.time); if (m != null && m <= nowMin) cur = i; });
-  const now = cur >= 0 ? items[cur] : null;
-  const next = items[cur + 1];
-  const nm = next && toMin(next.time);
-  const until = nm != null ? ((nm - nowMin + 1440) % 1440) : null;
-  const nowEnd = now && toMin(now.end);
-  const behind = now && live.started[now.id] && toMin(now.time) != null ? ((toMin(live.started[now.id]) - toMin(now.time) + 1440 + 720) % 1440) - 720 : 0;
-  const isLive = !live.ended;
-  return (
-    <a class={'evcard' + (isLive ? ' islive' : '')} href={'#/programmes/' + p.id + '?s=during&t=live'} style="display:block;text-decoration:none;margin-bottom:12px">
-      <div class="top-row">
-        <span class="grow"><span class="nm">{p.name}</span>
-          <span class="meta">{live.ended ? 'Ended ' + hm(live.ended) : now ? (isLive ? 'Happening now' : 'Last: ' + now.item) : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
-        {isLive ? <span class="livebadge"><i></i>LIVE{pl.title ? ' · ' + pl.title : ''}</span> : <span class="badge gold">{pl.title || 'Done'}</span>}
-      </div>
-      {isLive && now && <div class="nowbig">{now.item}{now.who ? <small> · {now.who}</small> : null}</div>}
-      <div class="small meta" style="margin-top:8px">{next ? 'Next: ' + next.item + ' at ' + hm(next.time) + (until != null && until <= 90 ? ' (in ' + (until < 1 ? 'under a minute' : until + ' min') + ')' : '') : 'Open Live mode'} · tap to open</div>
-      {isLive && behind >= 5 && <div class="behind">Running {behind} min behind</div>}
-    </a>
-  );
-}

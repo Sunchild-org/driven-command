@@ -48,6 +48,12 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 - **Opens with no signal**: a service worker (`public/sw.js`) keeps the app's files on the phone. Bump `CACHE` in it if you ever need to force a clean reload.
 - **Lighter loading**: Today, Teams and Overview read only open or recent tasks and recent events.
 - **Old Hub import** turns a several-day event's sessions into a usual day, special days and leaders.
+- **Day titles** (type "Prayerthon" for any day), **end times** per session, and **Started on time / Set start time** in Live mode.
+- **Adjust today** in Live mode: move sessions up or down, push the remaining times, edit, remove or add, for today only. The Day log keeps the run sheet's planned times and records the real ones.
+- **One Live card for everyone** (owner, directors, leadership): red LIVE badge, running item, next item with countdown, "running N min behind". Calm before the event and after it.
+- **Directors see live changes** through a small `board` on the published event (order, leaders, start times). No private data is shared.
+- **Night programmes** stay live until 4am unless you tap End programme.
+- Tests: `tests/phone-qa.py` (phone checks), `tests/live-states.py` (times of day, night programmes), `tests/live-share.py` (director sees the owner's changes).
 
 ## Demo mode
 

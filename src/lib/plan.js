@@ -58,3 +58,45 @@ export function ensureDay(days, date, items, label) {
 export function patchSession(days, date, itemId, patch) {
   return days.map((d) => (d.date !== date ? d : { ...d, sessions: d.sessions.map((s) => (s.pid === itemId ? { ...s, ...patch } : s)) }));
 }
+
+/* ---- changing the order of a day while it runs ---- */
+import { toMin, fromMin } from './util.js';
+
+/** Today's list: the plan, unless Live mode has adjusted it for today. */
+export function todayItems(prog, priv, date) {
+  const p = planFor(prog, priv, date);
+  const lv = priv && priv.live;
+  if (lv && lv.date === date && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)), adjusted: true };
+  return { ...p, adjusted: false };
+}
+
+const lengthOf = (a, next) => {
+  const s = toMin(a.time), e = toMin(a.end), n = next ? toMin(next.time) : null;
+  if (s != null && e != null) return (e - s + 1440) % 1440;
+  if (s != null && n != null) return (n - s + 1440) % 1440;
+  return null;
+};
+
+/** Swap item i with the one after it. Each keeps its own length, and the times are worked out again. */
+export function swapNext(items, i) {
+  if (i < 0 || i >= items.length - 1) return items;
+  const a = items[i], b = items[i + 1], after = items[i + 2];
+  const start = toMin(a.time);
+  const out = items.slice();
+  if (start == null) { out[i] = b; out[i + 1] = a; return out; }
+  const lenA = lengthOf(a, b), lenB = lengthOf(b, after);
+  const nb = { ...b, time: fromMin(start), end: b.end && lenB != null ? fromMin(start + lenB) : b.end ? b.end : '' };
+  const aStart = lenB != null ? start + lenB : toMin(b.time) != null ? toMin(b.time) : start;
+  const na = { ...a, time: fromMin(aStart), end: a.end && lenA != null ? fromMin(aStart + lenA) : a.end ? a.end : '' };
+  out[i] = nb; out[i + 1] = na;
+  return out;
+}
+
+/** Push every item from index `from` onwards later (or earlier) by `mins`. */
+export function shiftFrom(items, from, mins) {
+  return items.map((r, i) => {
+    if (i < from) return r;
+    const s = toMin(r.time), e = toMin(r.end);
+    return { ...r, time: s != null ? fromMin(s + mins) : r.time, end: e != null ? fromMin(e + mins) : r.end };
+  });
+}

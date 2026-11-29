@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
-import { planFor } from '../lib/plan.js';
+import { todayItems } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
@@ -167,7 +167,7 @@ function NextEvent({ p, priv, then }) {
 /** Shown on the day of an event: what is running now, and one tap into Live mode. */
 function LiveCard({ p, priv }) {
   const t = today();
-  const pl = planFor(p, priv, t);
+  const pl = todayItems(p, priv, t);
   const items = pl.items;
   const live = priv && priv.live && priv.live.date === t ? priv.live : { started: {} };
   const d = new Date();

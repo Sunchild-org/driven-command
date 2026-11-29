@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, Icon, Sheet, Empty, toast } from '../ui.jsx';
+import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
 import { savePriv } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
-import { planFor, ensureDay, patchSession } from '../lib/plan.js';
+import { todayItems, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -28,7 +28,7 @@ const clock = (secs) => {
 export function Live({ prog, priv, readOnly }) {
   const { name } = useApp();
   const t = today();
-  const plan = planFor(prog, priv, t);
+  const plan = todayItems(prog, priv, t);
   const items = plan.items;
   const live = priv.live && priv.live.date === t ? priv.live : { date: t, started: {}, counts: [], who: {} };
   const whoOf = (r) => (live.who && live.who[r.id]) || r.who;
@@ -173,6 +173,11 @@ export function Live({ prog, priv, readOnly }) {
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
         </div>
       )}
+      {!readOnly && (
+        <div class="row" style="margin-top:8px;gap:16px">
+          <button class="lnk" onClick={() => setSheet('adjust')}>Adjust today{plan.adjusted ? ' (changed)' : ''}</button>
+        </div>
+      )}
       {!readOnly && ti >= 0 && items[ti] && (
         <div class="row" style="margin-top:8px;gap:16px">
           {items[ti].time && <button class="lnk" onClick={startOnTime}>Started on time ({hm(items[ti].time)})</button>}
@@ -203,10 +208,55 @@ export function Live({ prog, priv, readOnly }) {
       </div>
 
       {sheet && sheet.times && <TimesSheet r={sheet.times} started={live.started[sheet.times.id] || ''} ended={actualEnd(sheet.times)} onSave={(a, b) => { saveTimes(sheet.times, a, b); setSheet(null); }} onClose={() => setSheet(null)} />}
+      {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} adjusted={plan.adjusted} onChange={(x) => save({ items: x })} onReset={() => { save({ items: null }); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
       {sheet === 'count' && <CountSheet live={live} onSave={(c) => save({ counts: c })} onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+/** Change today's order: move, shift the times, edit, remove or add. Items that have started are locked. */
+function AdjustSheet({ items, started, adjusted, onChange, onReset, onClose }) {
+  const [edit, setEdit] = useState(-1);
+  const locked = (i) => !!started[items[i].id];
+  const firstOpen = items.findIndex((r) => !started[r.id]);
+  const move = (i) => onChange(swapNext(items, i));
+  const shift = (m) => { if (firstOpen < 0) return; onChange(shiftFrom(items, firstOpen, m)); toast(m > 0 ? 'Pushed everything later by ' + m + ' min.' : 'Brought everything forward by ' + -m + ' min.'); };
+  const patch = (i, v) => onChange(items.map((r, j) => (j === i ? { ...r, ...v } : r)));
+  const add = () => {
+    const last = items[items.length - 1];
+    onChange([...items, { id: uid(), time: last ? last.end || last.time || '' : '', end: '', item: 'New item', who: '' }]);
+    setEdit(items.length);
+  };
+  return (
+    <Sheet title="Adjust today" onClose={onClose}>
+      <p class="small mute">This changes today only. The usual plan and what directors see are not touched. Items that have already started are locked.</p>
+      <b class="small">Push everything not started yet</b>
+      <div class="btns" style="margin:6px 0 12px">{[-5, 5, 10, 15].map((m) => <button class="btn sm" onClick={() => shift(m)}>{m > 0 ? '+' + m : m} min</button>)}</div>
+      {items.map((r, i) => (
+        <div style="border-top:1px solid var(--line);padding:8px 0" key={r.id}>
+          <div class="row">
+            <span class="grow"><b>{r.item}</b><div class="small mute">{[hm(r.time) && span(r.time, r.end), r.who].filter(Boolean).join(' · ')}{locked(i) ? ' · started' : ''}</div></span>
+            {!locked(i) && (<>
+              <button class="icon" aria-label={'Move ' + r.item + ' down'} disabled={i === items.length - 1} onClick={() => move(i)}><Icon n="down" /></button>
+              <button class="icon" aria-label={'Move ' + r.item + ' up'} disabled={i === 0 || locked(i - 1)} onClick={() => move(i - 1)}><Icon n="up" /></button>
+              <button class="icon" aria-label={'Edit ' + r.item} onClick={() => setEdit(edit === i ? -1 : i)}><Icon n="edit" /></button>
+              <button class="icon" aria-label={'Remove ' + r.item} onClick={() => { onChange(items.filter((_, j) => j !== i)); setEdit(-1); }}><Icon n="trash" /></button>
+            </>)}
+          </div>
+          {edit === i && !locked(i) && (
+            <div style="margin-top:8px">
+              <div class="row"><div style="width:116px;flex:none"><Text type="time" value={r.time} onSave={(v) => patch(i, { time: v })} /></div><span class="small mute">to</span><div style="width:116px;flex:none"><Text type="time" value={r.end} onSave={(v) => patch(i, { end: v })} /></div></div>
+              <div style="margin-top:6px"><Text value={r.item} onSave={(v) => patch(i, { item: v })} /></div>
+              <div style="margin-top:6px"><Text value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
+            </div>
+          )}
+        </div>
+      ))}
+      <div class="btns"><button class="btn sm" onClick={add}>+ Add an item</button>{adjusted && <button class="btn sm ghost dng" onClick={onReset}>Back to the plan</button>}</div>
+      <button class="btn pri block" style="margin-top:12px" onClick={onClose}>Done</button>
+    </Sheet>
   );
 }
 

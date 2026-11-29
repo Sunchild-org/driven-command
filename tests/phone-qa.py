@@ -108,6 +108,15 @@ async def main():
         await pg.get_by_text('+ Add a special day').click(); await pg.wait_for_timeout(500)
         rec('Special days: can add one', await pg.get_by_text('Remove this special day').count()==1)
         await ctx.close()
+        # today: live card, then line, unavailable warning
+        ctx,pg,errs=await newpage(b,'owner','midnight')
+        await pg.goto(BASE+'#/today'); await pg.wait_for_timeout(900)
+        rec('Today: Live card shows on an event day', await pg.locator('a.evcard').filter(has_text='Sola Scriptura').count()==1)
+        rec('Today: warns when a rota person is unavailable', await pg.locator('.warn').filter(has_text='is unavailable').count()==1)
+        rec('Today: "Then:" line shows the event after', await pg.get_by_text('Then:').count()==1)
+        await pg.locator('a.evcard').filter(has_text='Sola Scriptura').click(); await pg.wait_for_timeout(700)
+        rec('Today: Live card opens Live mode', await pg.locator('.now').count()==1)
+        await ctx.close()
         # rota
         ctx,pg,errs=await newpage(b,'owner','midnight')
         await pg.goto(BASE+'#/rhythms'); await pg.wait_for_timeout(900)

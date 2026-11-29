@@ -1,15 +1,17 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
-import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
-import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
+import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
+import { planFor } from '../lib/plan.js';
+import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
 export function Today() {
-  const { name, settings, members } = useApp();
+  const { name, settings, members, full } = useApp();
   const [tasks] = useRecentTasks(3);
   const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
   const [prayers] = useCol('prayers', [['date', '>=', addDays(today(), -1)]]);
+  const [unav] = useCol(full ? 'unavailable' : null, [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const t = today(), wk = addDays(t, 7);
@@ -27,6 +29,13 @@ export function Today() {
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
   const needs = [...flagged, ...overdue];
+  /* People on the rota who have marked themselves unavailable for that day (today and the next 3 days). */
+  const clashes = [];
+  prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3)).forEach((s) => {
+    const people = [...(s.leads || []), ...(clean(s.host) ? [{ name: s.host }] : [])];
+    people.forEach((l) => { if (isUnavailable(l, s.date, unav) && !clashes.some((c) => c.name === l.name && c.date === s.date)) clashes.push({ name: l.name, date: s.date }); });
+  });
+  const happening = progs.filter((p) => p.start && p.start <= t && (p.end || p.start) >= t && p.status !== 'idea');
   const fixes = [];
   progs.forEach((p) => { const pv = privOf(p.id); (pv && pv.issues || []).forEach((x) => { if (x.fix && !x.done) fixes.push({ ...x, prog: p }); }); });
   const hr = new Date().getHours();
@@ -42,13 +51,15 @@ export function Today() {
         <div><b>{doneRecent.length}</b><span>Done (3 days)</span></div>
       </div>
 
+      {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
+
       <Sec title="Needs you" count={needs.length || null} />
       {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
         <div class="list">{(showAll ? needs : needs.slice(0, 6)).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
       )}
       {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
 
-      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} />}
+      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={upcoming[1]} />}
 
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
@@ -58,6 +69,7 @@ export function Today() {
           <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
         </a>
       ))}
+      {clashes.length > 0 && <div class="warn">{clashes.map((c) => c.name + ' is unavailable ' + (c.date === t ? 'today' : fmtDay(c.date)) + ' but is on the prayer rota').join('. ')}. Find a cover.</div>}
       {noHostLater.length > 0 && <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.</div>}
 
       {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
@@ -125,7 +137,7 @@ function NeedRow({ t, onOpen, settings, members, today: day }) {
   );
 }
 
-function NextEvent({ p, priv }) {
+function NextEvent({ p, priv, then }) {
   const [tasks] = useCol('tasks', [['programmeId', '==', p.id]]); // its own tasks, so finished ones still count
   const cp = checkpoint(p, priv);
   const open = tasks.filter((x) => x.status !== 'done').length;
@@ -146,5 +158,30 @@ function NextEvent({ p, priv }) {
       )}
       <div class="small meta" style="margin-top:8px">{plural(tasks.length, 'task')}, {open} open</div>
     </button>
+    {then && <p class="small mute" style="margin:8px 4px 0">Then: <a href={'#/programmes/' + then.id}>{then.name}</a> · {range(then)} · {rel(then.start)}</p>}
   </>);
+}
+
+/** Shown on the day of an event: what is running now, and one tap into Live mode. */
+function LiveCard({ p, priv }) {
+  const t = today();
+  const items = planFor(p, priv, t).items;
+  const live = priv && priv.live && priv.live.date === t ? priv.live : { started: {} };
+  const d = new Date();
+  const nowMin = d.getHours() * 60 + d.getMinutes();
+  const tapped = items.map((r, i) => (live.started[r.id] ? i : -1)).filter((i) => i >= 0);
+  let cur = tapped.length ? Math.max(...tapped) : -1;
+  if (!tapped.length) items.forEach((r, i) => { const m = toMin(r.time); if (m != null && m <= nowMin) cur = i; });
+  const now = cur >= 0 ? items[cur] : null;
+  const next = items[cur + 1];
+  return (
+    <a class="evcard" href={'#/programmes/' + p.id + '?s=during&t=live'} style="display:block;text-decoration:none;margin-bottom:12px">
+      <div class="top-row">
+        <span class="grow"><span class="nm">{p.name}</span>
+          <span class="meta">{live.ended ? 'Ended ' + hm(live.ended) : now ? 'Now: ' + now.item + (now.who ? ' · ' + now.who : '') : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
+        <span class="badge gold">Live</span>
+      </div>
+      <div class="small meta" style="margin-top:8px">{next ? 'Next: ' + next.item + ' at ' + hm(next.time) : 'Open Live mode'} · tap to open</div>
+    </a>
+  );
 }

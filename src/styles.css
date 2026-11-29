@@ -136,7 +136,10 @@ h3 { font-size: 0.95rem; font-weight: 600; margin: 18px 0 6px; }
   color: var(--gold);
   flex: none;
 }
-.brand { font: 700 1rem var(--display); letter-spacing: 0.12em; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.wm { height: 22px; width: auto; display: block; }
+.wm.big { height: auto; width: 230px; max-width: 72%; margin: 0 auto; }
+:root[data-theme='daybreak'] .wm { filter: invert(1); } /* the logo is white; on the light theme it turns black */
 .brand small { font: 500 0.72rem var(--body); letter-spacing: 0.04em; color: var(--mute); margin-left: 6px; }
 .top .back { background: none; border: 0; color: var(--ink); padding: 6px 8px 6px 0; display: flex; align-items: center; cursor: pointer; }
 .top .ttl { font: 600 1rem var(--display); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -573,7 +576,7 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .splash { min-height: 100vh; display: grid; place-items: center; padding: 24px; text-align: center; background: var(--bg); color: var(--ink); }
 .splash .box { max-width: 380px; width: 100%; }
 .splash .logo { width: 76px; height: 76px; border-radius: 24px; background: var(--sa); color: var(--gold); display: grid; place-items: center; margin: 0 auto; }
-.splash h1 { font-size: 1.7rem; margin: 20px 0 6px; letter-spacing: 0.1em; }
+.splash h1 { font-size: 1rem; margin: 14px 0 6px; letter-spacing: 0.5em; font-weight: 600; color: var(--mute); }
 .splash p { color: var(--mute); }
 .splash .btn { margin-top: 18px; }
 .gbtn { background: #fff; color: #1f2937; border: 1px solid var(--line); min-height: 52px; width: 100%; font-weight: 600; border-radius: 15px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; margin-top: 18px; }

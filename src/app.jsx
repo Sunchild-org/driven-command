@@ -33,8 +33,8 @@ export function App() {
 function Splash({ children }) {
   return (
     <div class="splash"><div class="box">
-      <div class="logo"><Icon n="logo" size={38} /></div>
-      <h1>DRIVEN COMMAND</h1>
+      <img class="wm big" src={import.meta.env.BASE_URL + 'logo.png'} alt="Driven" />
+      <h1>COMMAND</h1>
       {children}
     </div></div>
   );
@@ -145,8 +145,7 @@ function Shell({ user, member }) {
     <Ctx.Provider value={ctx}>
       {DEMO && <DemoSwitch user={user} />}
       <header class="top"><div class="in">
-        <span class="mk"><Icon n="logo" size={26} /></span>
-        <span class="brand">DRIVEN<small>Command</small></span>
+        <span class="brand"><img class="wm" src={import.meta.env.BASE_URL + 'logo.png'} alt="Driven" /><small>Command</small></span>
         <span class="sp" />
         <span class="pill" data-s={syncState} title={syncText}><i />{syncText}</span>
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>

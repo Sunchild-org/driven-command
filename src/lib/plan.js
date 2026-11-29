@@ -140,7 +140,19 @@ export function liveDate(p, priv, now = new Date()) {
     const lv = priv && priv.live;
     const endedYesterday = lv && lv.date === y && lv.ended;
     const startedToday = lv && lv.date === t;
-    if (covers(p, y) && !endedYesterday && !startedToday) return y;
+    if (covers(p, y) && !endedYesterday && !startedToday) {
+      /* only when yesterday's own run order is still going: an item after midnight that has not finished yet.
+         Otherwise midnight is simply a new day (the next day of a several-day event, for example). */
+      const items = planFor(p, priv, y).items;
+      const cm = clockMins(items).filter((m) => m != null);
+      if (cm.length) {
+        const last = items[clockMins(items).lastIndexOf(Math.max(...cm))];
+        const lastStart = Math.max(...cm);
+        const e = toMin(last.end);
+        const lastEnd = e != null ? lastStart + ((e - toMin(last.time) + 1440) % 1440) : lastStart + 60;
+        if (lastEnd > 1440 && lastEnd > now.getHours() * 60 + now.getMinutes() + 1440) return y;
+      }
+    }
   }
   return t;
 }

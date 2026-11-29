@@ -7,7 +7,7 @@
   - Files in /assets/ have a version in their name and never change, so the saved copy is used first.
   - Anything that is not from this site (Firebase, Google sign-in, fonts) is left alone.
 */
-const CACHE = 'dc-app-v1';
+const CACHE = 'dc-app-v2';
 const PAGE = './index.html';
 
 self.addEventListener('install', (event) => {
@@ -17,6 +17,7 @@ self.addEventListener('install', (event) => {
     const html = await res.clone().text();
     await cache.put(PAGE, res);
     const files = [...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map((m) => m[1]).filter((u) => !u.endsWith('index.html'));
+    files.push('./logo.png', './anchor.png'); // used by the app itself, not listed in index.html
     await Promise.all(files.map((u) => cache.add(u).catch(() => {})));
     await self.skipWaiting();
   })());

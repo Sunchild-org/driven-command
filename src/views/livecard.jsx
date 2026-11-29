@@ -1,4 +1,4 @@
-import { todayItems, clockMins, clockIndex } from '../lib/plan.js';
+import { todayItems, clockMins, clockIndex, liveDate, minutesOn, runningNow } from '../lib/plan.js';
 import { today, hm, toMin } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 
@@ -29,12 +29,13 @@ const inMin = (u) => (u == null || u > 90 ? '' : u < 1 ? ' (in under a minute)' 
 
 /** The event-day card on everyone's home screen. priv is null for directors (they only see the published plan). */
 export function LiveCard({ p, priv, me, href }) {
-  const t = today();
+  if (!runningNow(p, priv)) return null;
+  const t = liveDate(p, priv);
   const pl = todayItems(p, priv, t);
   const items = pl.items;
-  const live = priv && priv.live && priv.live.date === t ? priv.live : null;
+  const live = priv && priv.live && priv.live.date === t ? priv.live : p.board && p.board.date === t ? p.board : null;
   const d = new Date();
-  const s = dayState(items, live, d.getHours() * 60 + d.getMinutes());
+  const s = dayState(items, live, minutesOn(t, d));
   const on = s.state === 'on';
   const mine = me ? items.filter((r, i) => i >= Math.max(s.cur, 0) && isMeIn(r.who, me) && s.state !== 'done') : [];
   const sub = s.state === 'done' ? (live && live.ended ? 'Ended ' + hm(live.ended) : 'Finished for today')

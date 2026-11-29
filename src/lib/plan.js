@@ -1,4 +1,4 @@
-import { uid, clean, addDays, daysBetween } from './util.js';
+import { uid, clean, addDays, daysBetween, iso } from './util.js';
 
 /*
   The plan for one date of a programme.
@@ -68,8 +68,9 @@ import { toMin, fromMin } from './util.js';
 /** Today's list: the plan, unless Live mode has adjusted it for today. */
 export function todayItems(prog, priv, date) {
   const p = planFor(prog, priv, date);
-  const lv = priv && priv.live;
-  if (lv && lv.date === date && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)), adjusted: true };
+  /* the owner's own live data, or the board the owner shares with directors */
+  const lv = priv && priv.live && priv.live.date === date ? priv.live : prog && prog.board && prog.board.date === date ? prog.board : null;
+  if (lv && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)), adjusted: true };
   return { ...p, adjusted: false };
 }
 
@@ -120,4 +121,30 @@ export function clockIndex(items, nowMin) {
   let cur = -1;
   clockMins(items).forEach((m, i) => { if (m != null && m <= nowMin) cur = i; });
   return cur;
+}
+
+/* ---- an event day that runs past midnight ---- */
+const covers = (p, d) => !!(p && p.start && p.start <= d && (p.end || p.start) >= d);
+const EARLY = 4; // before 4am, a day that was running is still that day
+
+/** Is this event running right now? Until 4am that includes yesterday's event unless Live was ended. */
+export function runningNow(p, priv, now = new Date()) {
+  const d = liveDate(p, priv, now);
+  return covers(p, d) && p.status !== 'idea';
+}
+/** The date Live mode and the Live card should work on: today, or yesterday in the small hours of a night programme. */
+export function liveDate(p, priv, now = new Date()) {
+  const t = iso(now);
+  if (now.getHours() < EARLY) {
+    const y = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    const lv = priv && priv.live;
+    const endedYesterday = lv && lv.date === y && lv.ended;
+    const startedToday = lv && lv.date === t;
+    if (covers(p, y) && !endedYesterday && !startedToday) return y;
+  }
+  return t;
+}
+/** Minutes since the start of that date, so 12:30am of the next day is 1470. */
+export function minutesOn(date, now = new Date()) {
+  return now.getHours() * 60 + now.getMinutes() + (iso(now) === date ? 0 : 1440);
 }

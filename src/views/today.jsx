@@ -3,6 +3,7 @@ import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
 import { LiveCard } from './livecard.jsx';
+import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
@@ -24,7 +25,7 @@ export function Today() {
   const privs = useDocs(progs.map((p) => P.priv(p.id)));
   const privOf = (id) => privs[P.priv(id)] || null;
   const upcoming = progs.filter((p) => p.start && (p.end || p.start) >= t && p.status !== 'idea').sort((a, b) => a.start.localeCompare(b.start));
-  const happening = progs.filter((p) => p.start && p.start <= t && (p.end || p.start) >= t && p.status !== 'idea');
+  const happening = progs.filter((p) => runningNow(p, privOf(p.id))); // includes last night's event until 4am
   /* An event that is on today has its own Live card, so "Next event" is the first one after it. */
   const later = upcoming.filter((p) => !happening.some((h) => h.id === p.id));
   const nextEv = later[0];

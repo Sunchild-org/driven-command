@@ -77,6 +77,8 @@ export const saveProg = (id, data) => {
   return patchDoc(P.prog(id), d);
 };
 export const savePriv = (id, data) => patchDoc(P.priv(id), data);
+/** What directors may see of a running day: order, leaders and start times. Kept in the published event so no private data is opened up. */
+export const saveBoard = (id, board) => patchDoc(P.prog(id), { board });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
 
 export async function deleteProgramme(id, tasks) {

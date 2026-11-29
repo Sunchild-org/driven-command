@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, isMulti, eventDates } from '../lib/plan.js';
+import { planFor, todayItems, isMulti, eventDates } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
@@ -66,7 +66,7 @@ export function DayPlans({ prog, limit = 14, me }) {
   return (
     <div>
       {dates.map((d) => {
-        const { items, src, title } = planFor(prog, null, d);
+        const { items, src, title } = todayItems(prog, null, d);
         if (!items.length && !title) return null;
         return (
           <div style="margin-bottom:14px">

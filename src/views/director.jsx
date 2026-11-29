@@ -8,7 +8,7 @@ import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
 import { LiveCard } from './livecard.jsx';
-import { isMulti, planFor, eventDates as eventDatesOf } from '../lib/plan.js';
+import { isMulti, planFor, runningNow, eventDates as eventDatesOf } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
 export function useMyTasks() {
@@ -51,7 +51,7 @@ export function MyTasks() {
   const live = tasks.filter((x) => x.status !== 'done').sort(taskSort);
   const done = tasks.filter((x) => x.status === 'done');
   const doneRecent = done.filter((x) => (x.updatedAt || 0) > Date.now() - 3 * 864e5);
-  const happening = events.filter((e) => e.start && e.start <= t && (e.end || e.start) >= t);
+  const happening = events.filter((e) => runningNow(e, null));
   const overdue = live.filter((x) => x.deadline && x.deadline < t);
   const next = events.filter((e) => (e.end || e.start) >= t).sort((a, b) => (a.start || '').localeCompare(b.start || '')).slice(0, 3);
   return (

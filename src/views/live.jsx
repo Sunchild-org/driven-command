@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
-import { savePriv } from '../lib/model.js';
+import { savePriv, saveBoard } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
-import { todayItems, planFor, clockMins, clockIndex, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
+import { todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -27,7 +27,7 @@ const clock = (secs) => {
 
 export function Live({ prog, priv, readOnly }) {
   const { name } = useApp();
-  const t = today();
+  const t = liveDate(prog, priv); // still yesterday in the small hours of a night programme
   const plan = todayItems(prog, priv, t);
   const items = plan.items;
   const live = priv.live && priv.live.date === t ? priv.live : { date: t, started: {}, counts: [], who: {} };
@@ -41,7 +41,17 @@ export function Live({ prog, priv, readOnly }) {
   }, []);
 
   /* Saving can also write into the Day log, so the log fills itself while the day runs. */
-  const save = (patch, days) => savePriv(prog.id, days ? { live: { ...live, ...patch }, days } : { live: { ...live, ...patch } });
+  const save = (patch, days) => {
+    const next = { ...live, ...patch };
+    const p = savePriv(prog.id, days ? { live: next, days } : { live: next });
+    /* share the running order with directors: only when something differs from the plan or has started */
+    const base = planFor(prog, priv, t).items;
+    const cur = Array.isArray(next.items) ? next.items : base;
+    const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
+    const differs = JSON.stringify(withWho) !== JSON.stringify(base);
+    saveBoard(prog.id, { date: t, started: next.started || {}, ended: next.ended || '', items: differs ? withWho : null });
+    return p;
+  };
   const dayLabel = () => {
     const d = (priv.days || []).find((x) => x.date === t);
     return d ? d.label : 'Day ' + (Math.round((new Date(t) - new Date(prog.start || t)) / 864e5) + 1);
@@ -50,7 +60,7 @@ export function Live({ prog, priv, readOnly }) {
   const logItems = () => { const base = planFor(prog, priv, t).items; const cur = new Map(items.map((r) => [r.id, r])); return [...base.map((r) => cur.get(r.id) || r), ...items.filter((r) => !base.some((x) => x.id === r.id))]; };
   const withLog = (fn) => fn(ensureDay(priv.days || [], t, logItems(), dayLabel(), planFor(prog, priv, t).items));
   const now = new Date(tick);
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowMin = minutesOn(t, now);
   const nowSec = nowMin * 60 + now.getSeconds();
 
   if (!items.length) {
@@ -209,7 +219,7 @@ export function Live({ prog, priv, readOnly }) {
       </div>
 
       {sheet && sheet.times && <TimesSheet r={sheet.times} started={live.started[sheet.times.id] || ''} ended={actualEnd(sheet.times)} onSave={(a, b) => { saveTimes(sheet.times, a, b); setSheet(null); }} onClose={() => setSheet(null)} />}
-      {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} adjusted={plan.adjusted} onChange={(x) => save({ items: x })} onReset={() => { save({ items: null }); setSheet(null); }} onClose={() => setSheet(null)} />}
+      {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} cur={cur} adjusted={plan.adjusted} onChange={(x) => save({ items: x })} onReset={() => { save({ items: null }); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
       {sheet === 'count' && <CountSheet live={live} onSave={(c) => save({ counts: c })} onClose={() => setSheet(null)} />}
@@ -218,10 +228,11 @@ export function Live({ prog, priv, readOnly }) {
 }
 
 /** Change today's order: move, shift the times, edit, remove or add. Items that have started are locked. */
-function AdjustSheet({ items, started, adjusted, onChange, onReset, onClose }) {
+function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose }) {
   const [edit, setEdit] = useState(-1);
-  const locked = (i) => !!started[items[i].id];
-  const firstOpen = items.findIndex((r) => !started[r.id]);
+  /* the running item and everything before it are locked, whether it was tapped or just followed the clock */
+  const locked = (i) => i <= cur || !!started[items[i].id];
+  const firstOpen = items.findIndex((_, i) => !locked(i));
   const move = (i) => onChange(swapNext(items, i));
   const shift = (m) => { if (firstOpen < 0) return; onChange(shiftFrom(items, firstOpen, m)); toast(m > 0 ? 'Pushed everything later by ' + m + ' min.' : 'Brought everything forward by ' + -m + ' min.'); };
   const patch = (i, v) => onChange(items.map((r, j) => (j === i ? { ...r, ...v } : r)));

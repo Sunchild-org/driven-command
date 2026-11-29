@@ -18,11 +18,11 @@ function ItemsEditor({ items, onSave }) {
       {items.map((r, i) => (
         <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
           <div class="row">
-            <input type="time" value={r.time} style="width:110px" onChange={(e) => onSave(arr.set(items, i, { time: e.target.value }))} aria-label="Time" />
-            <input value={r.item} placeholder="Item (e.g. Word session)" onChange={(e) => onSave(arr.set(items, i, { item: e.target.value }))} aria-label="Item" />
+            <div style="width:110px;flex:none"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
+            <div class="grow"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           </div>
           <div class="row" style="margin-top:6px">
-            <input value={r.who} placeholder="Usual leader (optional)" onChange={(e) => onSave(arr.set(items, i, { who: e.target.value }))} aria-label="Who" />
+            <div class="grow"><Text value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
             <RowTools i={i} n={items.length} onMove={(i, d) => onSave(arr.move(items, i, d))} onDel={(i) => onSave(arr.del(items, i))} />
           </div>
         </div>
@@ -100,7 +100,7 @@ function Leaders({ prog, priv }) {
             <div class="row" style="margin-top:8px">
               <span class="small mute nowrap" style="width:72px">{hm(r.time)}</span>
               <span class="small" style="flex:1;min-width:0">{r.item}</span>
-              <input style="flex:1.2;min-width:0" value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onChange={(e) => set(d, r.id, e.target.value)} aria-label={'Leader for ' + r.item} />
+              <div style="flex:1.2;min-width:0"><Text value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} /></div>
             </div>
           ))}
         </div>

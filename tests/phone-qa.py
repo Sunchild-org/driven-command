@@ -103,7 +103,7 @@ async def main():
         await pg.get_by_text('+ Add item').first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_placeholder('Item (e.g. Word session)').first.fill('Teaching'); await pg.wait_for_timeout(900)
         await pg.get_by_role('tab',name='Leaders').click(); await pg.wait_for_timeout(500)
-        rec('Leaders: grid has a row for every day', await pg.get_by_label('Leader for Teaching').count()==7, str(await pg.get_by_label('Leader for Teaching').count()))
+        rec('Leaders: grid has a row for every day', await pg.get_by_placeholder('Who leads?').count()==7, str(await pg.get_by_placeholder('Who leads?').count()))
         await pg.get_by_role('tab',name='Special days').click(); await pg.wait_for_timeout(300)
         await pg.get_by_text('+ Add a special day').click(); await pg.wait_for_timeout(500)
         rec('Special days: can add one', await pg.get_by_text('Remove this special day').count()==1)

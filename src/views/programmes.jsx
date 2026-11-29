@@ -1,0 +1,401 @@
+import { useState } from 'preact/hooks';
+import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, Sec, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
+import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
+import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
+import { YEAR_STATUS } from '../lib/defaults.js';
+import { range, today, fmtShort, rel, uid, clean, lower, download, slug } from '../lib/util.js';
+import { TaskList, TaskSheet, taskSort, teamName, sendBundle } from './tasks.jsx';
+import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.jsx';
+import { Review, Finance, Report, TeamNoteForm } from './after.jsx';
+import { DirectorEvent } from './director.jsx';
+
+export const typeName = (settings, id) => (settings.types.find((t) => t.id === id) || {}).name || '';
+
+/* ---------------- list ---------------- */
+export function ProgrammeList() {
+  const { full, director, leader, settings } = useApp();
+  const [progs, ok] = useCol('programmes', director ? [['published', '==', true]] : []);
+  const [privs] = useGroup(full || leader ? 'private' : null);
+  const [filter, setFilter] = useState('upcoming');
+  const [q, setQ] = useState('');
+  const [adding, setAdding] = useState(false);
+  const t = today();
+  const privOf = (id) => privs.find((x) => x._path === P.priv(id) || x._path === 'programmes/' + id + '/private/main');
+  let list = progs.filter((p) => !q || lower(p.name + ' ' + p.theme).includes(lower(q)));
+  if (filter === 'upcoming') list = list.filter((p) => !p.start || (p.end || p.start) >= t).sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999'));
+  else if (filter === 'past') list = list.filter((p) => p.start && (p.end || p.start) < t).sort((a, b) => b.start.localeCompare(a.start));
+  else list = [...list].sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+  return (
+    <div>
+      <div class="row"><h1 class="grow">Events</h1></div>
+      <p class="mute small" style="margin:0 0 12px">{director ? 'Approved events you may be serving in.' : 'Every programme, from first idea to final report.'}</p>
+      <Seg value={filter} onChange={setFilter} options={[['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All']]} />
+      <div style="margin:10px 0"><input placeholder="Search events" value={q} onInput={(e) => setQ(e.target.value)} /></div>
+      {!ok ? <p class="mute">Loading…</p> : !list.length ? (
+        <Empty title={filter === 'upcoming' ? 'No upcoming events' : 'Nothing here'}>{full ? 'Tap + to add one, or plan the whole year in Year.' : ''}</Empty>
+      ) : (
+        <div class="stack">
+          {list.map((p) => {
+            const cp = full || leader ? checkpoint(p, privOf(p.id)) : null;
+            return (
+              <button class="card tap" onClick={() => go('programmes/' + p.id)}>
+                <div class="row at">
+                  <span class="grow"><span class="n">{p.name || 'Untitled event'}</span>
+                    <span class="small mute">{range(p)} · {typeName(settings, p.typeId) || p.format}</span></span>
+                  <YearBadge s={p.status} />
+                </div>
+                {cp && cp.all > 0 && (<>
+                  <Meter pc={cp.pc} />
+                  <div class="tiny mute">{cp.done} of {cp.all} checklist items{cp.late.length ? <span style="color:var(--bad);font-weight:600"> · {cp.late.reduce((a, x) => a + x.open, 0)} overdue</span> : cp.next ? ' · next: ' + cp.next.name + ' (' + rel(cp.next.due) + ')' : ''}</div>
+                </>)}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {full && <button class="fab" aria-label="New event" onClick={() => setAdding(true)}><Icon n="plus" /></button>}
+      {adding && <NewProgramme onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+
+export function NewProgramme({ onClose, start }) {
+  const { settings } = useApp();
+  const [f, setF] = useState({ name: '', typeId: settings.types[0] ? settings.types[0].id : '', format: settings.types[0] ? settings.types[0].format : 'Online', start: start || '', end: '', status: 'idea', theme: '' });
+  const up = (v) => setF({ ...f, ...v });
+  const create = async () => {
+    if (!clean(f.name)) { toast('Give the event a name.', true); return; }
+    const id = await createProgramme(settings, { ...f, end: f.end || f.start });
+    onClose();
+    go('programmes/' + id);
+  };
+  return (
+    <Sheet title="New event" onClose={onClose}>
+      <Text label="Name" value={f.name} autoFocus onSave={(v) => up({ name: v })} placeholder="e.g. Barracks 2027" />
+      <Select label="Type" value={f.typeId} onSave={(v) => { const t = settings.types.find((x) => x.id === v); up({ typeId: v, format: t ? t.format : f.format }); }} options={settings.types.map((t) => [t.id, t.name])} />
+      <div class="g2">
+        <Select label="Format" value={f.format} onSave={(v) => up({ format: v })} options={settings.formats} />
+        <Select label="Status" value={f.status} onSave={(v) => up({ status: v })} options={YEAR_STATUS} />
+      </div>
+      <div class="g2">
+        <Text label="Starts" type="date" value={f.start} onSave={(v) => up({ start: v, end: f.end && f.end >= v ? f.end : v })} />
+        <Text label="Ends" type="date" value={f.end || f.start} onSave={(v) => up({ end: v })} />
+      </div>
+      <Text label="Theme (optional)" value={f.theme} onSave={(v) => up({ theme: v })} />
+      <p class="small mute">The checklist is built from the type's template. Venue items are left out for online events.</p>
+      <button class="btn pri block" onClick={create}>Create event</button>
+    </Sheet>
+  );
+}
+
+/* ---------------- detail ---------------- */
+const STAGES = {
+  before: [['details', 'Details'], ['checklist', 'Checklist'], ['tasks', 'Tasks'], ['briefings', 'Briefings']],
+  during: [['run', 'Run sheet'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
+  after: [['review', 'Review'], ['finance', 'Finance'], ['report', 'Report']]
+};
+
+export function ProgrammeDetail({ id, q }) {
+  const app = useApp();
+  const { full, leader, settings } = app;
+  const [prog, ok] = useDoc(P.prog(id));
+  const [priv] = useDoc(full || leader ? P.priv(id) : null);
+  const [tasks] = useCol(full || leader ? 'tasks' : null, [['programmeId', '==', id]]);
+  const [notes] = useCol(full || leader ? P.notes(id) : null);
+  if (!ok) return <p class="mute">Loading…</p>;
+  if (!prog) return <Empty title="Event not found">It may have been deleted, or it isn't shared with you yet.<div class="btns"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
+  if (!full && !leader) return <DirectorEvent prog={{ id, ...prog }} />;
+
+  const type = settings.types.find((t) => t.id === prog.typeId);
+  const isSeries = !!(type && type.series) || (priv && priv.series && priv.series.length > 0);
+  const stage = q.s || 'before';
+  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || isSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
+  const tab = tabs.some(([k]) => k === q.t) ? q.t : tabs[0][0];
+  const nav = (s, t) => go(`programmes/${id}?s=${s}&t=${t || STAGES[s][0][0]}`);
+  const p = { id, ...prog };
+  const pv = priv || { checklist: [], briefings: {}, days: [], attendance: [], issues: [], review: {}, venue: {}, series: [] };
+  const props = { prog: p, priv: pv, tasks, notes, readOnly: !full };
+  return (
+    <div>
+      <div class="row noprint" style="margin-bottom:6px">
+        <a class="lnk" href="#/programmes">← Events</a><span class="sp" />
+        <YearBadge s={prog.status} />
+      </div>
+      <h1>{prog.name || 'Untitled event'}</h1>
+      <div class="mute small">{range(prog)} · {typeName(settings, prog.typeId) || 'No type'} · {prog.format}</div>
+      <div class="stickyhead noprint" style="margin-top:12px">
+        <Seg className="stage" value={stage} onChange={(s) => nav(s)} options={[['before', 'Before'], ['during', 'During'], ['after', 'After']]} />
+        <Tabs value={tab} onChange={(t) => nav(stage, t)} options={tabs} />
+      </div>
+      {tab === 'details' && <Details {...props} />}
+      {tab === 'checklist' && <Checklist {...props} />}
+      {tab === 'tasks' && <ProgTasks {...props} />}
+      {tab === 'briefings' && <Briefings {...props} />}
+      {tab === 'run' && <RunSheet {...props} />}
+      {tab === 'series' && <SeriesTracker {...props} />}
+      {tab === 'days' && <DayLog {...props} />}
+      {tab === 'attendance' && <Attendance {...props} />}
+      {tab === 'issues' && <Issues {...props} />}
+      {tab === 'review' && <Review {...props} />}
+      {tab === 'finance' && <Finance {...props} />}
+      {tab === 'report' && <Report {...props} />}
+    </div>
+  );
+}
+
+/* ---------------- Before: details ---------------- */
+function Details({ prog, priv, tasks, readOnly }) {
+  const { settings } = useApp();
+  const [dup, setDup] = useState(false);
+  const s = (v) => saveProg(prog.id, v);
+  const physical = prog.format !== 'Online';
+  if (readOnly) {
+    return (
+      <div class="card">
+        <dl class="kv">
+          <dt>Theme</dt><dd>{prog.theme || '-'}</dd>
+          <dt>Lead</dt><dd>{prog.lead || '-'}</dd>
+          <dt>Objective</dt><dd>{prog.objective || '-'}</dd>
+          {physical && <><dt>Venue</dt><dd>{[prog.venueName, prog.venueLoc].filter(Boolean).join(', ') || '-'}</dd></>}
+          <dt>Expected</dt><dd>{prog.expected || '-'}</dd>
+        </dl>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => s({ name: v })} />
+      <div class="g2">
+        <Text label="Starts" type="date" value={prog.start} onSave={(v) => s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) })} />
+        <Text label="Ends" type="date" value={prog.end || prog.start} onSave={(v) => s({ end: v })} />
+      </div>
+      <div class="g2">
+        <Select label="Status" value={prog.status} onSave={(v) => s({ status: v })} options={YEAR_STATUS} />
+        <Select label="Format" value={prog.format} onSave={(v) => s({ format: v })} options={settings.formats} />
+      </div>
+      <Select label="Type" value={prog.typeId} onSave={(v) => s({ typeId: v })} options={[['', 'No type'], ...settings.types.map((t) => [t.id, t.name])]} />
+      <Text label="Theme" value={prog.theme} onSave={(v) => s({ theme: v })} />
+      <Text label="Programme lead" value={prog.lead} onSave={(v) => s({ lead: v })} placeholder="Usually from Programmes" />
+      <Text label="Objective: what success looks like" multiline value={prog.objective} onSave={(v) => s({ objective: v })} />
+      <Text label="Expected attendance" inputMode="numeric" value={prog.expected} onSave={(v) => s({ expected: v })} />
+      {physical && (
+        <div class="g2">
+          <Text label="Venue" value={prog.venueName} onSave={(v) => s({ venueName: v })} />
+          <Text label="Location" value={prog.venueLoc} onSave={(v) => s({ venueLoc: v })} />
+        </div>
+      )}
+      {physical && <VenueDetails prog={prog} priv={priv} />}
+      <Text label="Private notes (only owners see these)" multiline value={priv.notes} onSave={(v) => savePriv(prog.id, { notes: v })} />
+      <div class="note">Directors see this event's name, dates, venue, theme and run order once its status is Approved or later. They never see notes, finance or the review.</div>
+      <div class="btns">
+        <button class="btn" onClick={() => setDup(true)}><Icon n="copy" />Duplicate</button>
+        <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
+        <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks">Delete</Confirm>
+      </div>
+      {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
+    </div>
+  );
+}
+
+function DuplicateSheet({ prog, priv, onClose }) {
+  const { settings } = useApp();
+  const [start, setStart] = useState('');
+  const [name, setName] = useState(prog.name + ' (copy)');
+  return (
+    <Sheet title="Duplicate event" onClose={onClose}>
+      <p class="small mute">Copies the details, run order and checklist (all unticked). Tasks, logs, attendance, review and finance are not copied.</p>
+      <Text label="New name" value={name} onSave={setName} />
+      <Text label="New start date" type="date" value={start} onSave={setStart} />
+      <button class="btn pri block" onClick={async () => {
+        const shift = start && prog.start ? Math.round((new Date(start) - new Date(prog.start)) / 864e5) : 0;
+        const id = await duplicateProgramme(settings, prog, priv, shift, { name });
+        onClose(); go('programmes/' + id);
+      }}>Duplicate</button>
+    </Sheet>
+  );
+}
+
+function VenueDetails({ prog, priv }) {
+  const v = priv.venue || {};
+  const s = (k) => (x) => savePriv(prog.id, { ['venue.' + k]: x });
+  return (
+    <details class="card flat" style="margin:4px 0 14px">
+      <summary class="b6" style="cursor:pointer">Venue details</summary>
+      <div style="margin-top:12px">
+        <Text label="Venue contact (name and phone)" value={v.contact} onSave={s('contact')} />
+        <Text label="Confirmed in writing on" type="date" value={v.confirmed} onSave={s('confirmed')} />
+        <Text label="Accommodation" multiline value={v.acc} onSave={s('acc')} />
+        <Text label="Backup venue and plan" multiline value={v.backup} onSave={s('backup')} />
+        <div class="g2">
+          <Text label="Setup finished at" type="time" value={v.setupDone} onSave={s('setupDone')} />
+          <Text label="First session planned" type="time" value={v.firstSession} onSave={s('firstSession')} />
+        </div>
+        <Text label="Setup and cleaning notes" multiline value={v.setup} onSave={s('setup')} />
+        <Text label="What we would do differently" multiline value={v.lessons} onSave={s('lessons')} />
+      </div>
+    </details>
+  );
+}
+
+/* ---------------- Before: checklist ---------------- */
+function Checklist({ prog, priv, readOnly }) {
+  const { settings } = useApp();
+  const [edit, setEdit] = useState(false);
+  const [toTask, setToTask] = useState(null);
+  const cl = priv.checklist || [];
+  const save = (c) => savePriv(prog.id, { checklist: c });
+  const tick = (pi, ii) => save(cl.map((ph, i) => (i !== pi ? ph : { ...ph, items: ph.items.map((it, j) => (j === ii ? { ...it, d: !it.d } : it)) })));
+  const t = today();
+  const cp = checkpoint(prog, priv);
+  if (!cl.length && readOnly) return <Empty title="No checklist" />;
+  return (
+    <div>
+      {cp && cp.all > 0 && (
+        <div class="card gold">
+          <div class="row"><b class="grow">{cp.done} of {cp.all} done</b><span class="b6">{cp.pc}%</span></div>
+          <Meter pc={cp.pc} />
+          <div class="small mute">{!prog.start ? 'Set a start date to see due dates.' : cp.late.length ? `${cp.late.length} phase${cp.late.length > 1 ? 's' : ''} past due with open items.` : cp.next ? `Next checkpoint: ${cp.next.name}, ${rel(cp.next.due)}.` : 'All checkpoints complete.'}</div>
+        </div>
+      )}
+      {!readOnly && <div class="btns"><button class="btn sm" onClick={() => setEdit(!edit)}><Icon n="edit" />{edit ? 'Done editing' : 'Edit checklist'}</button></div>}
+      {cl.map((ph, pi) => {
+        const due = phaseDue(prog, ph);
+        const open = ph.items.filter((i) => !i.d).length;
+        const late = due && due < t && open > 0;
+        return (
+          <div>
+            <div class="sec">
+              {edit ? <input value={ph.name} style="font-weight:600" onChange={(e) => save(arr.set(cl, pi, { name: e.target.value }))} /> : <h2 style="font-size:1.05rem">{ph.name}</h2>}
+              <span class="sp" />
+              {!edit && due && <span class={'badge ' + (late ? 'bad' : open ? '' : 'good')}>{open ? (late ? 'Late · ' : '') + fmtShort(due) : 'Done'}</span>}
+              {edit && <RowTools i={pi} n={cl.length} onMove={(i, d) => save(arr.move(cl, i, d))} onDel={(i) => save(arr.del(cl, i))} />}
+            </div>
+            {edit && (
+              <div class="g2">
+                <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'} (minus = before)<input type="number" value={ph.offset} onChange={(e) => save(arr.set(cl, pi, { offset: +e.target.value || 0 }))} /></label>
+                <label class="f">Counted from<select value={ph.anchor} onChange={(e) => save(arr.set(cl, pi, { anchor: e.target.value }))}><option value="start">Start date</option><option value="end">End date</option></select></label>
+              </div>
+            )}
+            <div class="card" style="padding:4px 14px">
+              {ph.items.map((it, ii) => (
+                <div class={'ck' + (it.d ? ' done' : '')}>
+                  <input type="checkbox" checked={it.d} disabled={readOnly} onChange={() => tick(pi, ii)} aria-label={it.t} />
+                  {edit ? <input class="txt" value={it.t} style="min-height:38px;padding:6px 8px" onChange={(e) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} />
+                    : <span class="txt">{it.t}{it.taskId && <span class="badge" style="margin-left:6px">Task</span>}</span>}
+                  {edit ? <button class="icon" aria-label="Remove item" onClick={() => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.del(p2.items, ii) })))}><Icon n="trash" /></button>
+                    : !readOnly && !it.d && !it.taskId && <button class="icon" aria-label="Turn into a task" title="Turn into a task" onClick={() => setToTask({ pi, ii, it, due })}><Icon n="user" /></button>}
+                </div>
+              ))}
+              {edit && <button class="lnk" onClick={() => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: [...p2.items, { id: uid(), t: 'New item', d: false }] })))}>+ Add item</button>}
+            </div>
+          </div>
+        );
+      })}
+      {edit && <div class="btns"><button class="btn" onClick={() => save([...cl, { id: uid(), name: 'New phase', offset: 0, anchor: 'start', items: [] }])}>+ Add phase</button></div>}
+      {!readOnly && !edit && <p class="tiny mute">Tap the person icon on any item to turn it into a task with an owner and deadline.</p>}
+      {toTask && (
+        <ChecklistToTask prog={prog} item={toTask} onClose={() => setToTask(null)} onDone={(taskId) => {
+          save(cl.map((p2, i) => (i !== toTask.pi ? p2 : { ...p2, items: arr.set(p2.items, toTask.ii, { taskId }) })));
+          setToTask(null);
+        }} />
+      )}
+    </div>
+  );
+}
+
+function ChecklistToTask({ prog, item, onClose, onDone }) {
+  const { settings, email } = useApp();
+  const [teamId, setTeam] = useState('');
+  const [deadline, setDeadline] = useState(item.due || '');
+  return (
+    <Sheet title="Make this a task" onClose={onClose}>
+      <p><b>{item.it.t}</b></p>
+      <Select label="Team" value={teamId} onSave={setTeam} options={[['', 'Choose a team'], ...settings.teams.map((t) => [t.id, t.name])]} />
+      <Text label="Deadline" type="date" value={deadline} onSave={setDeadline} />
+      <p class="small mute">The task goes to the team's director. You can pick a specific person and send the WhatsApp message from the Tasks tab.</p>
+      <button class="btn pri block" onClick={async () => {
+        const team = settings.teams.find((t) => t.id === teamId);
+        const id = await addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
+          assigneeEmail: team && team.director ? team.director.email || '' : '', assigneeName: team && team.director ? team.director.name || '' : '' });
+        toast('Task created'); onDone(id);
+      }}>Create task</button>
+    </Sheet>
+  );
+}
+
+/* ---------------- Before: tasks ---------------- */
+function ProgTasks({ prog, tasks, readOnly }) {
+  const { settings, members } = useApp();
+  const [open, setOpen] = useState(null);
+  const [by, setBy] = useState('team');
+  const list = [...tasks].sort(taskSort);
+  const groups = {};
+  list.forEach((t) => {
+    const k = by === 'team' ? teamName(settings, t.teamId) || 'No team' : t.assigneeName || teamName(settings, t.teamId) || 'Unassigned';
+    (groups[k] = groups[k] || []).push(t);
+  });
+  const done = tasks.filter((t) => t.status === 'done').length;
+  return (
+    <div>
+      <div class="stats">
+        <div class="stat"><b>{tasks.length}</b><span>Tasks</span></div>
+        <div class="stat"><b>{done}</b><span>Done</span></div>
+        <div class={'stat' + (tasks.some((t) => t.flag && t.flag.open) ? ' bad' : '')}><b>{tasks.filter((t) => t.flag && t.flag.open).length}</b><span>Problems flagged</span></div>
+        <div class="stat"><b>{tasks.filter((t) => t.deadline && t.deadline < today() && t.status !== 'done').length}</b><span>Overdue</span></div>
+      </div>
+      <Seg value={by} onChange={setBy} options={[['team', 'By team'], ['person', 'By person']]} />
+      {!list.length && <div style="margin-top:12px"><Empty title="No tasks yet">{readOnly ? '' : 'Add tasks here, or turn checklist items into tasks.'}</Empty></div>}
+      {Object.entries(groups).map(([k, ts]) => {
+        const first = ts[0];
+        const person = by === 'person' ? { name: k, phone: (members.find((m) => m.email === first.assigneeEmail) || {}).phone || ((settings.teams.find((t) => t.id === first.teamId) || {}).director || {}).phone } : null;
+        return (
+          <div>
+            <div class="sec"><h2 style="font-size:1.02rem">{k}</h2><span class="count">{ts.filter((t) => t.status !== 'done').length} open</span><span class="sp" />
+              {person && !readOnly && ts.some((t) => t.status !== 'done') && <button class="btn sm wa" onClick={() => sendBundle(person, ts.filter((t) => t.status !== 'done'))}><Icon n="wa" />Send all</button>}
+            </div>
+            <TaskList tasks={ts} showEvent={false} onOpen={readOnly ? () => {} : setOpen} />
+          </div>
+        );
+      })}
+      {!readOnly && <button class="fab" aria-label="New task" onClick={() => setOpen('new')}><Icon n="plus" /></button>}
+      {open && <TaskSheet task={open === 'new' ? null : tasks.find((t) => t.id === open.id) || open} programmes={[prog]} defaults={{ programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start }} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/* ---------------- Before: briefings ---------------- */
+function Briefings({ prog, priv, tasks }) {
+  const { settings } = useApp();
+  const br = priv.briefings || {};
+  const involved = new Set(tasks.map((t) => t.teamId).filter(Boolean));
+  const [all, setAll] = useState(false);
+  const teams = settings.teams.filter((t) => all || involved.has(t.id) || br[t.id]);
+  const s = (id, v) => savePriv(prog.id, { ['briefings.' + id]: { ...(br[id] || {}), ...v } });
+  const doneN = teams.filter((t) => br[t.id] && br[t.id].done).length;
+  return (
+    <div>
+      <p class="small mute">Brief every team early: what's expected, by when, and what they need from you. {teams.length ? `${doneN} of ${teams.length} briefed.` : ''}</p>
+      <div class="chips"><button class={'chip' + (!all ? ' on' : '')} onClick={() => setAll(false)}>Teams with tasks</button><button class={'chip' + (all ? ' on' : '')} onClick={() => setAll(true)}>All teams</button></div>
+      {!teams.length && <Empty title="No teams involved yet">Give teams tasks first, or show all teams.</Empty>}
+      {teams.map((t) => {
+        const b = br[t.id] || {};
+        return (
+          <details class="card" open={false}>
+            <summary class="row" style="cursor:pointer;list-style:none">
+              <input type="checkbox" checked={!!b.done} onClick={(e) => e.stopPropagation()} onChange={() => s(t.id, { done: !b.done, date: b.date || today() })} aria-label={'Briefed ' + t.name} />
+              <span class="grow"><b>{t.name}</b><div class="small mute">{b.done ? 'Briefed' + (b.date ? ' ' + fmtShort(b.date) : '') : 'Not briefed yet'}{b.needs ? ' · needs noted' : ''}</div></span>
+              <Icon n="chev" />
+            </summary>
+            <div style="margin-top:12px">
+              <div class="g2">
+                <Text label="Briefed on" type="date" value={b.date} onSave={(v) => s(t.id, { date: v })} />
+                <Text label="Briefed by" value={b.by} onSave={(v) => s(t.id, { by: v })} />
+              </div>
+              <Text label="What they need from operations" multiline value={b.needs} onSave={(v) => s(t.id, { needs: v })} />
+            </div>
+          </details>
+        );
+      })}
+    </div>
+  );
+}

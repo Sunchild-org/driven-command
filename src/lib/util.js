@@ -1,0 +1,156 @@
+// Small shared helpers: ids, dates, money, text, WhatsApp links.
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+export const pad = (n) => String(n).padStart(2, '0');
+export const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+export const today = () => iso(new Date());
+export const parseDate = (s) => (s ? new Date(s + 'T00:00') : null);
+export const addDays = (s, n) => {
+  const d = parseDate(s);
+  if (!d) return '';
+  d.setDate(d.getDate() + n);
+  return iso(d);
+};
+export const daysBetween = (a, b) => {
+  const x = parseDate(a), y = parseDate(b);
+  if (!x || !y) return null;
+  return Math.round((y - x) / 864e5);
+};
+export const fmtDate = (s, opts) =>
+  s ? parseDate(s).toLocaleDateString('en-GB', opts || { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+export const fmtShort = (s) => (s ? parseDate(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+export const fmtDay = (s) =>
+  s ? parseDate(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+export const fmtLong = (s) =>
+  s ? parseDate(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+export const monthName = (m) => new Date(2000, m, 1).toLocaleDateString('en-GB', { month: 'long' });
+
+export const range = (p) => {
+  if (!p || !p.start) return 'No date set';
+  if (p.end && p.end !== p.start) {
+    const a = parseDate(p.start), b = parseDate(p.end);
+    if (a.getFullYear() === b.getFullYear()) return fmtShort(p.start) + ' to ' + fmtDate(p.end);
+    return fmtDate(p.start) + ' to ' + fmtDate(p.end);
+  }
+  return fmtDate(p.start);
+};
+
+/** "in 3 days", "today", "2 days ago" */
+export const rel = (s) => {
+  const d = daysBetween(today(), s);
+  if (d == null) return '';
+  if (d === 0) return 'today';
+  if (d === 1) return 'tomorrow';
+  if (d === -1) return 'yesterday';
+  if (d > 0) return d < 14 ? `in ${d} days` : `in ${Math.round(d / 7)} weeks`;
+  return -d < 14 ? `${-d} days ago` : `${Math.round(-d / 7)} weeks ago`;
+};
+
+// Times as "HH:MM" strings
+export const toMin = (s) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(s || '');
+  return m ? +m[1] * 60 + +m[2] : null;
+};
+export const fromMin = (m) => {
+  m = ((m % 1440) + 1440) % 1440;
+  return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+};
+export const hm = (s) => {
+  const m = toMin(s);
+  if (m == null) return '';
+  const h = Math.floor(m / 60);
+  return ((h % 12) || 12) + ':' + pad(m % 60) + (h >= 12 ? 'pm' : 'am');
+};
+export const span = (a, b) => (a && b ? hm(a) + ' to ' + hm(b) : hm(a) || hm(b));
+/** signed minutes from planned to actual, handling midnight */
+export const diffMin = (planned, actual) => {
+  const x = toMin(planned), y = toMin(actual);
+  if (x == null || y == null) return null;
+  let d = y - x;
+  if (d < -720) d += 1440;
+  if (d > 720) d -= 1440;
+  return d;
+};
+export const variance = (d) => (d == null ? '' : d === 0 ? 'on time' : (d > 0 ? '+' : '−') + Math.abs(d) + ' min');
+
+// Money
+export const num = (v) => {
+  const x = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, ''));
+  return isFinite(x) ? x : 0;
+};
+export const sum = (a) => a.reduce((x, y) => x + y, 0);
+export const money = (n, cur = '₦') => {
+  n = Math.round(n * 100) / 100;
+  const a = Math.abs(n);
+  const s = cur + a.toLocaleString('en-US', Number.isInteger(a) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0 ? '(' + s + ')' : s;
+};
+
+export const plural = (n, w, pl) => n + ' ' + (n === 1 ? w : pl || w + 's');
+export const clean = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+export const lower = (s) => clean(s).toLowerCase();
+export const initials = (s) =>
+  clean(s)
+    .split(' ')
+    .slice(0, 2)
+    .map((x) => x[0] || '')
+    .join('')
+    .toUpperCase();
+
+/** Normalise a Nigerian or international phone number for wa.me (digits only, country code). */
+export const waNumber = (phone) => {
+  let d = String(phone || '').replace(/[^0-9+]/g, '');
+  if (!d) return '';
+  if (d.startsWith('+')) return d.slice(1);
+  if (d.startsWith('00')) return d.slice(2);
+  if (d.startsWith('0') && d.length === 11) return '234' + d.slice(1);
+  return d;
+};
+export const waLink = (phone, text) => {
+  const n = waNumber(phone);
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(text);
+};
+export const openWA = (phone, text) => {
+  window.open(waLink(phone, text), '_blank', 'noopener');
+};
+
+export const appUrl = () => location.origin + location.pathname;
+
+export const download = (name, type, data) => {
+  const u = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 2000);
+};
+
+export const slug = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'item';
+
+export const byDate = (k = 'start') => (a, b) => String(a[k] || '9999').localeCompare(String(b[k] || '9999'));
+
+export const copyText = async (t) => {
+  try {
+    await navigator.clipboard.writeText(t);
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) {}
+    ta.remove();
+    return ok;
+  }
+};
+
+/** Fill {placeholders} in a template string. */
+export const fillTpl = (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null && vars[k] !== '' ? vars[k] : m));

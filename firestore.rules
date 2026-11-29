@@ -1,0 +1,113 @@
+rules_version = '2';
+
+// Driven Command access rules.
+//   owner / coowner : everything
+//   director        : own tasks (and their team's), approved event basics, prayer rota, their team's review note
+//   techLead        : a director who can also set the prayer host and headcount
+//   leadership      : read-only progress and reports, only while the owner has switched leadership view on
+// The finance cross-check is visible to owner and co-owners only.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function mePath() { return /databases/$(database)/documents/members/$(myEmail()); }
+    function bootPath() { return /databases/$(database)/documents/meta/bootstrap; }
+    function me() { return get(mePath()).data; }
+    function isMember() { return signedIn() && exists(mePath()) && me().get('active', true) != false; }
+    function role() { return me().role; }
+    function full() { return isMember() && role() in ['owner', 'coowner']; }
+    function isOwner() { return isMember() && role() == 'owner'; }
+    function director() { return isMember() && role() == 'director'; }
+    function techLead() { return isMember() && me().get('techLead', false) == true; }
+    function leaderOn() {
+      return isMember() && role() == 'leadership'
+        && get(/databases/$(database)/documents/settings/main).data.get('leadershipView', false) == true;
+    }
+    function myTeams() { return me().get('teamIds', []); }
+    // True only inside the one-time batch where the first owner claims the app.
+    function claiming() {
+      return signedIn() && !exists(bootPath()) && existsAfter(bootPath())
+        && getAfter(mePath()).data.role == 'owner';
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /meta/bootstrap {
+      allow read: if signedIn();
+      allow create: if claiming() && request.resource.data.owner == myEmail();
+      allow update, delete: if false;
+    }
+
+    match /members/{em} {
+      allow read: if full() || (signedIn() && em == myEmail());
+      allow create: if (signedIn() && em == myEmail() && request.resource.data.role == 'owner' && claiming())
+        || (full() && request.resource.data.role != 'owner' && request.resource.data.email == em);
+      allow update: if isOwner()
+        || (full() && resource.data.role != 'owner' && request.resource.data.role != 'owner');
+      allow delete: if (isOwner() && em != myEmail()) || (full() && resource.data.role != 'owner');
+    }
+
+    match /settings/{doc} {
+      allow read: if isMember();
+      allow create: if full() || claiming();
+      allow update, delete: if full();
+    }
+
+    match /library/{doc} {
+      allow read: if isMember();
+      allow create: if full() || claiming();
+      allow update, delete: if full();
+    }
+
+    match /programmes/{pid} {
+      allow read: if full() || leaderOn() || (director() && resource.data.published == true);
+      allow write: if full();
+
+      match /private/{doc} {
+        allow read: if full() || leaderOn();
+        allow write: if full();
+      }
+      match /finance/{doc} {
+        allow read, write: if full();
+      }
+      match /notes/{teamId} {
+        allow read: if full() || leaderOn() || (director() && teamId in myTeams());
+        allow create, update: if full()
+          || (director() && teamId in myTeams() && request.resource.data.teamId == teamId);
+        allow delete: if full();
+      }
+    }
+
+    // Collection-group reads used by the owner's Today screen and the Library's lessons.
+    match /{path=**}/private/{doc} {
+      allow read: if full() || leaderOn();
+    }
+    match /{path=**}/notes/{teamId} {
+      allow read: if full() || leaderOn();
+    }
+
+    match /tasks/{tid} {
+      function mine() {
+        return resource.data.assigneeEmail == myEmail() || resource.data.teamId in myTeams();
+      }
+      allow read: if full() || leaderOn() || (director() && mine());
+      allow create, delete: if full();
+      allow update: if full()
+        || (director() && mine()
+            && onlyChanges(['status', 'flag', 'notes', 'seenAt', 'updatedAt', 'updatedBy'])
+            && request.resource.data.status in ['todo', 'doing', 'done', 'blocked']);
+    }
+
+    match /prayers/{sid} {
+      allow read: if isMember();
+      allow create, delete: if full();
+      allow update: if full()
+        || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']));
+    }
+  }
+}

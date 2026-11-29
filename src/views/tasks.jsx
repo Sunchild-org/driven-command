@@ -1,0 +1,136 @@
+import { useState } from 'preact/hooks';
+import { useApp, Icon, Text, Select, Sheet, Confirm, StatusBadge, toast } from '../ui.jsx';
+import { TASK_STATUS } from '../lib/defaults.js';
+import { addTask, saveTask, delTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
+import { fmtShort, rel, today, openWA, lower, clean, fmtDate } from '../lib/util.js';
+
+/** Everyone who can be given a task: people with access plus team contacts from Settings. */
+export function people(settings, members) {
+  const out = [], seen = new Set();
+  const add = (name, email, phone, teamId, tag) => {
+    const key = lower(email) || lower(name);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({ name: clean(name) || email, email: lower(email), phone: phone || '', teamId: teamId || '', tag });
+  };
+  members.forEach((m) => add(m.name, m.email, m.phone, (m.teamIds || [])[0], 'Has access'));
+  settings.teams.forEach((t) => {
+    if (t.director && (t.director.name || t.director.email)) add(t.director.name, t.director.email, t.director.phone, t.id, t.name + ' director');
+    if (t.assistant && (t.assistant.name || t.assistant.email)) add(t.assistant.name, t.assistant.email, t.assistant.phone, t.id, t.name + ' assistant');
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export const teamName = (settings, id) => (settings.teams.find((t) => t.id === id) || {}).name || '';
+
+export function TaskRow({ t, onOpen, showEvent = true }) {
+  const { settings } = useApp();
+  const over = t.deadline && t.deadline < today() && t.status !== 'done';
+  return (
+    <button class="li" onClick={() => onOpen(t)}>
+      <span class="grow">
+        <span class="t" style={t.status === 'done' ? 'text-decoration:line-through;color:var(--mute)' : ''}>{t.title || 'Untitled task'}</span>
+        <div class="s">
+          {[t.assigneeName || teamName(settings, t.teamId), showEvent && t.programmeName].filter(Boolean).join(' · ')}
+        </div>
+        {t.flag && t.flag.open && <div class="small" style="color:var(--bad);margin-top:2px">⚑ {t.flag.text}</div>}
+      </span>
+      <span style="text-align:right;flex:none">
+        <StatusBadge s={t.status} />
+        {t.deadline && <div class={'tiny ' + (over ? '' : 'mute')} style={over ? 'color:var(--bad);font-weight:600' : ''}>{over ? 'Overdue · ' : ''}{fmtShort(t.deadline)}</div>}
+      </span>
+    </button>
+  );
+}
+
+export function TaskList({ tasks, empty, showEvent, onOpen }) {
+  if (!tasks.length) return empty || null;
+  return <div class="list">{tasks.map((t) => <TaskRow t={t} onOpen={onOpen} showEvent={showEvent} />)}</div>;
+}
+
+/** Sort: flagged, overdue, then by deadline, done last. */
+export const taskSort = (a, b) => {
+  const k = (t) => [t.status === 'done' ? 1 : 0, t.flag && t.flag.open ? 0 : 1, t.deadline || '9999'];
+  const x = k(a), y = k(b);
+  return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]);
+};
+
+/** Add or edit a task (owner view). */
+export function TaskSheet({ task, programmes, defaults, onClose }) {
+  const { settings, members, email } = useApp();
+  const ppl = people(settings, members);
+  const isNew = !task;
+  const [t, setT] = useState(task || { title: '', status: 'todo', deadline: '', teamId: '', assigneeEmail: '', assigneeName: '', programmeId: '', ...defaults });
+  const [other, setOther] = useState(!!(t.assigneeName && !ppl.some((p) => p.name === t.assigneeName)));
+  const up = (v) => { const n = { ...t, ...v }; setT(n); if (!isNew) saveTask(t.id, v); };
+  const prog = (programmes || []).find((p) => p.id === t.programmeId);
+  const pickPerson = (key) => {
+    if (key === '__other') { setOther(true); up({ assigneeEmail: '', assigneeName: '' }); return; }
+    setOther(false);
+    const p = ppl.find((x) => (x.email || x.name) === key);
+    if (!p) { up({ assigneeEmail: '', assigneeName: '' }); return; }
+    up({ assigneeEmail: p.email, assigneeName: p.name, teamId: t.teamId || p.teamId });
+  };
+  const pickProg = (id) => {
+    const p = (programmes || []).find((x) => x.id === id);
+    up({ programmeId: id, programmeName: p ? p.name : '', programmeDate: p ? p.start : '' });
+  };
+  const contact = taskContact(t, settings, members);
+  const send = () => {
+    if (!contact.phone) { toast('No WhatsApp number for this person yet. Add one in Teams or People.', true); return; }
+    openWA(contact.phone, taskMessage({ ...t, programmeName: prog ? prog.name : t.programmeName, programmeDate: prog ? prog.start : t.programmeDate }, settings, contact));
+  };
+  const create = async (andSend) => {
+    if (!clean(t.title)) { toast('Give the task a name first.', true); return; }
+    await addTask({ ...t, programmeName: prog ? prog.name : t.programmeName || '', programmeDate: prog ? prog.start : t.programmeDate || '', createdBy: email });
+    if (andSend) send();
+    toast('Task added');
+    onClose();
+  };
+  const personKey = t.assigneeEmail || t.assigneeName;
+  return (
+    <Sheet title={isNew ? 'New task' : 'Task'} onClose={onClose}>
+      <Text label="What needs doing" value={t.title} multiline rows={2} autoFocus={isNew} onSave={(v) => up({ title: v })} />
+      {programmes && (
+        <Select label="Event" value={t.programmeId} onSave={pickProg} options={[['', 'Not tied to an event'], ...programmes.map((p) => [p.id, p.name || 'Untitled'])]} />
+      )}
+      <div class="g2">
+        <Select label="Team" value={t.teamId} onSave={(v) => up({ teamId: v })} options={[['', 'No team'], ...settings.teams.map((x) => [x.id, x.name])]} />
+        <Text label="Deadline" type="date" value={t.deadline} onSave={(v) => up({ deadline: v })} />
+      </div>
+      <Select label="Person responsible" value={other ? '__other' : personKey} onSave={pickPerson}
+        options={[['', 'Team director (or nobody yet)'], ...ppl.map((p) => [p.email || p.name, p.name + (p.tag ? ' · ' + p.tag : '')]), ['__other', 'Someone else (type a name)']]} />
+      {other && <Text label="Their name" value={t.assigneeName} onSave={(v) => up({ assigneeName: v })} />}
+      <Select label="Status" value={t.status} onSave={(v) => up({ status: v })} options={TASK_STATUS} />
+      {!isNew && t.flag && t.flag.open && (
+        <div class="warn err">
+          <b>Problem flagged</b>{t.flag.by ? ' by ' + t.flag.by : ''}<div>{t.flag.text}</div>
+          <button class="btn sm" style="margin-top:8px" onClick={() => up({ flag: { ...t.flag, open: false } })}><Icon n="check" />Mark resolved</button>
+        </div>
+      )}
+      {!isNew && (t.notes || []).length > 0 && (
+        <div class="note">{t.notes.map((n) => <div><b>{n.by}</b> · {fmtDate(new Date(n.at).toISOString().slice(0, 10))}<div>{n.text}</div></div>)}</div>
+      )}
+      {isNew ? (
+        <div class="btns">
+          <button class="btn pri" onClick={() => create(false)}>Add task</button>
+          <button class="btn wa" onClick={() => create(true)}><Icon n="wa" />Add and send</button>
+        </div>
+      ) : (
+        <div class="btns">
+          <button class="btn wa" onClick={send}><Icon n="wa" />WhatsApp {contact.name ? contact.name.split(' ')[0] : ''}</button>
+          <Confirm onYes={() => { delTask(t.id); onClose(); }}>Delete</Confirm>
+        </div>
+      )}
+      {!isNew && <p class="tiny mute">Changes save as you type.</p>}
+    </Sheet>
+  );
+}
+
+/** One WhatsApp message with all of a person's open tasks. */
+export function sendBundle(person, tasks) {
+  if (!person.phone) { toast('No WhatsApp number for ' + (person.name || 'this person') + ' yet.', true); return; }
+  openWA(person.phone, bundleMessage(person.name, tasks));
+}
+
+export { rel };

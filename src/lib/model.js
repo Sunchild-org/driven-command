@@ -1,0 +1,233 @@
+// Data model: where things live and the operations on them.
+//
+// settings/main                         org-wide settings (teams, types, templates...)
+// members/{email}                       who has access and their role
+// meta/bootstrap                        exists once an owner has claimed the app
+// programmes/{id}                       event basics (directors see these once approved)
+// programmes/{id}/private/main          checklist, briefings, day log, attendance, issues, review, venue, series (owners)
+// programmes/{id}/finance/main          the owner's private finance cross-check
+// programmes/{id}/notes/{teamId}        each team's post-event note
+// tasks/{id}                            every task, across all programmes
+// prayers/{id}                          prayer rota sessions
+// library/main                          procedures per type
+import { setDoc, patchDoc, delDoc, batch, getDoc } from './db.js';
+import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay } from './util.js';
+import { buildChecklist, defaultSettings } from './defaults.js';
+
+export const P = {
+  settings: 'settings/main',
+  member: (email) => 'members/' + lower(email),
+  boot: 'meta/bootstrap',
+  prog: (id) => 'programmes/' + id,
+  priv: (id) => 'programmes/' + id + '/private/main',
+  fin: (id) => 'programmes/' + id + '/finance/main',
+  note: (id, teamId) => 'programmes/' + id + '/notes/' + teamId,
+  notes: (id) => 'programmes/' + id + '/notes',
+  task: (id) => 'tasks/' + id,
+  prayer: (id) => 'prayers/' + id,
+  library: 'library/main'
+};
+
+export const isPublished = (status) => status && status !== 'idea';
+
+/* ---------- ownership bootstrap ---------- */
+export async function claimOwnership(user) {
+  const email = lower(user.email);
+  await batch([
+    { op: 'set', path: P.member(email), data: { email, name: user.displayName || email, role: 'owner', teamIds: [], techLead: false, phone: '', active: true, addedAt: Date.now() } },
+    { op: 'set', path: P.boot, data: { owner: email, at: Date.now() } },
+    { op: 'set', path: P.settings, data: defaultSettings() },
+    { op: 'set', path: P.library, data: { procedures: {}, pinned: [] } }
+  ]);
+}
+
+/* ---------- programmes ---------- */
+export function newProgramme(settings, fields = {}) {
+  const type = settings.types.find((t) => t.id === fields.typeId) || settings.types[0];
+  const id = uid();
+  const format = fields.format || (type && type.format) || 'Online';
+  const start = fields.start || '';
+  const main = {
+    name: '', typeId: type ? type.id : '', format, start, end: fields.end || start, theme: '', status: 'idea', published: false,
+    lead: '', objective: '', expected: '', venueName: '', venueLoc: '', runOrder: [],
+    meet: { host: '', moderator: '', leads: '', recording: false, chat: '' },
+    year: start ? +start.slice(0, 4) : new Date().getFullYear(), createdAt: Date.now(), updatedAt: Date.now(),
+    ...fields
+  };
+  main.published = isPublished(main.status);
+  const priv = { checklist: buildChecklist(type, format), briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' };
+  return { id, main, priv };
+}
+
+export async function createProgramme(settings, fields) {
+  const { id, main, priv } = newProgramme(settings, fields);
+  await batch([
+    { op: 'set', path: P.prog(id), data: main },
+    { op: 'set', path: P.priv(id), data: priv }
+  ]);
+  return id;
+}
+
+export const saveProg = (id, data) => {
+  const d = { ...data, updatedAt: Date.now() };
+  if ('status' in data) d.published = isPublished(data.status);
+  if ('start' in data && data.start) d.year = +data.start.slice(0, 4);
+  return patchDoc(P.prog(id), d);
+};
+export const savePriv = (id, data) => patchDoc(P.priv(id), data);
+export const saveFin = (id, data) => patchDoc(P.fin(id), data);
+
+export async function deleteProgramme(id, tasks) {
+  const ops = [
+    { op: 'del', path: P.priv(id) },
+    { op: 'del', path: P.fin(id) },
+    { op: 'del', path: P.prog(id) },
+    ...tasks.filter((t) => t.programmeId === id).map((t) => ({ op: 'del', path: P.task(t.id) }))
+  ];
+  await batch(ops);
+}
+
+/** Copy a programme (or a whole year's plan) into a new date, resetting everything that happened. */
+export async function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
+  const id = uid();
+  const start = prog.start ? addDays(prog.start, shiftDays) : '';
+  const end = prog.end ? addDays(prog.end, shiftDays) : start;
+  const type = settings.types.find((t) => t.id === prog.typeId);
+  const main = {
+    ...prog, id: undefined, _path: undefined, start, end, status: 'idea', published: false,
+    year: start ? +start.slice(0, 4) : prog.year, createdAt: Date.now(), updatedAt: Date.now(), ...overrides
+  };
+  delete main.id; delete main._path;
+  main.published = isPublished(main.status);
+  const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map((i) => ({ ...i, id: uid(), d: false })) }));
+  await batch([
+    { op: 'set', path: P.prog(id), data: main },
+    { op: 'set', path: P.priv(id), data: { checklist, briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' } }
+  ]);
+  return id;
+}
+
+/** Due date of a checklist phase for a programme. */
+export const phaseDue = (prog, ph) => {
+  const base = ph.anchor === 'end' ? prog.end || prog.start : prog.start;
+  return base ? addDays(base, ph.offset || 0) : '';
+};
+
+/** The checkpoint the programme should be working on now. */
+export function checkpoint(prog, priv) {
+  if (!priv || !priv.checklist || !prog.start) return null;
+  const t = today();
+  const phases = priv.checklist.map((ph) => ({ ...ph, due: phaseDue(prog, ph), open: ph.items.filter((i) => !i.d).length, total: ph.items.length }));
+  const late = phases.filter((p) => p.due && p.due < t && p.open > 0);
+  const next = phases.find((p) => p.due && p.due >= t && p.open > 0);
+  const done = phases.reduce((a, p) => a + (p.total - p.open), 0), all = phases.reduce((a, p) => a + p.total, 0);
+  return { late, next, done, all, pc: all ? Math.round((100 * done) / all) : 0 };
+}
+
+/* ---------- tasks ---------- */
+export function newTask(fields) {
+  return {
+    title: '', programmeId: '', programmeName: '', programmeDate: '', assigneeEmail: '', assigneeName: '', teamId: '',
+    deadline: '', status: 'todo', notes: [], flag: null, seenAt: 0, createdAt: Date.now(), updatedAt: Date.now(), ...fields,
+    assigneeEmail: lower(fields && fields.assigneeEmail)
+  };
+}
+export async function addTask(fields) {
+  const id = uid();
+  await setDoc(P.task(id), newTask(fields));
+  return id;
+}
+export const saveTask = (id, data) => patchDoc(P.task(id), { ...data, updatedAt: Date.now() });
+export const delTask = (id) => delDoc(P.task(id));
+
+/** Director-side actions: these only touch the fields the rules allow a director to change. */
+export const markTask = (id, status, by) => patchDoc(P.task(id), { status, updatedAt: Date.now(), updatedBy: by });
+export const flagTask = (id, text, by) => patchDoc(P.task(id), { flag: text ? { open: true, text, by, at: Date.now() } : null, updatedAt: Date.now(), updatedBy: by });
+export const noteTask = (task, text, by) => patchDoc(P.task(task.id), { notes: [...(task.notes || []), { text, by, at: Date.now() }], updatedAt: Date.now(), updatedBy: by });
+export const seeTask = (id, by) => patchDoc(P.task(id), { seenAt: Date.now(), updatedBy: by });
+
+/** Who to message about a task: the person, else the team's director. */
+export function taskContact(task, settings, members) {
+  const m = task.assigneeEmail && members.find((x) => x.email === task.assigneeEmail);
+  if (m) return { name: m.name || task.assigneeName, phone: m.phone };
+  const team = settings.teams.find((t) => t.id === task.teamId);
+  if (task.assigneeName) {
+    const n = lower(task.assigneeName);
+    const pm = members.find((x) => lower(x.name) === n);
+    if (pm) return { name: pm.name, phone: pm.phone };
+    if (team) for (const k of ['director', 'assistant']) if (team[k] && lower(team[k].name) === n) return { name: team[k].name, phone: team[k].phone };
+  }
+  if (team && team.director && (team.director.phone || team.director.name)) return { name: task.assigneeName || team.director.name, phone: team.director.phone };
+  return { name: task.assigneeName || '', phone: '' };
+}
+
+export function taskMessage(task, settings, contact) {
+  const tpl = (settings.templates || []).find((t) => t.name === 'New task');
+  const text = tpl ? tpl.text : 'Hi {name}, you have a new task for {event} ({date}): {task}. Due {due}. {link}';
+  return fillTpl(text, {
+    name: (contact.name || '').split(' ')[0] || 'there',
+    event: task.programmeName || 'Driven',
+    date: task.programmeDate ? fmtDate(task.programmeDate) : '',
+    task: task.title,
+    due: task.deadline ? fmtDate(task.deadline) : 'no deadline set',
+    link: appUrl()
+  });
+}
+
+/** One message with everything open for one person or team. */
+export function bundleMessage(name, tasks) {
+  const lines = tasks.map((t) => `• ${t.title}${t.programmeName ? ' (' + t.programmeName + ')' : ''}${t.deadline ? ', due ' + fmtDate(t.deadline) : ''}`);
+  return `Hi ${(name || '').split(' ')[0] || 'there'}, here are your open Driven tasks:\n\n${lines.join('\n')}\n\nSee them in Driven Command: ${appUrl()}`;
+}
+
+/* ---------- prayer rota ---------- */
+export function newSession(settings, fields = {}) {
+  return {
+    date: today(), start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', programmeId: '',
+    host: '', moderator: '', leads: [], headcount: '', note: '', createdAt: Date.now(), ...fields
+  };
+}
+export const saveSession = (id, data) => patchDoc(P.prayer(id), { ...data, updatedAt: Date.now() });
+export const delSession = (id) => delDoc(P.prayer(id));
+export async function addSessions(list) {
+  const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: s }));
+  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+}
+
+/** Parse pasted lead lines: "05:00-05:30 Jane Doe", "Jane Doe 05:00", or just "Jane Doe". */
+export function parseLeads(text) {
+  return String(text || '').split('\n').map((l) => l.replace(/^\s*\d+\s*[.)\-]\s+/, '').trim()).filter(Boolean).map((l) => {
+    const m = /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
+    const one = /(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
+    const t24 = (h, mm, ap) => { h = +h; if (ap) { ap = ap.toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; } return String(h).padStart(2, '0') + ':' + mm; };
+    let start = '', end = '', name = l;
+    if (m) { start = t24(m[1], m[2], m[3]); end = t24(m[4], m[5], m[6]); name = l.replace(m[0], ''); }
+    else if (one) { start = t24(one[1], one[2], one[3]); name = l.replace(one[0], ''); }
+    name = clean(name.replace(/^[\s:,\-–]+|[\s:,\-–]+$/g, ''));
+    return { id: uid(), name, start, end, email: '' };
+  }).filter((x) => x.name);
+}
+
+/** Split a session evenly between its leads. */
+export function splitEvenly(session) {
+  const toM = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  let a = toM(session.start), b = toM(session.end);
+  if (a == null || b == null || !session.leads.length) return session.leads;
+  if (b <= a) b += 1440;
+  const n = session.leads.length, step = (b - a) / n;
+  const f = (m) => { m = Math.round(m) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  return session.leads.map((l, i) => ({ ...l, start: f(a + i * step), end: f(a + (i + 1) * step) }));
+}
+
+export function leadMessage(settings, lead, session) {
+  const tpl = (settings.templates || []).find((t) => t.name === 'Prayer slot');
+  return fillTpl(tpl ? tpl.text : 'Hi {name}, you are leading prayer on {date}, {time}.', {
+    name: (lead.name || '').split(' ')[0], date: fmtDay(session.date), time: span(lead.start || session.start, lead.end || session.end), event: session.title
+  });
+}
+
+/* ---------- members ---------- */
+export const saveMember = (email, data) => patchDoc(P.member(email), { ...data, email: lower(email) });
+export const removeMember = (email) => delDoc(P.member(email));
+
+export { getDoc, range };

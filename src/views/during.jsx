@@ -1,0 +1,367 @@
+import { useState } from 'preact/hooks';
+import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
+import { saveProg, savePriv } from '../lib/model.js';
+import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
+import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
+import { people } from './tasks.jsx';
+
+/* ---------------- run sheet: run order + Meet block ---------------- */
+export function RunSheet({ prog, readOnly }) {
+  const ro = prog.runOrder || [];
+  const meet = prog.meet || {};
+  const [paste, setPaste] = useState(false);
+  const save = (r) => saveProg(prog.id, { runOrder: r });
+  const sm = (v) => saveProg(prog.id, { meet: { ...meet, ...v } });
+  const online = prog.format !== 'Physical';
+  return (
+    <div>
+      <Sec title="Run order" count={ro.length ? ro.length + ' items' : null} />
+      <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
+      {readOnly ? (
+        ro.length ? <div class="list">{ro.map((r) => <div class="li static"><span class="b6 nowrap" style="width:84px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div> : <Empty title="No run order yet" />
+      ) : (
+        <div class="card" style="padding:6px 12px">
+          {!ro.length && <p class="mute small">No run order yet. Add items one by one, or paste a list.</p>}
+          {ro.map((r, i) => (
+            <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
+              <div class="row">
+                <input type="time" value={r.time} style="width:110px" onChange={(e) => save(arr.set(ro, i, { time: e.target.value }))} aria-label="Time" />
+                <input value={r.item} placeholder="Item (e.g. Opening prayer)" onChange={(e) => save(arr.set(ro, i, { item: e.target.value }))} aria-label="Item" />
+              </div>
+              <div class="row" style="margin-top:6px">
+                <input value={r.who} placeholder="Who leads it" onChange={(e) => save(arr.set(ro, i, { who: e.target.value }))} aria-label="Who" />
+                <RowTools i={i} n={ro.length} onMove={(i, d) => save(arr.move(ro, i, d))} onDel={(i) => save(arr.del(ro, i))} />
+              </div>
+            </div>
+          ))}
+          <div class="btns"><button class="btn sm" onClick={() => save([...ro, { id: uid(), time: '', item: '', who: '' }])}>+ Add item</button><button class="btn sm" onClick={() => setPaste(true)}>Paste a list</button></div>
+        </div>
+      )}
+      {online && (<>
+        <Sec title="Google Meet roles" />
+        <p class="small mute" style="margin-top:-4px">The Meet link is never stored here. The host joins with the community account and makes each lead a co-host.</p>
+        {readOnly ? (
+          <div class="card"><dl class="kv"><dt>Host</dt><dd>{meet.host || '-'}</dd><dt>Moderator</dt><dd>{meet.moderator || 'None'}</dd><dt>Leads</dt><dd style="white-space:pre-line">{meet.leads || '-'}</dd><dt>Chat</dt><dd>{meet.chat || '-'}</dd><dt>Recording</dt><dd>{meet.recording ? 'Yes' : 'No'}</dd></dl></div>
+        ) : (
+          <div class="card">
+            <div class="g2">
+              <Text label="Host (Technical)" value={meet.host} onSave={(v) => sm({ host: v })} />
+              <Text label="Moderator (optional)" value={meet.moderator} onSave={(v) => sm({ moderator: v })} />
+            </div>
+            <Text label="Session leads (one per line)" multiline value={meet.leads} onSave={(v) => sm({ leads: v })} />
+            <Text label="Who watches the chat" value={meet.chat} onSave={(v) => sm({ chat: v })} />
+            <Text label="Display (scriptures and flyers) handled by" value={meet.display} onSave={(v) => sm({ display: v })} />
+            <Toggle label="Record the sessions" on={!!meet.recording} onChange={(v) => sm({ recording: v })} />
+          </div>
+        )}
+      </>)}
+      {paste && <PasteRun onClose={() => setPaste(false)} onAdd={(items) => { save([...ro, ...items]); setPaste(false); }} />}
+    </div>
+  );
+}
+
+function PasteRun({ onClose, onAdd }) {
+  const [t, setT] = useState('');
+  const parse = () => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
+    let time = '', rest = l;
+    if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; time = String(h).padStart(2, '0') + ':' + m[2]; rest = l.slice(m[0].length); }
+    rest = rest.replace(/^\d{1,2}[:.]\d{2}\s*(am|pm)?\s*[-–]\s*/i, '');
+    const [item, who] = rest.split(/\s+[-–|]\s+|\s*\|\s*/);
+    return { id: uid(), time, item: clean(item), who: clean(who || '') };
+  });
+  return (
+    <Sheet title="Paste a run order" onClose={onClose}>
+      <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00 Opening prayer - Bro. Tunde</b>.</p>
+      <textarea rows="8" value={t} onInput={(e) => setT(e.target.value)} />
+      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length || ''} items</button>
+    </Sheet>
+  );
+}
+
+/* ---------------- series tracker ---------------- */
+export function SeriesTracker({ prog, priv, readOnly }) {
+  const { settings, members } = useApp();
+  const days = priv.series || [];
+  const save = (d) => savePriv(prog.id, { series: d });
+  const ppl = people(settings, members);
+  const mk = () => {
+    const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
+    if (!prog.start) { toast('Set the start and end dates first.', true); return; }
+    const have = new Set(days.map((d) => d.date));
+    const add = Array.from({ length: Math.min(n, 120) }, (_, i) => addDays(prog.start, i)).filter((d) => !have.has(d)).map((d, i) => ({ id: uid(), date: d, topic: '', lead: '', reminder: false, quiz: '', headcount: '' }));
+    save([...days, ...add].sort((a, b) => a.date.localeCompare(b.date)));
+  };
+  const t = today();
+  const counts = days.map((d) => num(d.headcount)).filter((x) => x > 0);
+  const missingLead = days.filter((d) => !clean(d.lead) && d.date >= t).length;
+  const noReminder = days.filter((d) => !d.reminder && d.date <= addDays(t, 1) && d.date >= t).length;
+  return (
+    <div>
+      <p class="small mute">Each day of the series: who leads, the reminder, the quiz or discussion, and a headcount if anyone took one. Only totals are kept.</p>
+      {days.length > 0 && (
+        <div class="stats">
+          <div class="stat"><b>{days.length}</b><span>Days</span></div>
+          <div class={'stat' + (missingLead ? ' bad' : '')}><b>{missingLead}</b><span>Upcoming days with no lead</span></div>
+          <div class={'stat' + (noReminder ? ' bad' : '')}><b>{noReminder}</b><span>Reminders due now</span></div>
+          <div class="stat"><b>{counts.length ? Math.round(counts.reduce((a, b) => a + b, 0) / counts.length) : '-'}</b><span>Average headcount</span></div>
+        </div>
+      )}
+      {counts.length >= 2 && <Trend days={days} />}
+      {!days.length && <Empty title="No days yet">{readOnly ? '' : <div class="btns" style="justify-content:center"><button class="btn pri" onClick={mk}>Create a day for each date</button></div>}</Empty>}
+      {days.map((d, i) => {
+        const p = ppl.find((x) => lower(x.name) === lower(d.lead));
+        const isToday = d.date === t;
+        return (
+          <details class={'card' + (isToday ? ' gold' : '')} open={isToday}>
+            <summary class="row" style="cursor:pointer;list-style:none">
+              <span class="datebox"><b>{d.date ? +d.date.slice(8) : i + 1}</b><span>{d.date ? fmtShort(d.date).split(' ')[1] : ''}</span></span>
+              <span class="grow"><b>{d.topic || 'Day ' + (i + 1)}</b><div class="small mute">{d.lead || 'No lead yet'}{d.headcount ? ' · ' + d.headcount + ' present' : ''}</div></span>
+              {d.reminder ? <span class="badge good">Reminded</span> : d.date >= t ? <span class="badge">No reminder</span> : null}
+            </summary>
+            {readOnly ? <p class="small">{d.quiz}</p> : (
+              <div style="margin-top:12px">
+                <div class="g2">
+                  <Text label="Date" type="date" value={d.date} onSave={(v) => save(arr.set(days, i, { date: v }))} />
+                  <Text label="Headcount" inputMode="numeric" value={d.headcount} onSave={(v) => save(arr.set(days, i, { headcount: v }))} />
+                </div>
+                <Text label="Topic or passage" value={d.topic} onSave={(v) => save(arr.set(days, i, { topic: v }))} />
+                <Text label="Lead" value={d.lead} onSave={(v) => save(arr.set(days, i, { lead: v }))} />
+                <Text label="Quiz or discussion questions" multiline value={d.quiz} onSave={(v) => save(arr.set(days, i, { quiz: v }))} />
+                <Toggle label="Reminder sent" on={!!d.reminder} onChange={(v) => save(arr.set(days, i, { reminder: v }))} />
+                <div class="btns">
+                  {p && p.phone && <button class="btn sm wa" onClick={() => openWA(p.phone, `Hi ${p.name.split(' ')[0]}, a reminder that you are leading ${prog.name} on ${fmtDay(d.date)}${d.topic ? ' (' + d.topic + ')' : ''}. God bless you.`)}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button>}
+                  <Confirm className="btn sm dng" onYes={() => save(arr.del(days, i))}>Remove day</Confirm>
+                </div>
+              </div>
+            )}
+          </details>
+        );
+      })}
+      {!readOnly && days.length > 0 && <div class="btns"><button class="btn sm" onClick={() => save([...days, { id: uid(), date: days.length ? addDays(days[days.length - 1].date, 1) : prog.start, topic: '', lead: '', reminder: false, quiz: '', headcount: '' }])}>+ Add a day</button><button class="btn sm" onClick={mk}>Fill missing dates</button></div>}
+    </div>
+  );
+}
+
+/** A small headcount-by-day line, so drop-off shows at a glance. */
+function Trend({ days }) {
+  const pts = days.map((d, i) => [i, num(d.headcount)]).filter(([, v]) => v > 0);
+  const max = Math.max(...pts.map((p) => p[1]));
+  const W = 320, Hh = 90, n = Math.max(days.length - 1, 1);
+  const x = (i) => 8 + (i / n) * (W - 16), y = (v) => Hh - 10 - (v / max) * (Hh - 24);
+  const first = pts[0][1], last = pts[pts.length - 1][1];
+  const ch = Math.round(((last - first) / first) * 100);
+  return (
+    <div class="card">
+      <div class="row"><b class="grow">Headcount by day</b><span class={'badge ' + (ch < -15 ? 'bad' : ch > 0 ? 'good' : '')}>{ch > 0 ? '+' : ''}{ch}% first to last</span></div>
+      <svg viewBox={`0 0 ${W} ${Hh}`} width="100%" height={Hh} role="img" aria-label="Headcount trend">
+        <polyline fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round" points={pts.map(([i, v]) => x(i) + ',' + y(v)).join(' ')} />
+        {pts.map(([i, v]) => <circle cx={x(i)} cy={y(v)} r="3.5" fill="var(--gold)" />)}
+        <text x={x(pts[0][0])} y={y(first) - 7} font-size="10" fill="var(--mute)" text-anchor="start">{first}</text>
+        <text x={x(pts[pts.length - 1][0])} y={y(last) - 7} font-size="10" fill="var(--mute)" text-anchor="end">{last}</text>
+      </svg>
+    </div>
+  );
+}
+
+/* ---------------- day log ---------------- */
+export function DayLog({ prog, priv, readOnly }) {
+  const days = priv.days || [];
+  const save = (d) => savePriv(prog.id, { days: d });
+  const sess = () => ({ id: uid(), title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
+  const mk = () => {
+    if (!prog.start) { toast('Set the dates first.', true); return; }
+    const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
+    save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [sess()] })));
+  };
+  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, v) })));
+  return (
+    <div>
+      <p class="small mute">Planned against actual times for every session, so you can see where time slipped.</p>
+      {!days.length && <Empty title="No day log yet">{!readOnly && <div class="btns" style="justify-content:center"><button class="btn pri" onClick={mk}>Create days from the dates</button><button class="btn" onClick={() => save([{ id: uid(), label: 'Day 1', date: prog.start, sessions: [sess()] }])}>Add one day</button></div>}</Empty>}
+      {days.map((d, di) => (
+        <div class="card">
+          <div class="row"><b class="grow">{d.label}{d.date ? ' · ' + fmtDay(d.date) : ''}</b>{!readOnly && <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(days, di))}>Remove</Confirm>}</div>
+          {d.sessions.map((s, si) => {
+            const a = diffMin(s.ps, s.as), b = diffMin(s.pe, s.ae);
+            return (
+              <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+                {readOnly ? (
+                  <div><b>{s.title || 'Session'}</b> <span class="mute small">{s.who}</span>
+                    <div class="small">Planned {span(s.ps, s.pe) || '-'} · Actual {span(s.as, s.ae) || '-'}</div></div>
+                ) : (<>
+                  <div class="g2">
+                    <Text label="Session" value={s.title} onSave={(v) => setS(di, si, { title: v })} />
+                    <Text label="Led by" value={s.who} onSave={(v) => setS(di, si, { who: v })} />
+                  </div>
+                  <div class="g2">
+                    <Text label="Planned start" type="time" value={s.ps} onSave={(v) => setS(di, si, { ps: v })} />
+                    <Text label="Actual start" type="time" value={s.as} onSave={(v) => setS(di, si, { as: v })} />
+                    <Text label="Planned end" type="time" value={s.pe} onSave={(v) => setS(di, si, { pe: v })} />
+                    <Text label="Actual end" type="time" value={s.ae} onSave={(v) => setS(di, si, { ae: v })} />
+                  </div>
+                </>)}
+                {(a != null || b != null) && (
+                  <div class="chips">
+                    {a != null && <span class={'badge ' + (a > 0 ? 'bad' : 'good')}>Start {variance(a)}</span>}
+                    {b != null && <span class={'badge ' + (b > 0 ? 'bad' : 'good')}>End {variance(b)}</span>}
+                  </div>
+                )}
+                {!readOnly && <Text label="Note" value={s.note} onSave={(v) => setS(di, si, { note: v })} />}
+                {!readOnly && d.sessions.length > 1 && <button class="lnk" style="color:var(--bad)" onClick={() => save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) })))}>Remove session</button>}
+              </div>
+            );
+          })}
+          {!readOnly && <button class="lnk" onClick={() => save(days.map((x, i) => (i !== di ? x : { ...x, sessions: [...x.sessions, sess()] })))}>+ Add session</button>}
+        </div>
+      ))}
+      {!readOnly && days.length > 0 && <div class="btns"><button class="btn sm" onClick={() => save([...days, { id: uid(), label: 'Day ' + (days.length + 1), date: days.length ? addDays(days[days.length - 1].date, 1) : prog.start, sessions: [sess()] }])}>+ Add day</button></div>}
+    </div>
+  );
+}
+
+/* ---------------- attendance ---------------- */
+export function Attendance({ prog, priv, readOnly }) {
+  const { settings } = useApp();
+  const list = priv.attendance || [];
+  const [imp, setImp] = useState(false);
+  const save = (l) => savePriv(prog.id, { attendance: l });
+  const vals = list.map((a) => num(a.total)).filter(Boolean);
+  return (
+    <div>
+      <p class="small mute">Attendance is optional and never shows as overdue. Upload the Meet attendance file to clean it automatically, or type a number.</p>
+      {vals.length > 0 && (
+        <div class="stats">
+          <div class="stat"><b>{Math.max(...vals)}</b><span>Highest</span></div>
+          <div class="stat"><b>{Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)}</b><span>Average</span></div>
+          <div class="stat"><b>{prog.expected || '-'}</b><span>Expected</span></div>
+          <div class="stat"><b>{list.length}</b><span>Records</span></div>
+        </div>
+      )}
+      {!readOnly && <div class="btns"><button class="btn pri" onClick={() => setImp(true)}><Icon n="upload" />Import Meet file</button><button class="btn" onClick={() => save([...list, { id: uid(), label: 'Day ' + (list.length + 1), date: today(), total: '', peak: '', source: 'Headcount', minMinutes: '' }])}>+ Add a count</button></div>}
+      {!list.length && <Empty title="No attendance recorded">That's fine. Record it only when someone took it.</Empty>}
+      {list.map((a, i) => (
+        <div class="card">
+          {readOnly ? (
+            <div class="row"><span class="grow"><b>{a.label}</b><div class="small mute">{fmtShort(a.date)} · {a.source}</div></span><span class="b6">{a.total || '-'}</span></div>
+          ) : (<>
+            <div class="g2">
+              <Text label="Day or session" value={a.label} onSave={(v) => save(arr.set(list, i, { label: v }))} />
+              <Text label="Date" type="date" value={a.date} onSave={(v) => save(arr.set(list, i, { date: v }))} />
+              <Text label="People present" inputMode="numeric" value={a.total} onSave={(v) => save(arr.set(list, i, { total: v }))} />
+              <Text label="Peak in the call" inputMode="numeric" value={a.peak} onSave={(v) => save(arr.set(list, i, { peak: v }))} />
+            </div>
+            <Select label="Source" value={a.source} onSave={(v) => save(arr.set(list, i, { source: v }))} options={['Taken by me (extension)', 'Meet report from Technical', 'Headcount', 'Registration list', 'Other']} />
+            {a.minMinutes ? <p class="tiny mute">Cleaned from {a.entries} join records; counted people who stayed at least {a.minMinutes} minutes.{a.belowMin ? ` ${a.belowMin} dropped in briefly and weren't counted.` : ''}</p> : null}
+            <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(list, i))}>Remove</Confirm>
+          </>)}
+        </div>
+      ))}
+      {imp && <ImportAttendance prog={prog} min={settings.attendanceMin} onClose={() => setImp(false)} onSave={(rec) => { save([...list, rec]); setImp(false); toast('Attendance saved: ' + rec.total + ' people'); }} />}
+    </div>
+  );
+}
+
+function ImportAttendance({ prog, min, onClose, onSave }) {
+  const [rows, setRows] = useState(null);
+  const [map, setMap] = useState(null);
+  const [cl, setCl] = useState(null);
+  const [merge, setMerge] = useState({});
+  const [minM, setMinM] = useState(min || 10);
+  const [label, setLabel] = useState('Day 1');
+  const [date, setDate] = useState(prog.start || today());
+  const [source, setSource] = useState('Taken by me (extension)');
+  const [paste, setPaste] = useState('');
+  const [err, setErr] = useState('');
+  const load = (r) => {
+    const m = detect(r);
+    if (!m) { setErr("Couldn't find a name column in that file. Check it's the attendance export."); return; }
+    setErr(''); setRows(r); setMap(m);
+    const c = cleanRows(r, m);
+    setCl(c);
+    setMerge(Object.fromEntries(c.dupes.map((d, i) => [i, d.merge])));
+  };
+  const onFile = async (f) => { if (!f) return; try { load(await readFile(f)); } catch (e) { setErr('Could not read that file: ' + e.message); } };
+  const sum = cl ? summarise(cl, cl.dupes.filter((_, i) => merge[i]), +minM || 0) : null;
+  const nm = (k) => (cl.list.find((p) => p.key === k) || {}).name;
+  return (
+    <Sheet title="Import Meet attendance" onClose={onClose}>
+      {!cl ? (<>
+        <p class="small mute">Upload the CSV or spreadsheet from the Meet attendance extension or the Meet report. People who joined more than once are merged, likely duplicates are flagged for you, and only the totals are saved.</p>
+        <label class="btn pri block" style="cursor:pointer"><Icon n="upload" />Choose file<input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods" hidden onChange={(e) => onFile(e.target.files[0])} /></label>
+        <p class="small mute center" style="margin:12px 0 6px">or paste the rows</p>
+        <textarea rows="4" value={paste} onInput={(e) => setPaste(e.target.value)} placeholder="Full Name, Join Time, Leave Time, Duration…" />
+        {paste && <button class="btn block" style="margin-top:8px" onClick={() => load(parseCSV(paste))}>Clean pasted rows</button>}
+        {err && <div class="warn err">{err}</div>}
+      </>) : (<>
+        <div class="note">Found columns: <b>{map.cols[map.name] || [map.cols[map.first], map.cols[map.last]].filter(Boolean).join(' + ')}</b>
+          {map.dur >= 0 && <> · duration <b>{map.cols[map.dur]}</b></>}{map.join >= 0 && <> · join <b>{map.cols[map.join]}</b></>}{map.leave >= 0 && <> · leave <b>{map.cols[map.leave]}</b></>}</div>
+        <div class="stats">
+          <div class="stat"><b>{sum.total}</b><span>Counted present</span></div>
+          <div class="stat"><b>{sum.peak || '-'}</b><span>Peak at one time</span></div>
+          <div class="stat"><b>{sum.entries}</b><span>Join records</span></div>
+          <div class="stat"><b>{sum.belowMin}</b><span>Under {minM} min</span></div>
+        </div>
+        <Text label="Count someone as present after (minutes)" inputMode="numeric" value={minM} onSave={setMinM} />
+        {cl.dupes.length > 0 && (<>
+          <h3>Possible duplicates ({cl.dupes.length})</h3>
+          <p class="small mute">Ticked pairs are merged into one person.</p>
+          <div class="card" style="padding:4px 14px;max-height:260px;overflow:auto">
+            {cl.dupes.map((d, i) => (
+              <label class="ck" style="cursor:pointer"><input type="checkbox" checked={!!merge[i]} onChange={() => setMerge({ ...merge, [i]: !merge[i] })} />
+                <span class="txt">{nm(d.a)} <span class="mute">and</span> {nm(d.b)}<div class="tiny mute">{d.why}</div></span></label>
+            ))}
+          </div>
+        </>)}
+        <div class="g2" style="margin-top:12px">
+          <Text label="Day or session" value={label} onSave={setLabel} />
+          <Text label="Date" type="date" value={date} onSave={setDate} />
+        </div>
+        <Select label="Source" value={source} onSave={setSource} options={['Taken by me (extension)', 'Meet report from Technical', 'Other']} />
+        <button class="btn pri block" onClick={() => onSave({ id: uid(), label, date, total: String(sum.total), peak: sum.peak ? String(sum.peak) : '', source, minMinutes: +minM || 0, entries: sum.entries, belowMin: sum.belowMin, medianMinutes: sum.medianMinutes })}>Save totals</button>
+        <button class="btn block ghost" onClick={() => { setCl(null); setRows(null); }}>Choose a different file</button>
+      </>)}
+    </Sheet>
+  );
+}
+
+/* ---------------- issues log ---------------- */
+export function Issues({ prog, priv, readOnly }) {
+  const list = priv.issues || [];
+  const save = (l) => savePriv(prog.id, { issues: l });
+  const [adding, setAdding] = useState('');
+  return (
+    <div>
+      <p class="small mute">Note problems as they happen. Anything with a fix that isn't done yet shows on your Today screen for future events.</p>
+      {!readOnly && (
+        <div class="row" style="margin:10px 0">
+          <input value={adding} placeholder="What went wrong?" onInput={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && clean(adding)) { save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); } }} />
+          <button class="btn pri" onClick={() => { if (!clean(adding)) return; save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); }}>Log</button>
+        </div>
+      )}
+      {!list.length && <Empty title="No issues logged">Hopefully it stays that way.</Empty>}
+      {list.map((x, i) => (
+        <details class={'card' + (x.fix && !x.done ? ' gold' : '')}>
+          <summary class="row" style="cursor:pointer;list-style:none">
+            <span class="grow"><b>{x.issue || 'Issue'}</b><div class="small mute">{x.fix ? 'Fix: ' + x.fix : 'No fix agreed yet'}{x.owner ? ' · ' + x.owner : ''}</div></span>
+            {x.done ? <span class="badge good">Fixed</span> : x.repeat ? <span class="badge bad">Repeat</span> : null}
+          </summary>
+          {!readOnly && (
+            <div style="margin-top:12px">
+              <Text label="What happened" multiline value={x.issue} onSave={(v) => save(arr.set(list, i, { issue: v }))} />
+              <Text label="Why it happened" multiline value={x.cause} onSave={(v) => save(arr.set(list, i, { cause: v }))} />
+              <Text label="Fix for next time" multiline value={x.fix} onSave={(v) => save(arr.set(list, i, { fix: v }))} />
+              <div class="g2">
+                <Text label="Fix owner" value={x.owner} onSave={(v) => save(arr.set(list, i, { owner: v }))} />
+                <Text label="Fix by" type="date" value={x.deadline} onSave={(v) => save(arr.set(list, i, { deadline: v }))} />
+              </div>
+              <Toggle label="This has happened before" on={!!x.repeat} onChange={(v) => save(arr.set(list, i, { repeat: v }))} />
+              <Toggle label="Fix is in place" on={!!x.done} onChange={(v) => save(arr.set(list, i, { done: v }))} />
+              <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(list, i))}>Remove</Confirm>
+            </div>
+          )}
+        </details>
+      ))}
+    </div>
+  );
+}

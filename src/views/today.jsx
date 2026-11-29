@@ -1,0 +1,109 @@
+import { useState } from 'preact/hooks';
+import { useApp, Icon, Empty, Sec, Meter, YearBadge } from '../ui.jsx';
+import { useCol, useGroup, go } from '../lib/hooks.js';
+import { P, checkpoint, phaseDue } from '../lib/model.js';
+import { today, addDays, fmtDay, fmtShort, rel, range, span, clean, plural } from '../lib/util.js';
+import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
+
+export function Today() {
+  const { name, settings } = useApp();
+  const [tasks] = useCol('tasks');
+  const [progs] = useCol('programmes');
+  const [privs] = useGroup('private');
+  const [prayers] = useCol('prayers', [['date', '>=', addDays(today(), -1)]]);
+  const [open, setOpen] = useState(null);
+  const t = today(), wk = addDays(t, 7);
+  const live = tasks.filter((x) => x.status !== 'done');
+  const flagged = live.filter((x) => x.flag && x.flag.open).sort(taskSort);
+  const overdue = live.filter((x) => x.deadline && x.deadline < t && !(x.flag && x.flag.open)).sort(taskSort);
+  const blocked = live.filter((x) => x.status === 'blocked' && !(x.flag && x.flag.open) && !(x.deadline && x.deadline < t));
+  const week = live.filter((x) => x.deadline && x.deadline >= t && x.deadline <= wk && x.status !== 'blocked' && !(x.flag && x.flag.open)).sort(taskSort);
+  const doneRecent = tasks.filter((x) => x.status === 'done' && (x.updatedAt || 0) > Date.now() - 3 * 864e5).sort((a, b) => b.updatedAt - a.updatedAt);
+  const privOf = (id) => privs.find((x) => x._path === P.priv(id));
+  const upcoming = progs.filter((p) => p.start && (p.end || p.start) >= t && p.status !== 'idea').sort((a, b) => a.start.localeCompare(b.start));
+  const nextEv = upcoming[0];
+  const todayPrayer = prayers.filter((s) => s.date === t).sort((a, b) => a.start.localeCompare(b.start));
+  const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
+  const noHostLater = noHost.filter((s) => s.date !== t);
+  const fixes = [];
+  progs.forEach((p) => { const pv = privOf(p.id); (pv && pv.issues || []).forEach((x) => { if (x.fix && !x.done) fixes.push({ ...x, prog: p }); }); });
+  const hr = new Date().getHours();
+  const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  return (
+    <div>
+      <h1>{hello}, {clean(name).split(' ')[0]}</h1>
+      <p class="mute" style="margin:0">{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</p>
+
+      <div class="stats">
+        <div class={'stat' + (flagged.length ? ' bad' : '')}><b>{flagged.length}</b><span>Problems flagged</span></div>
+        <div class={'stat' + (overdue.length ? ' bad' : '')}><b>{overdue.length}</b><span>Overdue</span></div>
+        <div class="stat"><b>{week.length}</b><span>Due this week</span></div>
+        <div class="stat"><b>{doneRecent.length}</b><span>Done in 3 days</span></div>
+      </div>
+
+      {flagged.length > 0 && (<><Sec title="Problems flagged" count={flagged.length} /><TaskList tasks={flagged} onOpen={setOpen} /></>)}
+
+      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} tasks={tasks.filter((x) => x.programmeId === nextEv.id)} />}
+
+      <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
+      {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
+        <a class="card tap" href="#/rhythms" style="text-decoration:none;color:inherit">
+          <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
+          <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
+          <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
+        </a>
+      ))}
+      {noHostLater.length > 0 && <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.</div>}
+
+      {overdue.length > 0 && (<><Sec title="Overdue" count={overdue.length} /><TaskList tasks={overdue} onOpen={setOpen} /></>)}
+      {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
+      <Sec title="This week" count={week.length} />
+      <TaskList tasks={week} onOpen={setOpen} empty={<Empty title="Nothing due in the next 7 days" />} />
+
+      {upcoming.length > 1 && (<>
+        <Sec title="Coming up"><a class="lnk" href="#/year">Year plan</a></Sec>
+        <div class="list">{upcoming.slice(1, 5).map((p) => {
+          const cp = checkpoint(p, privOf(p.id));
+          return (
+            <a class="li" href={'#/programmes/' + p.id}>
+              <span class="grow"><span class="t">{p.name}</span><div class="s">{range(p)} · {rel(p.start)}{cp && cp.late.length ? ' · ' + cp.late.reduce((a, x) => a + x.open, 0) + ' checklist items late' : ''}</div></span>
+              <YearBadge s={p.status} />
+            </a>
+          );
+        })}</div>
+      </>)}
+
+      {doneRecent.length > 0 && (<><Sec title="Recently done" count={doneRecent.length} /><TaskList tasks={doneRecent.slice(0, 8)} onOpen={setOpen} /></>)}
+
+      {fixes.length > 0 && (<>
+        <Sec title="Open fixes from past reviews" count={fixes.length} />
+        <div class="list">{fixes.slice(0, 8).map((x) => (
+          <a class="li" href={'#/programmes/' + x.prog.id + '?s=during&t=issues'}>
+            <span class="grow"><span class="t">{x.fix}</span><div class="s">{x.prog.name}{x.owner ? ' · ' + x.owner : ''}{x.deadline ? ' · by ' + fmtShort(x.deadline) : ''}</div></span>
+            {x.repeat && <span class="badge bad">Repeat</span>}
+          </a>
+        ))}</div>
+      </>)}
+
+      <button class="fab" aria-label="New task" onClick={() => setOpen('new')}><Icon n="plus" /></button>
+      {open && <TaskSheet task={open === 'new' ? null : tasks.find((x) => x.id === open.id) || open} programmes={progs.filter((p) => !p.end || p.end >= addDays(t, -30)).sort((a, b) => (a.start || '').localeCompare(b.start || ''))} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function NextEvent({ p, priv, tasks }) {
+  const cp = checkpoint(p, priv);
+  const open = tasks.filter((x) => x.status !== 'done').length;
+  const days = rel(p.start);
+  return (<>
+    <Sec title="Next event" />
+    <button class="card tap gold" onClick={() => go('programmes/' + p.id + '?s=before&t=checklist')}>
+      <div class="row at"><span class="grow"><span class="n">{p.name}</span><span class="small mute">{range(p)} · {days}</span></span><YearBadge s={p.status} /></div>
+      {cp && cp.all > 0 && <><Meter pc={cp.pc} /><div class="small">
+        {cp.late.length ? <span style="color:var(--bad);font-weight:600">{cp.late.map((x) => `${x.name}: ${x.open} open`).join(' · ')}</span>
+          : cp.next ? <>Checkpoint <b>{cp.next.name}</b> is due {rel(cp.next.due)} with {cp.next.open} item{cp.next.open > 1 ? 's' : ''} open.</> : 'Checklist complete.'}
+      </div></>}
+      <div class="small mute" style="margin-top:4px">{plural(tasks.length, 'task')}, {open} open</div>
+    </button>
+  </>);
+}

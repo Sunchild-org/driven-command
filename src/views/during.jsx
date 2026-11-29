@@ -81,6 +81,38 @@ function SpecialDays({ prog, readOnly }) {
   );
 }
 
+/** Type a name once and fill it for one session on every normal day. Special days are left alone. */
+function FillAll({ titles, withItems, leaders, onSave }) {
+  const [title, setTitle] = useState('');
+  const [who, setWho] = useState('');
+  const pick = title || titles[0] || '';
+  const run = (replace) => {
+    const name = clean(who);
+    if (!name) { toast('Type the name first.', true); return; }
+    const next = { ...leaders };
+    let n = 0;
+    withItems.forEach(({ d, items, src }) => {
+      if (src === 'special') return;
+      items.filter((r) => lower(r.item) === lower(pick)).forEach((r) => {
+        if (!replace && next[d] && next[d][r.id]) return;
+        next[d] = { ...(next[d] || {}), [r.id]: name }; n++;
+      });
+    });
+    onSave(next);
+    toast(n ? 'Set ' + name + ' on ' + n + (n === 1 ? ' day' : ' days') + '.' : 'Nothing to fill: every day already has a leader.');
+  };
+  if (!titles.length) return null;
+  return (
+    <div class="card">
+      <b>Same leader on every day</b>
+      <p class="small mute" style="margin:4px 0 8px">Pick a session, type a name, and fill it for all the normal days at once. Special days are not touched.</p>
+      <Select value={pick} options={titles} onSave={setTitle} />
+      <input style="margin-top:8px" value={who} placeholder="Who leads it?" onInput={(e) => setWho(e.target.value)} />
+      <div class="btns"><button class="btn sm pri" onClick={() => run(false)}>Fill empty days</button><button class="btn sm" onClick={() => run(true)}>Replace every day</button></div>
+    </div>
+  );
+}
+
 /** One row per day. Fill in only who leads each session on that day. */
 function Leaders({ prog, priv }) {
   const dates = eventDates(prog);
@@ -90,8 +122,10 @@ function Leaders({ prog, priv }) {
   const withItems = dates.map((d) => ({ d, ...planFor(prog, priv, d) }));
   if (!withItems.some((x) => x.items.length)) return <Empty title="Add the usual day first">Leaders are chosen per session, so the sessions need to exist.</Empty>;
   const empty = withItems.reduce((n, x) => n + x.items.filter((r) => !r.who).length, 0);
+  const titles = [...new Set(withItems.filter((x) => x.src !== 'special').flatMap((x) => x.items.map((r) => r.item)))];
   return (
     <div>
+      <FillAll titles={titles} withItems={withItems} leaders={leaders} onSave={(l) => saveProg(prog.id, { leaders: l })} />
       <p class="small mute" style="margin-top:-4px">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + ' sessions still have no leader.' : 'Every session has a leader.'}</p>
       {withItems.map(({ d, items, src }) => items.length > 0 && (
         <div class="card">

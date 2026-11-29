@@ -1,4 +1,4 @@
-import { todayItems } from '../lib/plan.js';
+import { todayItems, clockMins, clockIndex } from '../lib/plan.js';
 import { today, hm, toMin } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 
@@ -7,19 +7,20 @@ export function dayState(items, live, nowMin) {
   const started = (live && live.started) || {};
   const tapped = items.map((r, i) => (started[r.id] ? i : -1)).filter((i) => i >= 0);
   let cur = tapped.length ? Math.max(...tapped) : -1;
-  if (!tapped.length) items.forEach((r, i) => { const m = toMin(r.time); if (m != null && m <= nowMin) cur = i; });
+  if (!tapped.length) cur = clockIndex(items, nowMin);
+  const mins = clockMins(items);
   const now = cur >= 0 ? items[cur] : null;
   const next = items[cur + 1] || null;
-  const nowEnd = now && toMin(now.end);
+  const nowEnd = now && toMin(now.end) != null ? mins[cur] + ((toMin(now.end) - toMin(now.time) + 1440) % 1440) : null;
   let state = now ? 'on' : 'before';
   if (live && live.ended) state = 'done';
   else if (now && !next && !tapped.length) {
     /* by the clock: the last item ends at its end time, or an hour after it starts if it has none */
-    const fin = nowEnd != null ? nowEnd : toMin(now.time) != null ? toMin(now.time) + 60 : null;
+    const fin = nowEnd != null ? nowEnd : mins[cur] != null ? mins[cur] + 60 : null;
     if (fin != null && nowMin >= fin) state = 'done';
   }
-  const nm = next && toMin(next.time);
-  const until = nm != null ? (nm - nowMin + 1440) % 1440 : null;
+  const nm = next ? mins[cur + 1] : null;
+  const until = nm != null && nm >= nowMin ? nm - nowMin : null;
   const behind = now && started[now.id] && toMin(now.time) != null ? ((toMin(started[now.id]) - toMin(now.time) + 1440 + 720) % 1440) - 720 : 0;
   return { cur, now, next, state, until, behind };
 }

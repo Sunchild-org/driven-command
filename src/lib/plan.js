@@ -103,3 +103,21 @@ export function shiftFrom(items, from, mins) {
     return { ...r, time: s != null ? fromMin(s + mins) : r.time, end: e != null ? fromMin(e + mins) : r.end };
   });
 }
+
+/** Item start times in minutes, counting past midnight: a time earlier than the one before it is the next morning (+24h). */
+export function clockMins(items) {
+  let prev = null, add = 0;
+  return items.map((r) => {
+    const m = toMin(r.time);
+    if (m == null) return null;
+    if (prev != null && m + add < prev) add += 1440;
+    prev = m + add;
+    return prev;
+  });
+}
+/** Index of the item that should be running now by the clock (-1 before the first). */
+export function clockIndex(items, nowMin) {
+  let cur = -1;
+  clockMins(items).forEach((m, i) => { if (m != null && m <= nowMin) cur = i; });
+  return cur;
+}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
 import { savePriv } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
-import { todayItems, planFor, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
+import { todayItems, planFor, clockMins, clockIndex, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -67,12 +67,11 @@ export function Live({ prog, priv, readOnly }) {
   let cur;
   if (startedIdx.length) cur = Math.max(...startedIdx);
   else {
-    cur = -1;
-    items.forEach((r, i) => { const m = toMin(r.time); if (m != null && m <= nowMin) cur = i; });
+    cur = clockIndex(items, nowMin);
   }
   const now_ = cur >= 0 ? items[cur] : null;
   const next = items[cur + 1] || null;
-  const nextMin = next ? toMin(next.time) : null;
+  const nextMin = next ? clockMins(items)[cur + 1] : null;
 
   /* Behind: the next item should have started by now, but nobody has started it. */
   const behind = next && nextMin != null && !live.started[next.id] && nowMin > nextMin ? nowMin - nextMin : 0;

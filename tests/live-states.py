@@ -2,11 +2,11 @@ import asyncio, datetime
 from playwright.async_api import async_playwright
 U={'owner':None,'music':['demo-music','music@demo.local','Ada (Music director)'],'lead':['demo-lead','setman@demo.local','Setman (leadership view)']}
 D=datetime.date.today().isoformat()
-async def run(b, who, hh, mm, shot=None, theme='midnight', w=390):
+async def run(b, who, hh, mm, shot=None, theme='midnight', w=390, seed='12:00'):
     ctx=await b.new_context(viewport={'width':w,'height':780},device_scale_factor=2)
     await ctx.add_init_script(f"try{{localStorage.setItem('dc-theme','{theme}')}}catch(e){{}}")
     pg=await ctx.new_page()
-    await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(D+'T12:00:00'))
+    await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(D+'T'+seed+':00'))
     await pg.goto('http://localhost:4173/?demo'); await pg.wait_for_timeout(1300)
     if U[who]: await pg.evaluate("u=>localStorage.setItem('driven-command-demo-user',JSON.stringify({uid:u[0],email:u[1],displayName:u[2]}))",U[who])
     await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(f'{D}T{hh:02d}:{mm:02d}:00'))
@@ -23,6 +23,8 @@ async def main():
         for who in ['owner','music','lead']:
             for hh,mm in [(10,0),(12,0),(14,30)]:
                 await run(b,who,hh,mm)
+        await run(b,'owner',23,30,seed='23:30')
+        await run(b,'music',23,30,seed='23:30')
         await run(b,'owner',12,0,None,'day',390)
         await run(b,'music',12,0,None,'midnight',360)
         await run(b,'lead',12,0,None)

@@ -36,6 +36,19 @@ All of this is enforced by `firestore.rules`, not just hidden in the screens.
 - WhatsApp messages are prepared with one tap (`wa.me` links); there's no messaging server.
 - Works offline: changes save on the phone first and sync when the network returns.
 
+## Guides
+
+The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Operations Director, Part 2 for directors) and a 5-page **Director Guide** for testers.
+
+## Added since the first version
+
+- **Run sheet for several-day events:** a *usual day*, *special days* (for example a Prayerthon) that replace it on one date only, and a *Leaders* grid with a "same leader on every day" fill. Directors see the day-by-day plan with their own items marked.
+- **Live mode fills the Day log** with real start and end times as you tap, plus a "Led by someone else" button.
+- **Today**: a Live card on event days, a "Then:" line, and a warning when someone on the prayer rota is unavailable. Directors get a "happening today" card.
+- **Opens with no signal**: a service worker (`public/sw.js`) keeps the app's files on the phone. Bump `CACHE` in it if you ever need to force a clean reload.
+- **Lighter loading**: Today, Teams and Overview read only open or recent tasks and recent events.
+- **Old Hub import** turns a several-day event's sessions into a usual day, special days and leaders.
+
 ## Demo mode
 
 Until Firebase keys are pasted into `src/config.js`, the app runs in demo mode: sample data on the device only, with a switcher to view as owner, a director, the Technical lead or leadership. Add `?demo` to the URL to force demo mode later.

@@ -152,6 +152,12 @@ async function firestoreEngine() {
         else if (o.op === 'del') b.delete(ref);
       }
       return b.commit();
+    },
+    /** Remove the copy of the data kept on this phone. Waits briefly for unsent changes first. */
+    async wipe() {
+      await Promise.race([fs.waitForPendingWrites(db), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      await fs.terminate(db);
+      await fs.clearIndexedDbPersistence(db).catch(() => {});
     }
   };
 }

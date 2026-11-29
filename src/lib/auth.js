@@ -47,7 +47,11 @@ export async function signIn() {
 
 export async function signOut() {
   if (DEMO) return;
+  // Clear the data saved on this phone, so the next person to sign in here sees nothing of it.
+  const eng = getEngine();
+  if (eng && eng.wipe) await eng.wipe().catch(() => {});
   await authMod.signOut(auth);
+  location.reload();
 }
 
 /** Demo only: pretend to be someone else to preview their view. */

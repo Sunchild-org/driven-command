@@ -59,7 +59,7 @@ service cloud.firestore {
     }
 
     match /library/{doc} {
-      allow read: if isMember();
+      allow read: if full() || director() || leaderOn();
       allow create: if full() || claiming();
       allow update, delete: if full();
     }
@@ -104,7 +104,7 @@ service cloud.firestore {
     }
 
     match /prayers/{sid} {
-      allow read: if isMember();
+      allow read: if full() || director() || leaderOn();
       allow create, delete: if full();
       allow update: if full()
         || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']));

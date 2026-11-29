@@ -1,15 +1,14 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
-import { useCol, useGroup, go } from '../lib/hooks.js';
+import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
 export function Today() {
   const { name, settings, members } = useApp();
-  const [tasks] = useCol('tasks');
-  const [progs] = useCol('programmes');
-  const [privs] = useGroup('private');
+  const [tasks] = useRecentTasks(3);
+  const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
   const [prayers] = useCol('prayers', [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -20,7 +19,8 @@ export function Today() {
   const blocked = live.filter((x) => x.status === 'blocked' && !(x.flag && x.flag.open) && !(x.deadline && x.deadline < t));
   const week = live.filter((x) => x.deadline && x.deadline >= t && x.deadline <= wk && x.status !== 'blocked' && !(x.flag && x.flag.open)).sort(taskSort);
   const doneRecent = tasks.filter((x) => x.status === 'done' && (x.updatedAt || 0) > Date.now() - 3 * 864e5).sort((a, b) => b.updatedAt - a.updatedAt);
-  const privOf = (id) => privs.find((x) => x._path === P.priv(id));
+  const privs = useDocs(progs.map((p) => P.priv(p.id)));
+  const privOf = (id) => privs[P.priv(id)] || null;
   const upcoming = progs.filter((p) => p.start && (p.end || p.start) >= t && p.status !== 'idea').sort((a, b) => a.start.localeCompare(b.start));
   const nextEv = upcoming[0];
   const todayPrayer = prayers.filter((s) => s.date === t).sort((a, b) => a.start.localeCompare(b.start));
@@ -48,7 +48,7 @@ export function Today() {
       )}
       {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
 
-      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} tasks={tasks.filter((x) => x.programmeId === nextEv.id)} />}
+      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} />}
 
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
@@ -125,7 +125,8 @@ function NeedRow({ t, onOpen, settings, members, today: day }) {
   );
 }
 
-function NextEvent({ p, priv, tasks }) {
+function NextEvent({ p, priv }) {
+  const [tasks] = useCol('tasks', [['programmeId', '==', p.id]]); // its own tasks, so finished ones still count
   const cp = checkpoint(p, priv);
   const open = tasks.filter((x) => x.status !== 'done').length;
   const days = rel(p.start);

@@ -23,6 +23,38 @@ export function useCol(col, filters) {
   return [s.d, s.ok];
 }
 
+/**
+ * Tasks that are still open, plus any changed in the last few days (so recently finished ones show too).
+ * Two small queries instead of every task ever made. Returns [tasks, loaded].
+ */
+const OPEN = ['todo', 'doing', 'blocked'];
+export function useRecentTasks(days = 3) {
+  const cut = Math.floor((Date.now() - days * 864e5) / 864e5) * 864e5; // steady for a whole day, so the query is not re-sent
+  const [a, okA] = useCol('tasks', [['status', 'in', OPEN]]);
+  const [b, okB] = useCol('tasks', [['updatedAt', '>=', cut]]);
+  const seen = new Set();
+  const all = [];
+  [...a, ...b].forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); all.push(x); } });
+  return [all, okA && okB];
+}
+
+/** Open tasks only. */
+export function useOpenTasks(enabled = true) {
+  return useCol(enabled ? 'tasks' : null, [['status', 'in', OPEN]]);
+}
+
+/** Several documents at once, as { path: data }. Only the paths you ask for are read. */
+export function useDocs(paths) {
+  const key = paths.join('|');
+  const [m, setM] = useState({});
+  useEffect(() => {
+    setM({});
+    const subs = paths.map((p) => watchDoc(p, (d) => setM((x) => ({ ...x, [p]: d }))));
+    return () => subs.forEach((u) => u && u());
+  }, [key]);
+  return m;
+}
+
 export function useGroup(name, filters) {
   const key = name == null ? null : name + JSON.stringify(filters || []);
   const [s, setS] = useState({ d: [], ok: false });

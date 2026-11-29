@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, Seg } from '../ui.jsx';
-import { useCol, go } from '../lib/hooks.js';
+import { useCol, useOpenTasks, go } from '../lib/hooks.js';
 import { today, lower, waLink, plural } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
 
 export function Teams() {
   const { settings, full, leader } = useApp();
-  const [tasks] = useCol(full || leader ? 'tasks' : null);
+  const [tasks] = useOpenTasks(full || leader); // the directory only counts open tasks
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('teams');
   const t = today();

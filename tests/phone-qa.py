@@ -91,6 +91,7 @@ async def main():
         await pg.locator('.sheet input').fill('Sir Test'); await pg.get_by_role('button',name='Save').click(); await pg.wait_for_timeout(500)
         rec('Live: leader change shows on Now card', await pg.locator('.now').get_by_text('Sir Test').count()==1)
         await pg.get_by_text('Day log',exact=True).first.click(); await pg.wait_for_timeout(500)
+        rec('Day log: day name is editable', await pg.get_by_placeholder('Day name, e.g. Day 11 Prayerthon').count()>=1)
         rec('Day log: filled itself from Live', await pg.locator('input').evaluate_all("els=>els.some(e=>e.value==='Sir Test')") and await pg.locator('input[type=time]').evaluate_all('els=>els.filter(e=>e.value).length')>=2)
         await ctx.close()
         # multi-day run sheet
@@ -107,6 +108,8 @@ async def main():
         await pg.get_by_placeholder('Who leads it?').fill('Sir Ezra'); await pg.get_by_role('button',name='Fill empty days').click(); await pg.wait_for_timeout(900)
         filled=await pg.get_by_placeholder('Who leads?').evaluate_all("els=>els.filter(e=>e.value==='Sir Ezra').length")
         rec('Leaders: same leader fills every day', filled==7, str(filled))
+        await pg.get_by_placeholder('Day title (optional), e.g. Prayerthon').first.fill('Prayerthon'); await pg.wait_for_timeout(1000)
+        rec('Leaders: a day title can be typed', await pg.get_by_placeholder('Day title (optional), e.g. Prayerthon').first.input_value()=='Prayerthon')
         await pg.get_by_role('tab',name='Special days').click(); await pg.wait_for_timeout(300)
         await pg.get_by_text('+ Add a special day').click(); await pg.wait_for_timeout(500)
         rec('Special days: can add one', await pg.get_by_text('Remove this special day').count()==1)

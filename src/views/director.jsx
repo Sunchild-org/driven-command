@@ -250,7 +250,8 @@ export function DirectorEvent({ prog }) {
 
 /** For a director on the day of an event: what is running now, and one tap to the run order. */
 function HappeningCard({ e, me }) {
-  const items = planFor(e, null, today()).items;
+  const pl = planFor(e, null, today());
+  const items = pl.items;
   const d = new Date();
   const m = d.getHours() * 60 + d.getMinutes();
   let cur = -1;
@@ -262,7 +263,7 @@ function HappeningCard({ e, me }) {
       <div class="top-row">
         <span class="grow"><span class="nm">{e.name}</span>
           <span class="meta">{now ? 'Now: ' + now.item : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
-        <span class="badge gold">Today</span>
+        <span class="badge gold">{pl.title || 'Today'}</span>
       </div>
       {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
     </a>

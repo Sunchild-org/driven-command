@@ -118,6 +118,7 @@ export function Live({ prog, priv, readOnly }) {
         <div class="note">This event isn't today. Live mode works any time, so you can rehearse the run order here before the day.</div>
       )}
 
+      {plan.title && <div class="small" style="margin:0 0 8px"><span class="badge gold">{plan.title}</span></div>}
       <div class="now">
         <span class="lbl">{finished ? 'All done' : now_ ? 'Now' : 'Not started'}</span>
         <div class="what">{now_ ? now_.item : 'Waiting for the first item'}</div>

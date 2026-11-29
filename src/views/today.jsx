@@ -167,7 +167,8 @@ function NextEvent({ p, priv, then }) {
 /** Shown on the day of an event: what is running now, and one tap into Live mode. */
 function LiveCard({ p, priv }) {
   const t = today();
-  const items = planFor(p, priv, t).items;
+  const pl = planFor(p, priv, t);
+  const items = pl.items;
   const live = priv && priv.live && priv.live.date === t ? priv.live : { started: {} };
   const d = new Date();
   const nowMin = d.getHours() * 60 + d.getMinutes();
@@ -181,7 +182,7 @@ function LiveCard({ p, priv }) {
       <div class="top-row">
         <span class="grow"><span class="nm">{p.name}</span>
           <span class="meta">{live.ended ? 'Ended ' + hm(live.ended) : now ? 'Now: ' + now.item + (now.who ? ' · ' + now.who : '') : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
-        <span class="badge gold">Live</span>
+        <span class="badge gold">{pl.title || 'Live'}</span>
       </div>
       <div class="small meta" style="margin-top:8px">{next ? 'Next: ' + next.item + ' at ' + hm(next.time) : 'Open Live mode'} · tap to open</div>
     </a>

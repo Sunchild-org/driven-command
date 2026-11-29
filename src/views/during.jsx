@@ -64,11 +64,11 @@ export function DayPlans({ prog, limit = 14, me }) {
   return (
     <div>
       {dates.map((d) => {
-        const { items, src } = planFor(prog, null, d);
-        if (!items.length) return null;
+        const { items, src, title } = planFor(prog, null, d);
+        if (!items.length && !title) return null;
         return (
           <div style="margin-bottom:14px">
-            <div class="row"><b class="grow">{fmtDay(d)}{d === t ? ' · today' : ''}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
+            <div class="row"><b class="grow">{fmtDay(d)}{d === t ? ' · today' : ''}</b>{title ? <span class="badge gold">{title}</span> : src === 'special' ? <span class="badge gold">Special day</span> : null}</div>
             <ReadItems items={items} me={me} now={d === t} />
           </div>
         );
@@ -88,7 +88,7 @@ function SpecialDays({ prog, readOnly }) {
         <div class="card">
           <div class="g2">
             <Text label="Date" type="date" value={sd.date} onSave={(v) => save(arr.set(list, i, { date: v }))} />
-            <Text label="Name (optional)" value={sd.label} placeholder="6hrs Prayerthon" onSave={(v) => save(arr.set(list, i, { label: v }))} />
+            <Text label="Name (shows everywhere)" value={sd.label} placeholder="6hrs Prayerthon" onSave={(v) => save(arr.set(list, i, { label: v }))} />
           </div>
           <ItemsEditor items={sd.items || []} onSave={(x) => save(arr.set(list, i, { items: x }))} />
           <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(list, i))}>Remove this special day</Confirm>
@@ -149,6 +149,7 @@ function Leaders({ prog, priv }) {
       {withItems.map(({ d, items, src }) => items.length > 0 && (
         <div class="card">
           <div class="row"><b class="grow">{fmtDay(d)}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
+          <div style="margin-top:8px"><Text value={(prog.dayTitles && prog.dayTitles[d]) || ''} placeholder={'Day title (optional), e.g. Prayerthon'} onSave={(v) => saveProg(prog.id, { dayTitles: { ...(prog.dayTitles || {}), [d]: v } })} /></div>
           {items.map((r) => (
             <div style="margin-top:10px">
               <div class="small"><b>{r.item}</b>{r.time ? <span class="mute"> · {hm(r.time)}</span> : null}</div>
@@ -329,7 +330,7 @@ export function DayLog({ prog, priv, readOnly }) {
       {!days.length && <Empty title="No day log yet">{!readOnly && <div class="btns" style="justify-content:center"><button class="btn pri" onClick={mk}>Create days from the dates</button><button class="btn" onClick={() => save([{ id: uid(), label: 'Day 1', date: prog.start, sessions: [sess()] }])}>Add one day</button></div>}</Empty>}
       {days.map((d, di) => (
         <div class="card">
-          <div class="row"><b class="grow">{d.label}{d.date ? ' · ' + fmtDay(d.date) : ''}</b>{!readOnly && <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(days, di))}>Remove</Confirm>}</div>
+          <div class="row">{readOnly ? <b class="grow">{d.label}{d.date ? ' · ' + fmtDay(d.date) : ''}</b> : <span class="grow"><Text value={d.label} placeholder="Day name, e.g. Day 11 Prayerthon" onSave={(v) => save(days.map((x, i) => (i !== di ? x : { ...x, label: v })))} /><span class="small mute">{d.date ? fmtDay(d.date) : ''}</span></span>}{!readOnly && <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(days, di))}>Remove</Confirm>}</div>
           {d.sessions.map((s, si) => {
             const a = diffMin(s.ps, s.as), b = diffMin(s.pe, s.ae);
             return (

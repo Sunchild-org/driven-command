@@ -32,7 +32,9 @@ export function planFor(prog, priv, date) {
     src = 'daylog';
   }
   const items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: lead[r.id] ? lead[r.id] : r.who || '', usualWho: r.who || '' }));
-  return { items, src, special };
+  /* A title typed for the date (e.g. Prayerthon), else the special day's name. */
+  const title = clean((prog.dayTitles && prog.dayTitles[date]) || (special && special.label) || '');
+  return { items, src, special, title };
 }
 
 /** Make sure the Day log has a day for `date` with one session per plan item. Returns the new days list. */

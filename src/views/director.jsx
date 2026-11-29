@@ -30,8 +30,9 @@ export function useMyPrayer() {
 
 export function MyTasks() {
   const app = useApp();
-  const { name, settings, techLead } = app;
+  const { name, settings, techLead, email: myEmail } = app;
   const tasks = useMyTasks();
+  const [myUnav] = useCol('unavailable', [['email', '==', myEmail]]);
   const prayers = useMyPrayer();
   const [events] = useCol('programmes', [['published', '==', true]]);
   const [open, setOpen] = useState(null);
@@ -50,17 +51,23 @@ export function MyTasks() {
   const next = events.filter((e) => (e.end || e.start) >= t).sort((a, b) => (a.start || '').localeCompare(b.start || '')).slice(0, 3);
   return (
     <div>
-      <h1>Hello, {clean(name).split(' ')[0]}</h1>
-      <p class="mute" style="margin:0">{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</p>
+      <h1 class="greet">Hello, {clean(name).split(' ')[0]}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
+
+      <div class="strip" style="grid-template-columns:repeat(3,1fr)">
+        <div class="hot"><b>{live.length}</b><span>Open</span></div>
+        <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
+        <div><b>{done.length}</b><span>Done</span></div>
+      </div>
 
       {prayers.length > 0 && (<>
-        <Sec title="Your prayer slots" />
+        <Sec title="Your prayer slots"><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
         <div class="list">
           {prayers.slice(0, 5).map((s) => (
             <div class="li static">
               <span class="datebox"><b>{+s.date.slice(8)}</b><span>{fmtShort(s.date).split(' ')[1]}</span></span>
               <span class="grow"><span class="t">{s.title}</span>
                 <div class="s">{s.mine.map((l) => span(l.start || s.start, l.end || s.end)).join(', ')} · {rel(s.date)}{s.host ? ' · host: ' + s.host : ''}</div></span>
+              {myUnav.some((u) => u.date === s.date) && <span class="badge bad">You're unavailable</span>}
             </div>
           ))}
         </div>
@@ -70,12 +77,12 @@ export function MyTasks() {
 
       <Sec title="Open tasks" count={live.length} />
       {!live.length ? <Empty title="Nothing open">New tasks from Operations will appear here, and you'll get a WhatsApp message too.</Empty> : (
-        <div class="stack">{live.map((x) => <MyTaskCard t={x} settings={settings} onOpen={() => setOpen(x)} />)}</div>
+        <div class="stack">{live.map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
       {done.length > 0 && (
         <div style="margin-top:12px">
           <button class="lnk" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} {done.length} done</button>
-          {showDone && <div class="stack" style="margin-top:8px">{done.map((x) => <MyTaskCard t={x} settings={settings} onOpen={() => setOpen(x)} />)}</div>}
+          {showDone && <div class="stack" style="margin-top:8px">{done.map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>}
         </div>
       )}
 
@@ -85,33 +92,51 @@ export function MyTasks() {
           <a class="li" href={'#/programmes/' + e.id}><span class="grow"><span class="t">{e.name}</span><div class="s">{range(e)} · {rel(e.start)}</div></span><span class="chev"><Icon n="chev" /></span></a>
         ))}</div>
       </>)}
-      {open && <MyTaskSheet t={tasks.find((x) => x.id === open.id) || open} onClose={() => setOpen(null)} />}
+      {open && <MyTaskSheet t={tasks.find((x) => x.id === open.id) || open} mode={open.mode} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
+/** A task as a director sees it: what, when, and two big buttons to finish it or flag a problem. */
 function MyTaskCard({ t, settings, onOpen }) {
+  const { email } = useApp();
   const over = t.deadline && t.deadline < today() && t.status !== 'done';
   const fresh = t.status !== 'done' && (t.createdAt || 0) > (t.seenAt || 0);
+  const flagged = t.flag && t.flag.open;
+  const done = () => {
+    markTask(t.id, 'done', email);
+    if (flagged) flagTask(t.id, '', email);
+    toast('Marked done. Thank you!');
+  };
   return (
-    <button class={'card tap' + (t.flag && t.flag.open ? ' alert' : over ? ' gold' : '')} onClick={onOpen}>
-      <div class="row at">
-        <span class="grow"><span class="b6" style={t.status === 'done' ? 'text-decoration:line-through;color:var(--mute)' : ''}>{t.title}</span>
-          {fresh && <span class="badge gold" style="margin-left:6px">New</span>}
-          <div class="small mute">{[t.programmeName, teamName(settings, t.teamId)].filter(Boolean).join(' · ')}</div></span>
-        <StatusBadge s={t.status} />
-      </div>
-      {t.deadline && <div class="small" style={over ? 'color:var(--bad);font-weight:600;margin-top:6px' : 'margin-top:6px;color:var(--mute)'}>Due {fmtDay(t.deadline)} ({rel(t.deadline)})</div>}
-      {t.flag && t.flag.open && <div class="small" style="color:var(--bad);margin-top:4px">⚑ {t.flag.text}</div>}
-    </button>
+    <div class={'dcard' + (flagged ? ' alert' : over ? ' late' : '') + (t.status === 'done' ? ' fin' : '')}>
+      <button class="dbody" onClick={() => onOpen('')}>
+        <span class="row at">
+          <span class="grow">
+            <span class="dt">{t.title}</span>
+            {fresh && <span class="badge gold" style="margin-left:6px">New</span>}
+            <span class="small mute" style="display:block;margin-top:2px">{[t.programmeName, teamName(settings, t.teamId)].filter(Boolean).join(' · ')}</span>
+          </span>
+          <StatusBadge s={t.status} />
+        </span>
+        {t.deadline && <span class="small" style={'display:block;margin-top:8px;' + (over ? 'color:var(--bad);font-weight:600' : 'color:var(--mute)')}>Due {fmtDay(t.deadline)} ({rel(t.deadline)})</span>}
+        {flagged && <span class="small" style="display:block;color:var(--bad);margin-top:4px">⚑ {t.flag.text}</span>}
+      </button>
+      {t.status !== 'done' && (
+        <div class="dacts">
+          <button class="big ok" onClick={done}><Icon n="check" />Mark done</button>
+          <button class="big" onClick={() => onOpen('flag')}><Icon n="flag" />{flagged ? 'Update' : 'Flag a problem'}</button>
+        </div>
+      )}
+    </div>
   );
 }
 
-function MyTaskSheet({ t, onClose }) {
+function MyTaskSheet({ t, mode: startMode, onClose }) {
   const { email, settings } = useApp();
   const [flag, setFlag] = useState('');
   const [note, setNote] = useState('');
-  const [mode, setMode] = useState('');
+  const [mode, setMode] = useState(startMode || '');
   const set = (s) => { markTask(t.id, s, email); if (s === 'done' && t.flag && t.flag.open) flagTask(t.id, '', email); toast(s === 'done' ? 'Marked done. Thank you!' : 'Updated'); if (s === 'done') onClose(); };
   return (
     <Sheet title={t.title} onClose={onClose}>
@@ -196,7 +221,7 @@ export function DirectorEvent({ prog }) {
       </div>
       <Sec title="Your tasks for this event" count={tasks.length} />
       {!tasks.length ? <Empty title="No tasks for you here">If you think that's wrong, message Operations.</Empty> : (
-        <div class="stack">{tasks.sort(taskSort).map((x) => <MyTaskCard t={x} settings={settings} onOpen={() => setOpen(x)} />)}</div>
+        <div class="stack">{tasks.sort(taskSort).map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
       <Sec title="Run order" />
       {(prog.runOrder || []).length ? (
@@ -207,7 +232,7 @@ export function DirectorEvent({ prog }) {
         {!started && <p class="small mute">Once the event has happened, add your team's note here.</p>}
         {started && myTeams.map((id) => <TeamNoteForm prog={prog} teamId={id} />)}
       </>)}
-      {open && <MyTaskSheet t={tasks.find((x) => x.id === open.id) || open} onClose={() => setOpen(null)} />}
+      {open && <MyTaskSheet t={tasks.find((x) => x.id === open.id) || open} mode={open.mode} onClose={() => setOpen(null)} />}
     </div>
   );
 }

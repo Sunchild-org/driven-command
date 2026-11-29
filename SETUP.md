@@ -25,7 +25,7 @@ After changing `src/config.js`, rebuild and redeploy:
 
 ```
 npm install && npm run build
-# publish the dist/ folder to the gh-pages branch
+# publish the dist/ folder to the gh-pages branch (or ask Claude to redeploy)
 ```
 
 ## 4. First sign-in
@@ -35,6 +35,10 @@ npm install && npm run build
 3. Go to **More → Settings → Teams** and fill in each team's director, assistant, WhatsApp number and Gmail.
 4. Go to **Settings → People and access** and tap **Give access to team contacts**, or add people one by one. For December testing, add only the directors you've picked.
 5. Optional: **Settings → Backup and import → Import from the old Operations Hub** with a backup exported from the old Hub.
+
+## Whenever the rules change
+
+`firestore.rules` is part of the app. After an update that changes it (for example the unavailable dates), open **Firestore Database → Rules**, paste the new file and **Publish**.
 
 ## Testing the rules (optional, needs a computer with Java)
 

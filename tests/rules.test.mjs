@@ -3,7 +3,7 @@
 //   npx firebase emulators:exec --only firestore "node tests/rules.test.mjs"
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs, deleteDoc } from 'firebase/firestore';
 
 const env = await initializeTestEnvironment({ projectId: 'driven-test', firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 } });
 const as = (email) => env.authenticatedContext(email, { email, email_verified: true }).firestore();
@@ -25,6 +25,8 @@ await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(db, 'tasks/a'), { title: 'Mine', assigneeEmail: 'dir@x.com', teamId: 't1', status: 'todo' });
   await setDoc(doc(db, 'tasks/b'), { title: 'Other', assigneeEmail: 'z@x.com', teamId: 't9', status: 'todo' });
   await setDoc(doc(db, 'prayers/s1'), { date: '2026-12-01', host: '', leads: [] });
+  await setDoc(doc(db, 'unavailable/u1'), { email: 'dir@x.com', name: 'Dir', date: '2026-12-02' });
+  await setDoc(doc(db, 'unavailable/u2'), { email: 'other@x.com', name: 'Other', date: '2026-12-02' });
 });
 
 const o = as('owner@x.com'), d = as('dir@x.com'), t = as('tech@x.com'), l = as('lead@x.com'), s = as('stranger@x.com');
@@ -46,6 +48,15 @@ await no('director cannot write other team note', setDoc(doc(d, 'programmes/p2/n
 await ok('tech lead sets host', updateDoc(doc(t, 'prayers/s1'), { host: 'Tolu', updatedAt: 1, updatedBy: 'tech@x.com' }));
 await no('tech lead cannot change leads', updateDoc(doc(t, 'prayers/s1'), { leads: [{ name: 'x' }] }));
 await no('director (not tech) cannot set host', updateDoc(doc(d, 'prayers/s1'), { host: 'x' }));
+await ok('director reads own unavailable dates', getDocs(query(collection(d, 'unavailable'), where('email', '==', 'dir@x.com'))));
+await no('director cannot read everyone\'s unavailable dates', getDocs(collection(d, 'unavailable')));
+await ok('tech lead reads all unavailable dates', getDocs(collection(t, 'unavailable')));
+await ok('owner reads all unavailable dates', getDocs(collection(o, 'unavailable')));
+await ok('director adds own unavailable date', setDoc(doc(d, 'unavailable/u3'), { email: 'dir@x.com', name: 'Dir', date: '2026-12-03' }));
+await no('director cannot add for someone else', setDoc(doc(d, 'unavailable/u4'), { email: 'other@x.com', name: 'Other', date: '2026-12-03' }));
+await ok('director removes own unavailable date', deleteDoc(doc(d, 'unavailable/u1')));
+await no('director cannot remove others unavailable date', deleteDoc(doc(d, 'unavailable/u2')));
+await no('director cannot edit an unavailable date', updateDoc(doc(d, 'unavailable/u3'), { date: '2026-12-09' }));
 await no('leadership blocked while switch off', getDoc(doc(l, 'programmes/p1')));
 await no('stranger reads nothing', getDoc(doc(s, 'settings/main')));
 await no('stranger cannot claim owner after bootstrap', setDoc(doc(s, 'members/stranger@x.com'), { email: 'stranger@x.com', role: 'owner' }));

@@ -9,6 +9,7 @@
 // programmes/{id}/notes/{teamId}        each team's post-event note
 // tasks/{id}                            every task, across all programmes
 // prayers/{id}                          prayer rota sessions
+// unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
 import { setDoc, patchDoc, delDoc, batch, getDoc } from './db.js';
 import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay } from './util.js';
@@ -25,6 +26,7 @@ export const P = {
   notes: (id) => 'programmes/' + id + '/notes',
   task: (id) => 'tasks/' + id,
   prayer: (id) => 'prayers/' + id,
+  unav: (id) => 'unavailable/' + id,
   library: 'library/main'
 };
 
@@ -174,6 +176,20 @@ export function taskMessage(task, settings, contact) {
   });
 }
 
+/** A gentle nudge about one task. Uses the "Reminder" template from Settings. */
+export function reminderMessage(task, settings, contact) {
+  const tpl = (settings.templates || []).find((t) => t.name === 'Reminder');
+  const text = tpl ? tpl.text : 'Hi {name}, a gentle reminder for {event}: {task} is due {due}. Is everything on track?';
+  return fillTpl(text, {
+    name: (contact.name || '').split(' ')[0] || 'there',
+    event: task.programmeName || 'Driven',
+    date: task.programmeDate ? fmtDate(task.programmeDate) : '',
+    task: task.title,
+    due: task.deadline ? fmtDate(task.deadline) : 'soon',
+    link: appUrl()
+  });
+}
+
 /** One message with everything open for one person or team. */
 export function bundleMessage(name, tasks) {
   const lines = tasks.map((t) => `• ${t.title}${t.programmeName ? ' (' + t.programmeName + ')' : ''}${t.deadline ? ', due ' + fmtDate(t.deadline) : ''}`);
@@ -192,6 +208,46 @@ export const delSession = (id) => delDoc(P.prayer(id));
 export async function addSessions(list) {
   const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: s }));
   for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+}
+
+/* ---------- unavailable dates ---------- */
+export async function addUnavailable(list) {
+  const ops = list.map((u) => ({ op: 'set', path: P.unav(uid()), data: { ...u, createdAt: Date.now() } }));
+  await batch(ops);
+}
+export const delUnavailable = (id) => delDoc(P.unav(id));
+
+/** Is this lead unavailable on this date? Matches by email when there is one, else by name. */
+export function isUnavailable(lead, date, list) {
+  const e = lower(lead.email), n = lower(lead.name);
+  return list.some((u) => u.date === date && ((e && lower(u.email) === e) || (n && lower(u.name) === n)));
+}
+
+/** Stretches of a session that no lead covers. A lead with no times covers the whole session. */
+export function leadGaps(session) {
+  const toM = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  let a = toM(session.start), b = toM(session.end);
+  const leads = (session.leads || []).filter((l) => clean(l.name));
+  if (a == null || b == null) return [];
+  if (b <= a) b += 1440;
+  if (!leads.length) return [{ start: session.start, end: session.end, all: true }];
+  if (leads.some((l) => toM(l.start) == null || toM(l.end) == null)) return [];
+  const iv = leads.map((l) => {
+    let x = toM(l.start), y = toM(l.end);
+    if (x < a) x += 1440;
+    if (y <= x) y += 1440;
+    return [x, y];
+  }).sort((p, q) => p[0] - q[0]);
+  const f = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  const gaps = [];
+  let cur = a;
+  for (const [x, y] of iv) {
+    if (x > cur) gaps.push({ start: f(cur), end: f(Math.min(x, b)) });
+    cur = Math.max(cur, y);
+    if (cur >= b) break;
+  }
+  if (cur < b) gaps.push({ start: f(cur), end: f(b) });
+  return gaps.filter((g) => g.start !== g.end);
 }
 
 /** Parse pasted lead lines: "05:00-05:30 Jane Doe", "Jane Doe 05:00", or just "Jane Doe". */

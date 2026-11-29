@@ -1,17 +1,18 @@
 import { useState } from 'preact/hooks';
-import { useApp, Icon, Empty, Sec, Meter, YearBadge } from '../ui.jsx';
+import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, useGroup, go } from '../lib/hooks.js';
-import { P, checkpoint, phaseDue } from '../lib/model.js';
-import { today, addDays, fmtDay, fmtShort, rel, range, span, clean, plural } from '../lib/util.js';
+import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
+import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 
 export function Today() {
-  const { name, settings } = useApp();
+  const { name, settings, members } = useApp();
   const [tasks] = useCol('tasks');
   const [progs] = useCol('programmes');
   const [privs] = useGroup('private');
   const [prayers] = useCol('prayers', [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
+  const [showAll, setShowAll] = useState(false);
   const t = today(), wk = addDays(t, 7);
   const live = tasks.filter((x) => x.status !== 'done');
   const flagged = live.filter((x) => x.flag && x.flag.open).sort(taskSort);
@@ -25,23 +26,27 @@ export function Today() {
   const todayPrayer = prayers.filter((s) => s.date === t).sort((a, b) => a.start.localeCompare(b.start));
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
+  const needs = [...flagged, ...overdue];
   const fixes = [];
   progs.forEach((p) => { const pv = privOf(p.id); (pv && pv.issues || []).forEach((x) => { if (x.fix && !x.done) fixes.push({ ...x, prog: p }); }); });
   const hr = new Date().getHours();
   const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   return (
     <div>
-      <h1>{hello}, {clean(name).split(' ')[0]}</h1>
-      <p class="mute" style="margin:0">{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</p>
+      <h1 class="greet">{hello}, {clean(name).split(' ')[0]}<small>{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</small></h1>
 
-      <div class="stats">
-        <div class={'stat' + (flagged.length ? ' bad' : '')}><b>{flagged.length}</b><span>Problems flagged</span></div>
-        <div class={'stat' + (overdue.length ? ' bad' : '')}><b>{overdue.length}</b><span>Overdue</span></div>
-        <div class="stat"><b>{week.length}</b><span>Due this week</span></div>
-        <div class="stat"><b>{doneRecent.length}</b><span>Done in 3 days</span></div>
+      <div class="strip">
+        <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>
+        <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
+        <div class="hot"><b>{week.length}</b><span>This week</span></div>
+        <div><b>{doneRecent.length}</b><span>Done (3 days)</span></div>
       </div>
 
-      {flagged.length > 0 && (<><Sec title="Problems flagged" count={flagged.length} /><TaskList tasks={flagged} onOpen={setOpen} /></>)}
+      <Sec title="Needs you" count={needs.length || null} />
+      {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
+        <div class="list">{(showAll ? needs : needs.slice(0, 6)).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
+      )}
+      {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
 
       {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} tasks={tasks.filter((x) => x.programmeId === nextEv.id)} />}
 
@@ -55,7 +60,6 @@ export function Today() {
       ))}
       {noHostLater.length > 0 && <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.</div>}
 
-      {overdue.length > 0 && (<><Sec title="Overdue" count={overdue.length} /><TaskList tasks={overdue} onOpen={setOpen} /></>)}
       {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
       <Sec title="This week" count={week.length} />
       <TaskList tasks={week} onOpen={setOpen} empty={<Empty title="Nothing due in the next 7 days" />} />
@@ -91,19 +95,55 @@ export function Today() {
   );
 }
 
+/** One row in "Needs you": the task, why it needs attention, and two quick actions. */
+function NeedRow({ t, onOpen, settings, members, today: day }) {
+  const flagged = t.flag && t.flag.open;
+  const late = t.deadline && t.deadline < day ? daysBetween(t.deadline, day) : 0;
+  const contact = taskContact(t, settings, members);
+  const nudge = () => {
+    if (!contact.phone) { toast('No WhatsApp number for ' + (contact.name || 'this person') + ' yet. Add one in Teams.', true); return; }
+    openWA(contact.phone, reminderMessage(t, settings, contact));
+  };
+  const done = () => {
+    saveTask(t.id, { status: 'done', flag: t.flag ? { ...t.flag, open: false } : null });
+    toast('Marked done');
+  };
+  const who = [t.assigneeName || (settings.teams.find((x) => x.id === t.teamId) || {}).name, t.programmeName].filter(Boolean).join(' · ');
+  return (
+    <div class={'need' + (flagged ? ' hot' : '')}>
+      <span class="bar" />
+      <button class="body" onClick={() => onOpen(t)}>
+        <span class="t">{t.title || 'Untitled task'}</span>
+        <span class="s">{who || 'No owner yet'}</span>
+        {flagged ? <span class="why">⚑ {t.flag.text}</span> : late > 0 && <span class="why">Overdue by {plural(late, 'day')}</span>}
+      </button>
+      <span class="acts">
+        <button class="ib wa" aria-label={'WhatsApp ' + (contact.name || '')} onClick={nudge}><Icon n="wa" /></button>
+        <button class="ib ok" aria-label="Mark done" onClick={done}><Icon n="check" /></button>
+      </span>
+    </div>
+  );
+}
+
 function NextEvent({ p, priv, tasks }) {
   const cp = checkpoint(p, priv);
   const open = tasks.filter((x) => x.status !== 'done').length;
   const days = rel(p.start);
   return (<>
     <Sec title="Next event" />
-    <button class="card tap gold" onClick={() => go('programmes/' + p.id + '?s=before&t=checklist')}>
-      <div class="row at"><span class="grow"><span class="n">{p.name}</span><span class="small mute">{range(p)} · {days}</span></span><YearBadge s={p.status} /></div>
-      {cp && cp.all > 0 && <><Meter pc={cp.pc} /><div class="small">
-        {cp.late.length ? <span style="color:var(--bad);font-weight:600">{cp.late.map((x) => `${x.name}: ${x.open} open`).join(' · ')}</span>
-          : cp.next ? <>Checkpoint <b>{cp.next.name}</b> is due {rel(cp.next.due)} with {cp.next.open} item{cp.next.open > 1 ? 's' : ''} open.</> : 'Checklist complete.'}
-      </div></>}
-      <div class="small mute" style="margin-top:4px">{plural(tasks.length, 'task')}, {open} open</div>
+    <button class="evcard" onClick={() => go('programmes/' + p.id + '?s=before&t=checklist')}>
+      <div class="top-row">
+        <span class="ring" style={{ '--p': cp && cp.all ? cp.pc : 0 }}><span>{cp && cp.all ? cp.pc + '%' : '-'}</span></span>
+        <span class="grow"><span class="nm">{p.name}</span><span class="meta">{range(p)} · {days}</span></span>
+        <YearBadge s={p.status} />
+      </div>
+      {cp && cp.all > 0 && (
+        <div class={'cp' + (cp.late.length ? ' late' : '')}>
+          {cp.late.length ? cp.late.map((x) => `${x.name}: ${x.open} open`).join(' · ')
+            : cp.next ? <>Checkpoint <b>{cp.next.name}</b> is due {rel(cp.next.due)} with {cp.next.open} item{cp.next.open > 1 ? 's' : ''} open.</> : 'Checklist complete.'}
+        </div>
+      )}
+      <div class="small meta" style="margin-top:8px">{plural(tasks.length, 'task')}, {open} open</div>
     </button>
   </>);
 }

@@ -33,7 +33,7 @@ export function App() {
 function Splash({ children }) {
   return (
     <div class="splash"><div class="box">
-      <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="#dcb15e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5" /><path d="M12 7.5V22M8 11h8M5 15a7 7 0 0 0 14 0M3 13l2 2M21 13l-2 2" /></svg>
+      <div class="logo"><Icon n="logo" size={38} /></div>
       <h1>DRIVEN COMMAND</h1>
       {children}
     </div></div>

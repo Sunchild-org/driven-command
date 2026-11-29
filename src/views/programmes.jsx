@@ -3,11 +3,12 @@ import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, Sec, YearBadge, Me
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
 import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
-import { range, today, fmtShort, rel, uid, clean, lower, download, slug } from '../lib/util.js';
+import { range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, teamName, sendBundle } from './tasks.jsx';
 import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.jsx';
 import { Review, Finance, Report, TeamNoteForm } from './after.jsx';
 import { DirectorEvent } from './director.jsx';
+import { Live } from './live.jsx';
 
 export const typeName = (settings, id) => (settings.types.find((t) => t.id === id) || {}).name || '';
 
@@ -91,7 +92,7 @@ export function NewProgramme({ onClose, start }) {
 /* ---------------- detail ---------------- */
 const STAGES = {
   before: [['details', 'Details'], ['checklist', 'Checklist'], ['tasks', 'Tasks'], ['briefings', 'Briefings']],
-  during: [['run', 'Run sheet'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
+  during: [['live', 'Live'], ['run', 'Run sheet'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
   after: [['review', 'Review'], ['finance', 'Finance'], ['report', 'Report']]
 };
 
@@ -108,7 +109,9 @@ export function ProgrammeDetail({ id, q }) {
 
   const type = settings.types.find((t) => t.id === prog.typeId);
   const isSeries = !!(type && type.series) || (priv && priv.series && priv.series.length > 0);
-  const stage = q.s || 'before';
+  const t0 = today();
+  const onDay = !!prog.start && t0 >= prog.start && t0 <= (prog.end || prog.start);
+  const stage = q.s || (onDay ? 'during' : 'before');
   const tabs = STAGES[stage].filter(([k]) => k !== 'series' || isSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
   const tab = tabs.some(([k]) => k === q.t) ? q.t : tabs[0][0];
   const nav = (s, t) => go(`programmes/${id}?s=${s}&t=${t || STAGES[s][0][0]}`);
@@ -117,13 +120,12 @@ export function ProgrammeDetail({ id, q }) {
   const props = { prog: p, priv: pv, tasks, notes, readOnly: !full };
   return (
     <div>
-      <div class="row noprint" style="margin-bottom:6px">
+      <div class="row noprint" style="margin-bottom:10px">
         <a class="lnk" href="#/programmes">← Events</a><span class="sp" />
         <YearBadge s={prog.status} />
       </div>
-      <h1>{prog.name || 'Untitled event'}</h1>
-      <div class="mute small">{range(prog)} · {typeName(settings, prog.typeId) || 'No type'} · {prog.format}</div>
-      <div class="stickyhead noprint" style="margin-top:12px">
+      <Hero prog={p} priv={pv} onLive={full && !(stage === 'during' && tab === 'live') ? () => nav('during', 'live') : null} />
+      <div class="stickyhead noprint">
         <Seg className="stage" value={stage} onChange={(s) => nav(s)} options={[['before', 'Before'], ['during', 'During'], ['after', 'After']]} />
         <Tabs value={tab} onChange={(t) => nav(stage, t)} options={tabs} />
       </div>
@@ -131,6 +133,7 @@ export function ProgrammeDetail({ id, q }) {
       {tab === 'checklist' && <Checklist {...props} />}
       {tab === 'tasks' && <ProgTasks {...props} />}
       {tab === 'briefings' && <Briefings {...props} />}
+      {tab === 'live' && <Live {...props} />}
       {tab === 'run' && <RunSheet {...props} />}
       {tab === 'series' && <SeriesTracker {...props} />}
       {tab === 'days' && <DayLog {...props} />}
@@ -139,6 +142,37 @@ export function ProgrammeDetail({ id, q }) {
       {tab === 'review' && <Review {...props} />}
       {tab === 'finance' && <Finance {...props} />}
       {tab === 'report' && <Report {...props} />}
+    </div>
+  );
+}
+
+/* ---------------- header with countdown ---------------- */
+function Hero({ prog, priv, onLive }) {
+  const { settings, full } = useApp();
+  const t = today();
+  const toStart = prog.start ? daysBetween(t, prog.start) : null;
+  const toEnd = prog.end || prog.start ? daysBetween(t, prog.end || prog.start) : null;
+  const length = prog.start ? (daysBetween(prog.start, prog.end || prog.start) || 0) + 1 : 1;
+  let big = '-', unit = 'no date yet', on = false;
+  if (toStart != null) {
+    if (toStart > 0) { big = String(toStart); unit = toStart === 1 ? 'day to go' : 'days to go'; }
+    else if (toEnd >= 0) { on = true; big = length > 1 ? 'Day ' + (1 - toStart) : 'Today'; unit = length > 1 ? 'of ' + length : 'happening now'; }
+    else { big = String(-toEnd); unit = -toEnd === 1 ? 'day since it ended' : 'days since it ended'; }
+  }
+  const cp = full ? checkpoint(prog, priv) : null;
+  return (
+    <div class={'hero' + (on ? ' on' : '')}>
+      <div class="kick">{[typeName(settings, prog.typeId) || 'Event', prog.format].filter(Boolean).join(' · ')}</div>
+      <h1>{prog.name || 'Untitled event'}</h1>
+      <div class="dates">{range(prog) || 'Dates not set'}{prog.theme ? ' · ' + prog.theme : ''}</div>
+      <div class="hero-row">
+        <div class="cd"><b>{big}</b><span>{unit}</span></div>
+        {cp && cp.all > 0 && (
+          <div class="ring" style={{ '--p': cp.pc }}><span>{cp.pc}%</span></div>
+        )}
+      </div>
+      {cp && cp.all > 0 && <div class="hero-note">{cp.done} of {cp.all} checklist items done{cp.late.length ? ' · ' + plural(cp.late.reduce((a, x) => a + x.open, 0), 'item') + ' late' : ''}</div>}
+      {on && onLive && <button class="btn gold block" style="margin-top:12px" onClick={onLive}>Open Live mode</button>}
     </div>
   );
 }

@@ -4,6 +4,9 @@ import { initDb } from './lib/db.js';
 import { initAuth } from './lib/auth.js';
 import { DEMO } from './config.js';
 import { App } from './app.jsx';
+import { initTheme } from './lib/theme.js';
+
+initTheme();
 
 (async () => {
   try {

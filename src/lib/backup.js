@@ -14,6 +14,7 @@ export async function exportAll() {
   for (const m of await once('members')) put(P.member(m.id), m);
   for (const t of await once('tasks')) put(P.task(t.id), t);
   for (const s of await once('prayers')) put(P.prayer(s.id), s);
+  for (const u of await once('unavailable')) put(P.unav(u.id), u);
   for (const p of await once('programmes')) {
     put(P.prog(p.id), p);
     put(P.priv(p.id), await getDoc(P.priv(p.id)));

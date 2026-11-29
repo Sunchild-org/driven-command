@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Driven Command access rules.
 //   owner / coowner : everything
-//   director        : own tasks (and their team's), approved event basics, prayer rota, their team's review note
+//   director        : own tasks (and their team's), approved event basics, prayer rota, their own unavailable dates, their team's review note
 //   techLead        : a director who can also set the prayer host and headcount
 //   leadership      : read-only progress and reports, only while the owner has switched leadership view on
 // The finance cross-check is visible to owner and co-owners only.
@@ -108,6 +108,17 @@ service cloud.firestore {
       allow create, delete: if full();
       allow update: if full()
         || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']));
+    }
+
+    // Dates a prayer lead cannot serve. Directors add and remove their own; owners and the Technical lead see everyone's.
+    match /unavailable/{uid} {
+      allow read: if full() || techLead() || (director() && resource.data.email == myEmail());
+      allow create: if full()
+        || (director() && request.resource.data.email == myEmail()
+            && request.resource.data.keys().hasOnly(['email', 'name', 'date', 'note', 'by', 'createdAt'])
+            && request.resource.data.date is string);
+      allow update: if full();
+      allow delete: if full() || (director() && resource.data.email == myEmail());
     }
   }
 }

@@ -8,18 +8,22 @@ It replaces the Driven Operations Hub (`Sunchild-org/Operations`). The old Hub s
 
 | Section | What it does |
 | --- | --- |
-| **Today** | Problems flagged by directors (pinned), overdue, blocked and this week's tasks, the next event's checkpoint, today's prayer host and leads, and open fixes from past reviews. |
+| **Today** | A four-number strip, then **Needs you**: flagged and overdue tasks, each with a WhatsApp nudge and a tick. Below it: the next event's countdown and checkpoint, today's prayer host and leads, this week's tasks and open fixes from past reviews. |
 | **Year** | Every event for the year by month, with status (idea → approved → in prep → done → reviewed). Directors see everything except ideas. Copy a past year as a starting point. |
-| **Events** | Each programme in three stages. **Before:** details, checklist (from its type's template, with due dates), tasks, team briefings. **During:** run sheet and Meet roles, series days, day log, attendance, issues. **After:** review with team notes, finance cross-check, printable report. |
-| **Prayer** | Rota with one host, an optional moderator and any number of leads per session (a 30-minute prayer or a 6-hour one with 24 leads). Plan weeks at once, paste the prayer team's schedule, split time evenly, swap leads. |
+| **Events** | Each programme in three stages. **Before:** details, checklist (from its type's template, with due dates), tasks, team briefings. **During:** **Live mode** (the run order as a clock with Now, Up next, a running-behind warning, and quick issue and headcount buttons), run sheet and Meet roles, series days, day log, attendance, issues. **After:** review with team notes, finance cross-check, printable report. |
+| **Prayer** | A seven-day grid (gaps in red, a dot where a lead is unavailable) and a timeline for the chosen day, showing any time nobody covers. Leads mark dates they can't serve. Rota with one host, an optional moderator and any number of leads per session (a 30-minute prayer or a 6-hour one with 24 leads). Plan weeks at once, paste the prayer team's schedule, split time evenly, swap leads. |
 | **Teams** | Directory with WhatsApp and call buttons, each team's tasks across all events, the reporting structure, and decision rights. |
 | **Library** | Lessons pulled from every review, how each event type is run, and message templates. |
 | **Settings** | Everything is editable: teams, people and access, structure, event types and checklists, formats, review areas, prayer time, attendance rule, leadership view, backups. |
 
+### Look of the app
+
+Two looks, **Midnight** (dark) and **Daybreak** (light). More → Account → Look of the app: **Auto** (Midnight from 6pm to 7am, Daybreak by day), Always Midnight, or Always Daybreak. The choice is saved on each person's own phone.
+
 ### Who sees what
 
 - **Owner and co-owners**: everything.
-- **Directors / team leads**: their own and their team's tasks (mark done, flag a problem, add a note), approved events' basics and run order, the year plan, the prayer rota, and their team's post-event note. Never finance, reviews or other teams' tasks.
+- **Directors / team leads**: their own and their team's tasks (mark done, flag a problem, add a note), approved events' basics and run order, the year plan, the prayer rota, the dates they cannot serve, and their team's post-event note. Never finance, reviews or other teams' tasks.
 - **Technical lead**: a director who can also set the prayer host and headcount.
 - **Leadership (CEC, Setman)**: read-only progress and reports, only while the owner switches it on.
 

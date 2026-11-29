@@ -1,7 +1,9 @@
-import { useApp, Icon } from '../ui.jsx';
+import { useApp, Icon, Seg } from '../ui.jsx';
 import { signOut } from '../lib/auth.js';
 import { roleLabel } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
+import { THEME_CHOICES, getChoice, setChoice, resolve } from '../lib/theme.js';
+import { useState } from 'preact/hooks';
 
 export function More() {
   const { full } = useApp();
@@ -46,9 +48,29 @@ export function Account() {
           {member.phone && <><dt>WhatsApp</dt><dd>{member.phone}</dd></>}
         </dl>
       </div>
+      <ThemePicker />
       <p class="small mute">To change your details or access, ask the Operations Director.</p>
       {!DEMO && <button class="btn block" onClick={signOut}>Sign out</button>}
       <p class="tiny mute center" style="margin-top:24px">Driven Command · {settings.org}</p>
+    </div>
+  );
+}
+
+/** Look of the app: Auto, Midnight or Daybreak. Saved on this phone only. */
+function ThemePicker() {
+  const [choice, setC] = useState(getChoice());
+  const pick = (c) => { setChoice(c); setC(c); };
+  const now = resolve(choice);
+  const hint = {
+    auto: 'Midnight from 6pm to 7am, Daybreak during the day. Right now: ' + (now === 'midnight' ? 'Midnight' : 'Daybreak') + '.',
+    midnight: 'Dark all the time. Easy on the eyes at the early prayer.',
+    daybreak: 'Light all the time. Best in bright sunlight.'
+  }[choice];
+  return (
+    <div class="card" style="margin-top:12px">
+      <h3>Look of the app</h3>
+      <Seg value={choice} options={THEME_CHOICES} onChange={pick} />
+      <p class="small mute" style="margin:10px 0 0">{hint} Saved on this phone only.</p>
     </div>
   );
 }

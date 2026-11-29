@@ -1,57 +1,89 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { useCol, go } from '../lib/hooks.js';
-import { newSession, saveSession, delSession, addSessions, parseLeads, splitEvenly, leadMessage, P } from '../lib/model.js';
+import { newSession, saveSession, delSession, addSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel } from '../lib/util.js';
 import { people } from './tasks.jsx';
 
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
 export function Rhythms({ q }) {
   const { full, techLead, director, email, name, settings } = useApp();
+  const canUnav = full || director; // leadership view is read-only and has no unavailable dates
   const [view, setView] = useState(q.v || 'rota');
+  const [mode, setMode] = useState('week');
   const [days, setDays] = useState(14);
-  const from = view === 'past' ? addDays(today(), -30) : today();
-  const [sessions, ok] = useCol('prayers', [['date', '>=', from]]);
+  const t = today();
+  const fetchFrom = view === 'past' ? addDays(t, -30) : addDays(t, -14);
+  const [sessions, ok] = useCol('prayers', [['date', '>=', fetchFrom]]);
   const [progs] = useCol('programmes', director ? [['published', '==', true]] : []);
+  const seeAll = full || techLead;
+  const [unav] = useCol(canUnav ? 'unavailable' : null, seeAll ? [['date', '>=', addDays(t, -1)]] : [['email', '==', email]]);
   const [open, setOpen] = useState(null);
   const [plan, setPlan] = useState(false);
-  const t = today();
+  const [mark, setMark] = useState(false);
+  // The grid is a rolling seven days that starts today, so the days that matter are always in view.
+  const [weekStart, setWeekStart] = useState(t);
+  const [sel, setSel] = useState(t);
   const end = view === 'past' ? t : addDays(t, days);
-  const list = sessions.filter((s) => (view === 'past' ? s.date < t : s.date <= end)).sort((a, b) => (view === 'past' ? (b.date + b.start).localeCompare(a.date + a.start) : (a.date + a.start).localeCompare(b.date + b.start)));
+  const list = sessions.filter((s) => (view === 'past' ? s.date < t : s.date >= t && s.date <= end)).sort((a, b) => (view === 'past' ? (b.date + b.start).localeCompare(a.date + a.start) : (a.date + a.start).localeCompare(b.date + b.start)));
   const dates = [...new Set(list.map((s) => s.date))];
   const me = lower(name);
   const isMine = (l) => (l.email && lower(l.email) === email) || (me && lower(l.name) === me);
   const series = progs.filter((p) => { const ty = settings.types.find((x) => x.id === p.typeId); return ty && ty.series && (p.end || p.start) >= addDays(t, -7); }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-  const gaps = list.filter((s) => view !== 'past' && (!clean(s.host) || !(s.leads || []).length));
+  const needs = (s) => !clean(s.host) || !(s.leads || []).length || leadGaps(s).length > 0;
+  const gaps = list.filter((s) => view !== 'past' && needs(s));
+  const canOpen = full || techLead;
+  const onSession = (s) => canOpen && setOpen(s);
+
+  const card = (s) => {
+    const mine = (s.leads || []).some(isMine);
+    const gp = leadGaps(s);
+    return (
+      <button class={'card tap' + (mine ? ' gold' : '')} style="margin-top:8px" onClick={() => onSession(s)}>
+        <div class="row"><b class="grow">{s.title || 'Prayer'} · {span(s.start, s.end)}</b>
+          {!clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
+        <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
+        {(s.leads || []).length ? (
+          <div style="margin-top:6px">{s.leads.map((l) => (
+            <div class="small" style={isMine(l) ? 'font-weight:700' : ''}><span class="mute nowrap" style="display:inline-block;min-width:120px">{l.start ? span(l.start, l.end) : ''}</span> {l.name}{isMine(l) ? ' (you)' : ''}{isUnavailable(l, s.date, unav) && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</div>
+          ))}</div>
+        ) : <div class="small" style="color:var(--bad)">No leads yet</div>}
+        {gp.filter((g) => !g.all).map((g) => <div class="small" style="color:var(--bad);font-weight:600">Nobody leading {span(g.start, g.end)}</div>)}
+      </button>
+    );
+  };
+
   return (
     <div>
       <h1>Prayer</h1>
       <p class="mute small" style="margin:0 0 12px">{full ? 'The daily rota: one host from Technical, an optional moderator, and as many leads as the session needs.' : techLead ? 'You can set the host for each session.' : 'Who hosts and leads each prayer session.'}</p>
       <Seg value={view} onChange={setView} options={[['rota', 'Rota'], ['series', 'Series'], ...(full ? [['past', 'Past']] : [])]} />
       {view !== 'series' && (<>
-        {full && <div class="btns"><button class="btn pri" onClick={() => setPlan(true)}><Icon n="plus" />Plan sessions</button><button class="btn" onClick={() => setOpen({ new: true })}>One session</button></div>}
-        {full && gaps.length > 0 && <div class="warn">{plural(gaps.length, 'session')} in the next {days} days {gaps.length === 1 ? 'is' : 'are'} missing a host or leads.</div>}
-        {!ok ? <p class="mute">Loading…</p> : !list.length ? <Empty title={view === 'past' ? 'No past sessions in the last 30 days' : 'Nothing on the rota yet'}>{full && view !== 'past' ? 'Plan a run of sessions at once: pick the dates and times, and paste the prayer team\'s lead schedule.' : ''}</Empty> : dates.map((d) => (
-          <div>
-            <div class="month">{d === t ? 'Today · ' : ''}{fmtDay(d)}</div>
-            {list.filter((s) => s.date === d).map((s) => {
-              const mine = (s.leads || []).some(isMine);
-              return (
-                <button class={'card tap' + (mine ? ' gold' : '')} style="margin-top:8px" onClick={() => (full || techLead) && setOpen(s)}>
-                  <div class="row"><b class="grow">{s.title || 'Prayer'} · {span(s.start, s.end)}</b>
-                    {!clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
-                  <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
-                  {(s.leads || []).length ? (
-                    <div style="margin-top:6px">{s.leads.map((l) => (
-                      <div class="small" style={isMine(l) ? 'font-weight:700' : ''}><span class="mute nowrap" style="display:inline-block;min-width:120px">{l.start ? span(l.start, l.end) : ''}</span> {l.name}{isMine(l) ? ' (you)' : ''}</div>
-                    ))}</div>
-                  ) : <div class="small" style="color:var(--bad)">No leads yet</div>}
-                </button>
-              );
-            })}
+        {full && <div class="btns"><button class="btn pri" onClick={() => setPlan(true)}><Icon n="plus" />Plan sessions</button><button class="btn" onClick={() => setOpen({ new: true, date: sel })}>One session</button></div>}
+        {full && gaps.length > 0 && <div class="warn">{plural(gaps.length, 'session')} in the next {days} days {gaps.length === 1 ? 'needs' : 'need'} attention: a missing host, no leads, or a time nobody covers.</div>}
+        {view === 'rota' && (
+          <div class="row" style="margin:12px 0 4px">
+            <span class="grow" />
+            <div style="width:170px"><Seg value={mode} onChange={setMode} options={[['week', 'Week'], ['list', 'List']]} /></div>
           </div>
-        ))}
-        {view === 'rota' && list.length > 0 && <div class="btns"><button class="btn sm" onClick={() => setDays(days + 14)}>Show 2 more weeks</button></div>}
+        )}
+        {view === 'rota' && mode === 'week' ? (
+          !ok ? <p class="mute">Loading…</p> : (<>
+            <WeekGrid sessions={sessions} unav={unav} weekStart={weekStart} setWeekStart={setWeekStart} sel={sel} setSel={setSel} minWeek={fetchFrom} needs={needs} />
+            <DayTimeline date={sel} sessions={sessions.filter((s) => s.date === sel).sort((a, b) => a.start.localeCompare(b.start))} unav={unav} isMine={isMine} onOpen={onSession} canOpen={canOpen} full={full} onAdd={() => setOpen({ new: true, date: sel })} />
+          </>)
+        ) : (
+          !ok ? <p class="mute">Loading…</p> : !list.length ? <Empty title={view === 'past' ? 'No past sessions in the last 30 days' : 'Nothing on the rota yet'}>{full && view !== 'past' ? 'Plan a run of sessions at once: pick the dates and times, and paste the prayer team\'s lead schedule.' : ''}</Empty> : dates.map((d) => (
+            <div>
+              <div class="month">{d === t ? 'Today · ' : ''}{fmtDay(d)}</div>
+              {list.filter((s) => s.date === d).map(card)}
+            </div>
+          ))
+        )}
+        {view === 'rota' && mode === 'list' && list.length > 0 && <div class="btns"><button class="btn sm" onClick={() => setDays(days + 14)}>Show 2 more weeks</button></div>}
+        {view === 'rota' && canUnav && <Unavailable unav={unav} seeAll={seeAll} full={full} email={email} onMark={() => setMark(true)} />}
       </>)}
       {view === 'series' && (<>
         <p class="small mute" style="margin-top:12px">Multi-day series such as Sola Scriptura, Barracks and 21-day prayer. Each day's lead, reminder and headcount live in the event's Series days tab.</p>
@@ -66,18 +98,164 @@ export function Rhythms({ q }) {
           );
         })}
       </>)}
-      {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
+      {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} newDate={open.date} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
       {plan && <PlanSessions existing={sessions} progs={progs} onClose={() => setPlan(false)} />}
+      {mark && <MarkUnavailable full={full} onClose={() => setMark(false)} />}
     </div>
   );
 }
 
+/* ---------- week grid: seven days, gaps in red ---------- */
+function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWeek, needs }) {
+  const t = today();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const last = addDays(weekStart, 6);
+  return (
+    <div class="wk">
+      <div class="wk-head">
+        <button class="icon" aria-label="Previous week" disabled={weekStart <= minWeek} onClick={() => setWeekStart(addDays(weekStart, -7))}><Icon n="back" /></button>
+        <b class="grow center">{fmtShort(weekStart)} to {fmtShort(last)}</b>
+        <button class="icon" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}><Icon n="chev" /></button>
+      </div>
+      <div class="wk-grid">
+        {days.map((d, i) => {
+          const ss = sessions.filter((s) => s.date === d);
+          const bad = ss.some(needs);
+          const clash = ss.some((s) => (s.leads || []).some((l) => isUnavailable(l, d, unav)));
+          const state = !ss.length ? 'none' : bad ? 'gap' : 'ok';
+          return (
+            <button class={'wk-cell ' + state + (d === sel ? ' sel' : '') + (d === t ? ' today' : '') + (d < t ? ' past' : '')} onClick={() => setSel(d)} aria-label={fmtDay(d) + (ss.length ? ', ' + plural(ss.length, 'session') + (bad ? ', needs attention' : '') : ', no sessions')}>
+              <span class="wd">{WEEKDAYS[parseDate(d).getDay()]}</span>
+              <b>{+d.slice(8)}</b>
+              <span class="mark">{state === 'none' ? '' : state === 'gap' ? '!' : <Icon n="check" size={14} />}</span>
+              {clash && <i class="clash" title="A lead is unavailable" />}
+            </button>
+          );
+        })}
+      </div>
+      <div class="wk-key">
+        <span><i class="k ok" />Covered</span><span><i class="k gap" />Needs attention</span><span><i class="k clash" />Lead unavailable</span>
+      </div>
+    </div>
+  );
+}
+
+/** Leads and uncovered gaps, in the order they happen through the session. */
+function timelineItems(session, leads, gaps) {
+  const toM = (x) => { const m = /^(\d{1,2}):(\d{2})/.exec(x || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  const base = toM(session.start) || 0;
+  const at = (x) => { let m = toM(x); if (m == null) return base; if (m < base) m += 1440; return m; };
+  return [
+    ...leads.map((l) => ({ lead: l, at: at(l.start) })),
+    ...gaps.map((g) => ({ gap: g, at: at(g.start) }))
+  ].sort((a, b) => a.at - b.at);
+}
+
+/* ---------- one day as a timeline ---------- */
+function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAdd }) {
+  return (
+    <div style="margin-top:16px">
+      <div class="month">{date === today() ? 'Today · ' : ''}{fmtDay(date)}</div>
+      {!sessions.length && (
+        <div class="empty">
+          <b>No sessions this day</b>
+          {full ? <div class="btns" style="justify-content:center"><button class="btn sm" onClick={onAdd}><Icon n="plus" />Add a session</button></div> : 'Nothing is on the rota for this day.'}
+        </div>
+      )}
+      {sessions.map((s) => {
+        const gp = leadGaps(s);
+        const leads = s.leads || [];
+        return (
+          <div class="tl-session">
+            <button class="tl-head" onClick={() => onOpen(s)} disabled={!canOpen}>
+              <span class="grow"><b>{s.title || 'Prayer'}</b><span class="small mute" style="display:block">{span(s.start, s.end)}</span></span>
+              {!clean(s.host) ? <span class="badge bad">No host</span> : <span class="badge good">Host: {s.host}</span>}
+            </button>
+            {s.moderator && <div class="small mute" style="margin:0 0 6px 4px">Moderator: {s.moderator}</div>}
+            <div class="tl">
+              {timelineItems(s, leads, gp).map((it) => it.gap ? (
+                <div class="tl-item gap">
+                  <span class="tl-time">{hm(it.gap.start)}</span>
+                  <span class="tl-body"><b>{it.gap.all ? 'No leads yet' : 'Nobody leading'}</b><span class="small"> {it.gap.all ? '' : span(it.gap.start, it.gap.end)}</span></span>
+                </div>
+              ) : (() => {
+                const l = it.lead;
+                const un = isUnavailable(l, s.date, unav);
+                return (
+                  <div class={'tl-item' + (isMine(l) ? ' me' : '') + (un ? ' bad' : '')}>
+                    <span class="tl-time">{l.start ? hm(l.start) : hm(s.start)}</span>
+                    <span class="tl-body"><b>{l.name || 'Unnamed lead'}{isMine(l) ? ' (you)' : ''}</b>{l.start && l.end && <span class="small mute"> · {span(l.start, l.end)}</span>}{un && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</span>
+                  </div>
+                );
+              })())}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- unavailable dates ---------- */
+function Unavailable({ unav, seeAll, full, email, onMark }) {
+  const t = today();
+  const upcoming = unav.filter((u) => u.date >= t).sort((a, b) => a.date.localeCompare(b.date) || String(a.name).localeCompare(String(b.name)));
+  const mine = upcoming.filter((u) => lower(u.email) === email);
+  const shown = seeAll ? upcoming : mine;
+  return (
+    <div>
+      <Sec title="Unavailable dates" count={shown.length || null}><button class="lnk" onClick={onMark}>{full ? '+ Add for someone' : '+ Mark a date'}</button></Sec>
+      <p class="small mute" style="margin:-4px 0 8px">{full || seeAll ? 'Dates people have said they cannot serve. A lead assigned on one of these dates is flagged on the rota.' : 'Dates you cannot lead. The Operations Director sees these when planning the rota.'}</p>
+      {!shown.length ? <div class="empty"><b>No dates marked</b>Nobody has marked a date they can't serve.</div> : (
+        <div class="list">{shown.map((u) => (
+          <div class="li static">
+            <span class="datebox" style="width:46px"><b>{+u.date.slice(8)}</b><span>{fmtShort(u.date).split(' ')[1]}</span></span>
+            <span class="grow"><span class="t">{seeAll ? u.name || u.email : fmtDay(u.date)}</span><div class="s">{seeAll ? fmtDay(u.date) : ''}{u.note ? (seeAll ? ' · ' : '') + u.note : ''}</div></span>
+            {(full || lower(u.email) === email) && <button class="icon" aria-label="Remove" onClick={() => delUnavailable(u.id)}><Icon n="trash" /></button>}
+          </div>
+        ))}</div>
+      )}
+    </div>
+  );
+}
+
+function MarkUnavailable({ full, onClose }) {
+  const { email, name, settings, members } = useApp();
+  const ppl = people(settings, members);
+  const t = today();
+  const [f, setF] = useState({ who: email, from: addDays(t, 1), to: '', note: '' });
+  const up = (v) => setF({ ...f, ...v });
+  const person = full ? ppl.find((p) => (p.email || p.name) === f.who) : null;
+  const save = async () => {
+    const to = f.to && f.to >= f.from ? f.to : f.from;
+    const dates = [];
+    for (let d = f.from; d <= to && dates.length < 31; d = addDays(d, 1)) dates.push(d);
+    if (!f.from) { toast('Pick a date first.', true); return; }
+    const who = full ? person || { name: clean(f.who), email: '' } : { name, email };
+    if (!clean(who.name) && !who.email) { toast('Say who is unavailable.', true); return; }
+    await addUnavailable(dates.map((date) => ({ date, email: lower(who.email || ''), name: who.name || '', note: clean(f.note), by: email })));
+    toast(plural(dates.length, 'date') + ' marked unavailable');
+    onClose();
+  };
+  return (
+    <Sheet title={full ? 'Mark someone unavailable' : 'Mark dates you cannot serve'} onClose={onClose}>
+      {full && <Select label="Who" value={f.who === email ? '' : f.who} onSave={(v) => up({ who: v })} options={[['', 'Choose a person'], ...ppl.map((p) => [p.email || p.name, p.name])]} />}
+      <div class="g2">
+        <Text label={f.to ? 'From' : 'Date'} type="date" value={f.from} onSave={(v) => up({ from: v })} />
+        <Text label="Until (optional)" type="date" value={f.to} onSave={(v) => up({ to: v })} />
+      </div>
+      <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Travelling, exams" />
+      <button class="btn pri block" onClick={save}>Save</button>
+    </Sheet>
+  );
+}
+
 /** Edit one session. Owners edit everything; the Technical lead only host and headcount. */
-function SessionSheet({ s, all, progs, onClose }) {
+function SessionSheet({ s, newDate, all, progs, onClose }) {
   const app = useApp();
   const { full, settings, members, email } = app;
   const isNew = !s;
-  const [d, setD] = useState(s || newSession(settings));
+  const [d, setD] = useState(s || newSession(settings, newDate ? { date: newDate } : {}));
   const [paste, setPaste] = useState(false);
   const [swap, setSwap] = useState(null);
   const up = (v) => { const n = { ...d, ...v }; setD(n); if (!isNew) saveSession(d.id, full ? v : { ...v, updatedBy: email }); };

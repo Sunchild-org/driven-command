@@ -2,7 +2,7 @@
 import { getDoc, batch } from './db.js';
 import { defaultSettings } from './defaults.js';
 import { newProgramme, newTask, P } from './model.js';
-import { uid, today, addDays } from './util.js';
+import { uid, today, addDays, fromMin } from './util.js';
 
 export const DEMO_PEOPLE = [
   { uid: 'demo-owner', email: 'owner@demo.local', displayName: 'Demo Owner', role: 'owner' },
@@ -34,6 +34,17 @@ export async function seedDemo() {
   a.priv.series = Array.from({ length: 7 }, (_, i) => ({ id: uid(), date: addDays(t0, 3 + i), lead: '', reminder: false, topic: 'Day ' + (i + 1), headcount: '' }));
   a.priv.checklist[0].items.forEach((i) => (i.d = true));
   ops.push({ op: 'set', path: P.prog(a.id), data: a.main }, { op: 'set', path: P.priv(a.id), data: a.priv });
+  // A sample event happening today, with a run order built around the current time so Live mode has something to show.
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const live = newProgramme(s, { name: 'Sola Scriptura (sample)', typeId: 'online-day', format: 'Online', start: t0, end: t0, status: 'approved', theme: 'The Word alone', lead: 'Programmes director' });
+  live.main.runOrder = [
+    { id: uid(), time: fromMin(nowMin - 45), item: 'Opening prayer', who: 'Ada' },
+    { id: uid(), time: fromMin(nowMin - 20), item: 'Worship', who: 'Music team' },
+    { id: uid(), time: fromMin(nowMin - 5), item: 'Teaching: the sufficiency of Scripture', who: 'Guest minister' },
+    { id: uid(), time: fromMin(nowMin + 40), item: 'Discussion in breakout groups', who: 'Moderators' },
+    { id: uid(), time: fromMin(nowMin + 70), item: 'Closing and announcements', who: 'Secretariat' }
+  ];
+  ops.push({ op: 'set', path: P.prog(live.id), data: live.main }, { op: 'set', path: P.priv(live.id), data: live.priv });
   const b = newProgramme(s, { name: 'Head Start (sample)', typeId: 'physical-day', format: 'Hybrid', start: (new Date().getFullYear() + 1) + '-01-17', status: 'approved', theme: 'Start the year right' });
   ops.push({ op: 'set', path: P.prog(b.id), data: b.main }, { op: 'set', path: P.priv(b.id), data: b.priv });
   const c = newProgramme(s, { name: 'Barracks (sample idea)', typeId: 'series', start: (new Date().getFullYear() + 1) + '-03-01', end: (new Date().getFullYear() + 1) + '-03-31', status: 'idea' });
@@ -45,8 +56,14 @@ export async function seedDemo() {
     tk({ title: 'Opening worship for day 1', teamId: music.id, assigneeEmail: 'music@demo.local', assigneeName: 'Ada', deadline: addDays(t0, -1), flag: { open: true, text: 'Need the run order to plan song length', by: 'music@demo.local', at: Date.now() } }),
     tk({ title: 'Send announcement to the directorate group', teamId: s.teams.find((t) => t.name === 'Secretariat').id, assigneeName: 'Secretariat director', deadline: addDays(t0, 0), status: 'done' })
   );
-  for (let i = 0; i < 5; i++) {
-    ops.push({ op: 'set', path: P.prayer(uid()), data: { date: addDays(t0, i), start: '05:00', end: '05:30', title: 'Daily prayer', programmeId: '', host: i % 2 ? 'Tolu' : '', moderator: '', leads: [{ id: uid(), name: i % 2 ? 'Ada' : 'Prayer team lead', email: i % 2 ? 'music@demo.local' : '', start: '05:00', end: '05:30' }], headcount: '', note: '', createdAt: Date.now() } });
+  for (let i = 0; i < 7; i++) {
+    // Day 2 has a time nobody covers, so the rota shows a red gap; the other days have one lead each.
+    const leads = i === 2
+      ? [{ id: uid(), name: 'Sis. Joy', email: '', start: '05:00', end: '05:20' }, { id: uid(), name: 'Bro. Femi', email: '', start: '05:40', end: '06:00' }]
+      : [{ id: uid(), name: i % 2 ? 'Ada' : 'Prayer team lead', email: i % 2 ? 'music@demo.local' : '', start: '05:00', end: '05:30' }];
+    ops.push({ op: 'set', path: P.prayer(uid()), data: { date: addDays(t0, i), start: '05:00', end: i === 2 ? '06:00' : '05:30', title: 'Daily prayer', programmeId: '', host: i % 2 ? 'Tolu' : '', moderator: '', leads, headcount: '', note: '', createdAt: Date.now() } });
   }
+  // Ada cannot lead on day 3, so the rota flags the clash.
+  ops.push({ op: 'set', path: P.unav(uid()), data: { email: 'music@demo.local', name: 'Ada', date: addDays(t0, 3), note: 'Travelling', by: 'music@demo.local', createdAt: Date.now() } });
   await batch(ops);
 }

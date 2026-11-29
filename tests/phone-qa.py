@@ -91,6 +91,11 @@ async def main():
         await pg.locator('.runrow').first.click(); await pg.wait_for_timeout(400)
         rec('Live: tapping an item opens its times', await pg.get_by_text('Started at').count()==1 and await pg.get_by_role('button',name='Save times').count()==1)
         await ctx.close()
+        # louder live card on Today
+        ctx,pg,errs=await newpage(b,'owner','midnight')
+        await pg.goto(BASE+'#/'); await pg.wait_for_timeout(1000)
+        rec('Today: live card shows a LIVE badge', await pg.locator('.livebadge').count()>=1)
+        await ctx.close()
         # adjust today: move an item and shift times
         ctx,pg,errs=await newpage(b,'owner','midnight')
         await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(1000)

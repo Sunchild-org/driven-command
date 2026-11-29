@@ -768,3 +768,13 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .dacts .big { min-height: 54px; border-radius: 16px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .dacts .big svg { width: 20px; height: 20px; }
 .dacts .big.ok { background: var(--goodbg); color: var(--good); border-color: transparent; }
+
+/* Live card on Today: noticeable but calm */
+.evcard.islive { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 6px 26px rgba(212, 175, 90, 0.28); animation: livepulse 2.6s ease-in-out infinite; }
+@keyframes livepulse { 0%, 100% { box-shadow: 0 0 0 1px var(--gold), 0 4px 16px rgba(212, 175, 90, 0.18); } 50% { box-shadow: 0 0 0 1px var(--gold), 0 6px 32px rgba(212, 175, 90, 0.45); } }
+.livebadge { display: inline-flex; align-items: center; gap: 6px; background: var(--bad); color: #fff; font: 800 0.68rem var(--body); letter-spacing: 0.12em; text-transform: uppercase; padding: 5px 10px; border-radius: 99px; white-space: nowrap; }
+.livebadge i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: livedot 1.2s ease-in-out infinite; }
+@keyframes livedot { 50% { opacity: 0.25; } }
+.nowbig { font: 700 1.35rem/1.2 var(--head, var(--body)); margin-top: 10px; }
+.nowbig small { font-size: 0.85rem; font-weight: 500; opacity: 0.7; }
+.behind { margin-top: 8px; font-weight: 700; font-size: 0.85rem; color: var(--bad); }

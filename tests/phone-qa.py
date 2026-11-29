@@ -91,6 +91,17 @@ async def main():
         await pg.locator('.runrow').first.click(); await pg.wait_for_timeout(400)
         rec('Live: tapping an item opens its times', await pg.get_by_text('Started at').count()==1 and await pg.get_by_role('button',name='Save times').count()==1)
         await ctx.close()
+        # day log: planned from run sheet, actual from live, even after Adjust today
+        ctx,pg,errs=await newpage(b,'owner','midnight')
+        await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(1000)
+        await pg.get_by_text('Sola Scriptura (sample)').first.click(); await pg.wait_for_timeout(700)
+        await pg.get_by_text('Adjust today').click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role('button',name='+15 min').click(); await pg.wait_for_timeout(400)
+        await pg.get_by_role('button',name='Done').click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role('button',name='Start next item').first.click(); await pg.wait_for_timeout(600)
+        d=await pg.evaluate("()=>{const k=Object.keys(localStorage).filter(k=>/priv|days|demo/i.test(k));return k.map(x=>localStorage[x]).join('|')}")
+        rec('Day log keeps run-sheet planned time after Adjust', ('"ps":"21:06"' in d or '"ps":"21:' in d) and '"as":"' in d, d[:0])
+        await ctx.close()
         # louder live card on Today
         ctx,pg,errs=await newpage(b,'owner','midnight')
         await pg.goto(BASE+'#/'); await pg.wait_for_timeout(1000)

@@ -38,7 +38,8 @@ export function planFor(prog, priv, date) {
 }
 
 /** Make sure the Day log has a day for `date` with one session per plan item. Returns the new days list. */
-export function ensureDay(days, date, items, label) {
+export function ensureDay(days, date, items, label, base) {
+  const bs = base || items;
   const out = (days || []).slice();
   let di = out.findIndex((d) => d.date === date);
   if (di < 0) { out.push({ id: uid(), label: label || 'Day', date, sessions: [] }); di = out.length - 1; }
@@ -46,7 +47,9 @@ export function ensureDay(days, date, items, label) {
   const ses = (d.sessions || []).filter((s) => clean(s.title) || s.as || s.ae).map((s) => ({ ...s }));
   items.forEach((r, i) => {
     const at = ses.findIndex((s) => s.pid === r.id || (!s.pid && s.title === r.item && s.ps === r.time));
-    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: r.time || '', pe: r.end || (items[i + 1] ? items[i + 1].time || '' : ''), as: '', ae: '', note: '' });
+    /* planned times always come from the run sheet; items added or re-timed in Adjust today have no planned time */
+    const bi = bs.findIndex((x) => x.id === r.id), b = bi >= 0 ? bs[bi] : null;
+    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: b ? b.time || '' : '', pe: b ? b.end || (bs[bi + 1] ? bs[bi + 1].time || '' : '') : '', as: '', ae: '', note: '' });
     else ses[at].pid = r.id;
   });
   d.sessions = ses;

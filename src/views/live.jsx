@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
 import { savePriv } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
-import { todayItems, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
+import { todayItems, planFor, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -46,7 +46,9 @@ export function Live({ prog, priv, readOnly }) {
     const d = (priv.days || []).find((x) => x.date === t);
     return d ? d.label : 'Day ' + (Math.round((new Date(t) - new Date(prog.start || t)) / 864e5) + 1);
   };
-  const withLog = (fn) => fn(ensureDay(priv.days || [], t, items, dayLabel()));
+  /* the log holds every planned item (even ones removed today) plus anything added today */
+  const logItems = () => { const base = planFor(prog, priv, t).items; const cur = new Map(items.map((r) => [r.id, r])); return [...base.map((r) => cur.get(r.id) || r), ...items.filter((r) => !base.some((x) => x.id === r.id))]; };
+  const withLog = (fn) => fn(ensureDay(priv.days || [], t, logItems(), dayLabel(), planFor(prog, priv, t).items));
   const now = new Date(tick);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const nowSec = nowMin * 60 + now.getSeconds();

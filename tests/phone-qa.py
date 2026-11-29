@@ -1,7 +1,7 @@
-"""End-to-end phone-size checks across roles and both themes. Needs: pip install playwright; npm run build; npx vite preview --port 4173"""
+"""End-to-end phone-size checks across roles and both themes (demo mode). Needs: pip install playwright; npm run build; npx vite preview --port 4173"""
 import asyncio, json
 from playwright.async_api import async_playwright
-BASE='http://localhost:4173/'
+BASE='http://localhost:4173/?demo'
 PEOPLE={'tech':['demo-tech','tech@demo.local','Tolu (Technical director)'],'music':['demo-music','music@demo.local','Ada (Music director)'],'lead':['demo-lead','setman@demo.local','Setman (leadership view)']}
 PAGES={'owner':['today','year','programmes','rhythms','more','teams','library','settings','settings/general','settings/people','settings/teams','settings/types','settings/backup','account'],
        'tech':['today','year','programmes','rhythms','more','teams','library','account'],

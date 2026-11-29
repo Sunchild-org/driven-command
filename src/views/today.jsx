@@ -186,7 +186,7 @@ function LiveCard({ p, priv }) {
     <a class={'evcard' + (isLive ? ' islive' : '')} href={'#/programmes/' + p.id + '?s=during&t=live'} style="display:block;text-decoration:none;margin-bottom:12px">
       <div class="top-row">
         <span class="grow"><span class="nm">{p.name}</span>
-          <span class="meta">{live.ended ? 'Ended ' + hm(live.ended) : now ? 'Now: ' + now.item + (now.who ? ' · ' + now.who : '') : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
+          <span class="meta">{live.ended ? 'Ended ' + hm(live.ended) : now ? (isLive ? 'Happening now' : 'Last: ' + now.item) : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
         {isLive ? <span class="livebadge"><i></i>LIVE{pl.title ? ' · ' + pl.title : ''}</span> : <span class="badge gold">{pl.title || 'Done'}</span>}
       </div>
       {isLive && now && <div class="nowbig">{now.item}{now.who ? <small> · {now.who}</small> : null}</div>}

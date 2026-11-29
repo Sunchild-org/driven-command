@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast } from '../ui.jsx';
 import { savePriv } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, diffMin, clean, num } from '../lib/util.js';
+import { planFor, ensureDay, patchSession } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -26,9 +27,11 @@ const clock = (secs) => {
 
 export function Live({ prog, priv, readOnly }) {
   const { name } = useApp();
-  const items = (prog.runOrder || []).filter((r) => clean(r.item));
   const t = today();
-  const live = priv.live && priv.live.date === t ? priv.live : { date: t, started: {}, counts: [] };
+  const plan = planFor(prog, priv, t);
+  const items = plan.items;
+  const live = priv.live && priv.live.date === t ? priv.live : { date: t, started: {}, counts: [], who: {} };
+  const whoOf = (r) => (live.who && live.who[r.id]) || r.who;
   const [tick, setTick] = useState(Date.now());
   const [sheet, setSheet] = useState(null);
 
@@ -37,15 +40,21 @@ export function Live({ prog, priv, readOnly }) {
     return () => clearInterval(h);
   }, []);
 
-  const save = (patch) => savePriv(prog.id, { live: { ...live, ...patch } });
+  /* Saving can also write into the Day log, so the log fills itself while the day runs. */
+  const save = (patch, days) => savePriv(prog.id, days ? { live: { ...live, ...patch }, days } : { live: { ...live, ...patch } });
+  const dayLabel = () => {
+    const d = (priv.days || []).find((x) => x.date === t);
+    return d ? d.label : 'Day ' + (Math.round((new Date(t) - new Date(prog.start || t)) / 864e5) + 1);
+  };
+  const withLog = (fn) => fn(ensureDay(priv.days || [], t, items, dayLabel()));
   const now = new Date(tick);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const nowSec = nowMin * 60 + now.getSeconds();
 
   if (!items.length) {
     return (
-      <Empty title="No run order yet">
-        Add the run order first, then Live mode can follow it on the day.
+      <Empty title="Nothing planned for today">
+        Add the usual day (or a special day for today) in the Run sheet, then Live mode can follow it.
         <div class="btns" style="justify-content:center"><a class="btn pri" href={'#/programmes/' + prog.id + '?s=during&t=run'}>Open the run sheet</a></div>
       </Empty>
     );
@@ -68,17 +77,39 @@ export function Live({ prog, priv, readOnly }) {
   const curDiff = now_ && live.started[now_.id] ? diffMin(now_.time, live.started[now_.id]) : null;
   const toNext = next && nextMin != null ? nextMin * 60 - nowSec : null;
   const peak = Math.max(0, ...(live.counts || []).map((c) => num(c.n)));
-  const finished = cur === items.length - 1 && !!live.started[items[cur].id] && !next;
+  const finished = !!live.ended;
 
   const startNext = () => {
     if (readOnly) return;
-    const target = next || (cur < 0 ? items[0] : null);
-    if (!target) { toast('That was the last item.'); return; }
-    save({ started: { ...live.started, [target.id]: nowHM() } });
+    const ti = next ? cur + 1 : cur < 0 ? 0 : now_ && !live.started[now_.id] ? cur : -1;
+    if (ti < 0) {
+      /* nothing left to start: this is the end of the programme */
+      if (!now_ || live.ended) return;
+      const at = nowHM();
+      save({ ended: at }, withLog((d) => patchSession(d, t, now_.id, { ae: at })));
+      return;
+    }
+    const target = items[ti];
+    const at = nowHM();
+    const prev = items[ti - 1];
+    save({ started: { ...live.started, [target.id]: at } }, withLog((d) => {
+      let out = patchSession(d, t, target.id, { as: at });
+      if (prev) out = patchSession(out, t, prev.id, { ae: at });
+      return out;
+    }));
   };
   const back = () => {
     if (readOnly || !now_) return;
-    save({ started: { ...live.started, [now_.id]: '' } });
+    const prev = items[cur - 1];
+    save({ started: { ...live.started, [now_.id]: '' }, ended: '' }, withLog((d) => {
+      let out = patchSession(d, t, now_.id, { as: '' });
+      if (prev) out = patchSession(out, t, prev.id, { ae: '' });
+      return out;
+    }));
+  };
+  const setWho = (name) => {
+    if (!now_) return;
+    save({ who: { ...(live.who || {}), [now_.id]: name } }, withLog((d) => patchSession(d, t, now_.id, { who: name })));
   };
 
   return (
@@ -91,7 +122,7 @@ export function Live({ prog, priv, readOnly }) {
         <span class="lbl">{finished ? 'All done' : now_ ? 'Now' : 'Not started'}</span>
         <div class="what">{now_ ? now_.item : 'Waiting for the first item'}</div>
         <div class="who">
-          {now_ ? [now_.who, 'planned ' + hm(now_.time), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
+          {now_ ? [whoOf(now_), 'planned ' + hm(now_.time), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
         </div>
         {curDiff != null && curDiff !== 0 && <div class="slipnote">{curDiff > 0 ? 'Started ' + curDiff + ' min late' : 'Started ' + -curDiff + ' min early'}</div>}
       </div>
@@ -111,19 +142,22 @@ export function Live({ prog, priv, readOnly }) {
         <div class="upnext">
           <span class="lbl">Up next</span>
           <b>{next.item}</b>
-          <span class="mute small">{[next.who, hm(next.time)].filter(Boolean).join(' · ')}</span>
+          <span class="mute small">{[whoOf(next), hm(next.time)].filter(Boolean).join(' · ')}</span>
         </div>
       )}
 
       {!readOnly && (
         <div class="liveacts">
-          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{next ? 'Start next item' : cur < 0 ? 'Start first item' : 'Finish'}</button>
+          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : finished ? 'Ended ' + hm(live.ended) : 'End programme'}</button>
           <button onClick={() => setSheet('issue')}><Icon n="flag" />Log issue</button>
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
         </div>
       )}
-      {!readOnly && now_ && live.started[now_.id] && (
-        <button class="lnk" style="margin-top:6px" onClick={back}>Undo "{now_.item}" start</button>
+      {!readOnly && now_ && (
+        <div class="row" style="margin-top:6px;gap:16px">
+          {live.started[now_.id] && <button class="lnk" onClick={back}>Undo "{now_.item}" start</button>}
+          <button class="lnk" onClick={() => setSheet('who')}>Led by someone else</button>
+        </div>
       )}
 
       <h2>Run order</h2>
@@ -135,16 +169,28 @@ export function Live({ prog, priv, readOnly }) {
           return (
             <div class={'li static runrow ' + state}>
               <span class="rt">{hm(r.time) || '-'}</span>
-              <span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span>
+              <span class="grow"><span class="t">{r.item}</span><div class="s">{whoOf(r)}</div></span>
               {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : i === cur ? <span class="badge gold">Now</span> : null}
             </div>
           );
         })}
       </div>
 
+      {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
       {sheet === 'count' && <CountSheet live={live} onSave={(c) => save({ counts: c })} onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+function WhoSheet({ item, current, onSave, onClose }) {
+  const [v, setV] = useState(current || '');
+  return (
+    <Sheet title={'Who is leading "' + item.item + '"?'} onClose={onClose}>
+      <p class="small mute">This changes the leader for today only. It is saved in the Day log.</p>
+      <input autoFocus value={v} onInput={(e) => setV(e.target.value)} placeholder="Name" />
+      <button class="btn pri block" style="margin-top:12px" onClick={() => onSave(clean(v))}>Save</button>
+    </Sheet>
   );
 }
 

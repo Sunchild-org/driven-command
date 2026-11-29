@@ -35,6 +35,42 @@ export async function importBackup(data, { includeMembers = false } = {}) {
   return ops.length;
 }
 
+
+/**
+ * Turn the old Hub's day-by-day sessions into the new plan:
+ *  - the pattern most days share becomes the "usual day" (run order),
+ *  - who led each day goes into the Leaders grid,
+ *  - a day with a different pattern (e.g. a Prayerthon) becomes a special day.
+ * Each Day log session also gets a `pid` so Live mode can match it to the plan.
+ */
+function planFromOldDays(o) {
+  const tidy = (x) => clean(x).replace(/[.\s]+$/, '');
+  const multi = !!o.date && !!o.end && o.end > o.date;
+  const days = (o.days || []).map((d, di) => ({ di, date: d.d || '', label: d.l || '', items: (d.s || []).map((x, si) => ({ si, time: x.ps || '', item: tidy(x.t), who: tidy(x.who) })).filter((x) => x.item) }));
+  const filled = days.filter((d) => d.items.length);
+  const pids = (o.days || []).map((d) => (d.s || []).map(() => uid()));
+  const out = { runOrder: [], specialDays: [], leaders: {}, pids };
+  if (!filled.length) return out;
+  const sig = (d) => d.items.map((x) => x.time + '|' + lower(x.item)).join(';');
+  let best = filled[0], bestN = 0;
+  filled.forEach((d) => { const n = filled.filter((x) => sig(x) === sig(d)).length; if (n > bestN) { best = d; bestN = n; } });
+  const usualIds = best.items.map(() => uid());
+  out.runOrder = best.items.map((x, i) => ({ id: usualIds[i], time: x.time, item: x.item, who: multi ? '' : x.who }));
+  filled.forEach((d) => {
+    if (!multi) { d.items.forEach((x, i) => { out.pids[d.di][x.si] = usualIds[i]; }); return; }
+    if (sig(d) === sig(best)) {
+      d.items.forEach((x, i) => {
+        out.pids[d.di][x.si] = usualIds[i];
+        if (x.who) { out.leaders[d.date] = { ...(out.leaders[d.date] || {}), [usualIds[i]]: x.who }; }
+      });
+    } else {
+      const items = d.items.map((x) => { const id = uid(); out.pids[d.di][x.si] = id; return { id, time: x.time, item: x.item, who: x.who }; });
+      out.specialDays.push({ id: uid(), date: d.date, label: d.label, items });
+    }
+  });
+  return out;
+}
+
 /** Convert the old Hub's export (driven-ops-backup-*.json) into Driven Command records. */
 export function convertOldHub(data, settings) {
   const progs = Array.isArray(data && data.programmes) ? data.programmes : data && data.name !== undefined && data.cl ? [data] : null;
@@ -57,12 +93,13 @@ export function convertOldHub(data, settings) {
   };
   progs.forEach((o) => {
     const id = uid();
+    const plan = planFromOldDays(o);
     const start = o.date || '', end = o.end || o.date || '';
     const status = o.rv && o.rv.done ? 'reviewed' : start && (end || start) < new Date().toISOString().slice(0, 10) ? 'done' : 'approved';
     const main = {
       name: o.name || 'Imported programme', typeId: typeFor(o), format: o.format || 'Online', start, end, theme: o.theme || '', status, published: isPublished(status),
       lead: o.lead || '', objective: o.obj || '', expected: o.att || '', venueName: (o.venue && o.venue.name) || '', venueLoc: (o.venue && o.venue.loc) || '',
-      runOrder: [], meet: { host: '', moderator: '', leads: '', recording: false, chat: '' }, year: start ? +start.slice(0, 4) : new Date().getFullYear(),
+      runOrder: plan.runOrder, specialDays: plan.specialDays, leaders: plan.leaders, meet: { host: '', moderator: '', leads: '', recording: false, chat: '' }, year: start ? +start.slice(0, 4) : new Date().getFullYear(),
       createdAt: o.created || Date.now(), updatedAt: Date.now(), importedFrom: 'operations-hub'
     };
     const checklist = (o.cl && o.cl.length ? o.cl : []).map((ph, i) => {
@@ -74,7 +111,7 @@ export function convertOldHub(data, settings) {
     const priv = {
       checklist: checklist.length ? checklist : buildChecklist(settings.types.find((t) => t.id === main.typeId), main.format),
       briefings: Object.fromEntries(Object.entries(o.br || {}).filter(([k]) => unitMap[k]).map(([k, b]) => [unitMap[k], { done: !!(b && b.sent), date: '', by: (b && b.by) || '', needs: (b && b.need) || '' }])),
-      days: (o.days || []).map((d) => ({ id: uid(), label: d.l || 'Day', date: d.d || '', sessions: (d.s || []).map((s) => ({ id: uid(), title: s.t || '', who: s.who || '', ps: s.ps || '', pe: s.pe || '', as: s.as || '', ae: s.ae || '', note: s.n || '' })) })),
+      days: (o.days || []).map((d, di) => ({ id: uid(), label: d.l || 'Day', date: d.d || '', sessions: (d.s || []).map((s, si) => ({ id: uid(), pid: plan.pids[di][si], title: s.t || '', who: s.who || '', ps: s.ps || '', pe: s.pe || '', as: s.as || '', ae: s.ae || '', note: s.n || '' })) })),
       attendance: (o.ad || []).filter((a) => num(a.n)).map((a, i) => ({ id: uid(), label: a.l || 'Day ' + (i + 1), date: '', total: String(num(a.n)), peak: '', source: 'Imported from Operations Hub', note: a.note || '' })),
       issues: (rv.issues || []).filter((x) => x.issue || x.fix).map((x) => ({ id: uid(), issue: x.issue || '', cause: x.cause || '', fix: x.fix || '', owner: x.owner || '', deadline: x.deadline || '', repeat: !!x.repeat, done: !!x.done, at: Date.now() })),
       review: { start: rv.start || '', end: rv.end || '', late: rv.late || '', ratings: Object.fromEntries(Object.entries(rv.rate || {}).filter(([, n]) => n).map(([k, n]) => { const area = ((data.cfg && data.cfg.areas) || []).find((a) => a.id === k); const na = area && settings.reviewAreas.find((x) => lower(x.name) === lower(area.n)); return [na ? na.id : k, +n]; })),

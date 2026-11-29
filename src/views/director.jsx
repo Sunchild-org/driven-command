@@ -6,6 +6,8 @@ import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } 
 import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
+import { DayPlans } from './during.jsx';
+import { isMulti } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
 export function useMyTasks() {
@@ -224,7 +226,7 @@ export function DirectorEvent({ prog }) {
         <div class="stack">{tasks.sort(taskSort).map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
       <Sec title="Run order" />
-      {(prog.runOrder || []).length ? (
+      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} /> : (prog.runOrder || []).length ? (
         <div class="list">{prog.runOrder.map((r) => <div class="li static"><span class="b6 nowrap" style="width:72px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div>
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
       {myTeams.length > 0 && (<>

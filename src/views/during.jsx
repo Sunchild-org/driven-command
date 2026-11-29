@@ -1,42 +1,139 @@
 import { useState } from 'preact/hooks';
-import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
+import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
+import { planFor, isMulti, eventDates } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
 
-/* ---------------- run sheet: run order + Meet block ---------------- */
-export function RunSheet({ prog, readOnly }) {
+/* ---------------- run sheet: usual day, special days, leaders + Meet block ---------------- */
+const RUN_VIEWS = [['usual', 'Usual day'], ['special', 'Special days'], ['leaders', 'Leaders']];
+
+/** One editable list of run order items (used for the usual day and for each special day). */
+function ItemsEditor({ items, onSave }) {
+  const [paste, setPaste] = useState(false);
+  return (
+    <div class="card" style="padding:6px 12px">
+      {!items.length && <p class="mute small">No items yet. Add them one by one, or paste a list.</p>}
+      {items.map((r, i) => (
+        <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
+          <div class="row">
+            <input type="time" value={r.time} style="width:110px" onChange={(e) => onSave(arr.set(items, i, { time: e.target.value }))} aria-label="Time" />
+            <input value={r.item} placeholder="Item (e.g. Word session)" onChange={(e) => onSave(arr.set(items, i, { item: e.target.value }))} aria-label="Item" />
+          </div>
+          <div class="row" style="margin-top:6px">
+            <input value={r.who} placeholder="Usual leader (optional)" onChange={(e) => onSave(arr.set(items, i, { who: e.target.value }))} aria-label="Who" />
+            <RowTools i={i} n={items.length} onMove={(i, d) => onSave(arr.move(items, i, d))} onDel={(i) => onSave(arr.del(items, i))} />
+          </div>
+        </div>
+      ))}
+      <div class="btns"><button class="btn sm" onClick={() => onSave([...items, { id: uid(), time: '', item: '', who: '' }])}>+ Add item</button><button class="btn sm" onClick={() => setPaste(true)}>Paste a list</button></div>
+      {paste && <PasteRun onClose={() => setPaste(false)} onAdd={(x) => { onSave([...items, ...x]); setPaste(false); }} />}
+    </div>
+  );
+}
+
+function ReadItems({ items }) {
+  return <div class="list">{items.map((r) => <div class="li static"><span class="b6 nowrap" style="width:72px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div>;
+}
+
+/** Day by day plan that directors can read (usual day, special days and the leaders set for each date). */
+export function DayPlans({ prog, limit = 14 }) {
+  const t = today();
+  const from = prog.start && t > prog.start ? addDays(t, -1) : prog.start;
+  const dates = eventDates(prog).filter((d) => d >= (from || '')).slice(0, limit);
+  return (
+    <div>
+      {dates.map((d) => {
+        const { items, src } = planFor(prog, null, d);
+        if (!items.length) return null;
+        return (
+          <div style="margin-bottom:14px">
+            <div class="row"><b class="grow">{fmtDay(d)}{d === t ? ' · today' : ''}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
+            <ReadItems items={items} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SpecialDays({ prog, readOnly }) {
+  const list = prog.specialDays || [];
+  const save = (l) => saveProg(prog.id, { specialDays: l });
+  return (
+    <div>
+      <p class="small mute" style="margin-top:-4px">A special day has its own run order, for example a Prayerthon. It replaces the usual day on that date only. The next day goes back to the usual day by itself.</p>
+      {!list.length && <Empty title="No special days">All days follow the usual day.</Empty>}
+      {list.map((sd, i) => (
+        <div class="card">
+          <div class="g2">
+            <Text label="Date" type="date" value={sd.date} onSave={(v) => save(arr.set(list, i, { date: v }))} />
+            <Text label="Name (optional)" value={sd.label} placeholder="6hrs Prayerthon" onSave={(v) => save(arr.set(list, i, { label: v }))} />
+          </div>
+          <ItemsEditor items={sd.items || []} onSave={(x) => save(arr.set(list, i, { items: x }))} />
+          <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(list, i))}>Remove this special day</Confirm>
+        </div>
+      ))}
+      <div class="btns"><button class="btn sm" onClick={() => save([...list, { id: uid(), date: prog.start || '', label: '', items: [] }])}>+ Add a special day</button>
+        {(prog.runOrder || []).length > 0 && <span class="small mute">Tip: paste a list to build it quickly.</span>}</div>
+    </div>
+  );
+}
+
+/** One row per day. Fill in only who leads each session on that day. */
+function Leaders({ prog, priv }) {
+  const dates = eventDates(prog);
+  const leaders = prog.leaders || {};
+  const set = (date, id, v) => saveProg(prog.id, { leaders: { ...leaders, [date]: { ...(leaders[date] || {}), [id]: v } } });
+  if (!dates.length) return <Empty title="Set the event dates first" />;
+  const withItems = dates.map((d) => ({ d, ...planFor(prog, priv, d) }));
+  if (!withItems.some((x) => x.items.length)) return <Empty title="Add the usual day first">Leaders are chosen per session, so the sessions need to exist.</Empty>;
+  const empty = withItems.reduce((n, x) => n + x.items.filter((r) => !r.who).length, 0);
+  return (
+    <div>
+      <p class="small mute" style="margin-top:-4px">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + ' sessions still have no leader.' : 'Every session has a leader.'}</p>
+      {withItems.map(({ d, items, src }) => items.length > 0 && (
+        <div class="card">
+          <div class="row"><b class="grow">{fmtDay(d)}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
+          {items.map((r) => (
+            <div class="row" style="margin-top:8px">
+              <span class="small mute nowrap" style="width:72px">{hm(r.time)}</span>
+              <span class="small" style="flex:1;min-width:0">{r.item}</span>
+              <input style="flex:1.2;min-width:0" value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onChange={(e) => set(d, r.id, e.target.value)} aria-label={'Leader for ' + r.item} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function RunSheet({ prog, priv, readOnly }) {
   const ro = prog.runOrder || [];
   const meet = prog.meet || {};
-  const [paste, setPaste] = useState(false);
+  const multi = isMulti(prog);
+  const [view, setView] = useState('usual');
   const save = (r) => saveProg(prog.id, { runOrder: r });
   const sm = (v) => saveProg(prog.id, { meet: { ...meet, ...v } });
   const online = prog.format !== 'Physical';
+  const nSpecial = (prog.specialDays || []).length;
   return (
     <div>
-      <Sec title="Run order" count={ro.length ? ro.length + ' items' : null} />
+      <Sec title={multi ? 'Run sheet' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
       <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
+      {multi && !readOnly && <Seg value={view} options={RUN_VIEWS.map(([k, l]) => [k, k === 'special' && nSpecial ? l + ' (' + nSpecial + ')' : l])} onChange={setView} />}
       {readOnly ? (
-        ro.length ? <div class="list">{ro.map((r) => <div class="li static"><span class="b6 nowrap" style="width:84px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div> : <Empty title="No run order yet" />
-      ) : (
-        <div class="card" style="padding:6px 12px">
-          {!ro.length && <p class="mute small">No run order yet. Add items one by one, or paste a list.</p>}
-          {ro.map((r, i) => (
-            <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
-              <div class="row">
-                <input type="time" value={r.time} style="width:110px" onChange={(e) => save(arr.set(ro, i, { time: e.target.value }))} aria-label="Time" />
-                <input value={r.item} placeholder="Item (e.g. Opening prayer)" onChange={(e) => save(arr.set(ro, i, { item: e.target.value }))} aria-label="Item" />
-              </div>
-              <div class="row" style="margin-top:6px">
-                <input value={r.who} placeholder="Who leads it" onChange={(e) => save(arr.set(ro, i, { who: e.target.value }))} aria-label="Who" />
-                <RowTools i={i} n={ro.length} onMove={(i, d) => save(arr.move(ro, i, d))} onDel={(i) => save(arr.del(ro, i))} />
-              </div>
-            </div>
-          ))}
-          <div class="btns"><button class="btn sm" onClick={() => save([...ro, { id: uid(), time: '', item: '', who: '' }])}>+ Add item</button><button class="btn sm" onClick={() => setPaste(true)}>Paste a list</button></div>
-        </div>
-      )}
+        multi ? <DayPlans prog={prog} limit={60} /> : ro.length ? <ReadItems items={ro} /> : <Empty title="No run order yet" />
+      ) : (<>
+        {(!multi || view === 'usual') && (<>
+          {multi && <p class="small mute">The usual day: the order every day follows unless a special day is set. Leaders can differ per day, so leave them empty here if they change.</p>}
+          {multi && !ro.length && ((priv && priv.days) || []).some((d) => d.sessions.some((s) => clean(s.title))) && <p class="note">The sessions from your old Operations Hub are in the Day log. The Leaders tab and Live mode already use them. You only need the usual day if you want to plan ahead.</p>}
+          <ItemsEditor items={ro} onSave={save} />
+        </>)}
+        {multi && view === 'special' && <SpecialDays prog={prog} />}
+        {multi && view === 'leaders' && <Leaders prog={prog} priv={priv} />}
+      </>)}
       {online && (<>
         <Sec title="Google Meet roles" />
         <p class="small mute" style="margin-top:-4px">The Meet link is never stored here. The host joins with the community account and makes each lead a co-host.</p>
@@ -55,7 +152,6 @@ export function RunSheet({ prog, readOnly }) {
           </div>
         )}
       </>)}
-      {paste && <PasteRun onClose={() => setPaste(false)} onAdd={(items) => { save([...ro, ...items]); setPaste(false); }} />}
     </div>
   );
 }

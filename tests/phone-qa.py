@@ -1,3 +1,4 @@
+import re
 """End-to-end phone-size checks across roles and both themes (demo mode). Needs: pip install playwright; npm run build; npx vite preview --port 4173"""
 import asyncio, json
 from playwright.async_api import async_playwright
@@ -98,9 +99,14 @@ async def main():
         await pg.get_by_text('Adjust today').click(); await pg.wait_for_timeout(300)
         await pg.get_by_role('button',name='+15 min').click(); await pg.wait_for_timeout(400)
         await pg.get_by_role('button',name='Done').click(); await pg.wait_for_timeout(300)
-        await pg.get_by_role('button',name='Start next item').first.click(); await pg.wait_for_timeout(600)
+        await pg.get_by_role('button',name=re.compile('Start (this|next) item')).first.click(); await pg.wait_for_timeout(600)
         d=await pg.evaluate("()=>{const k=Object.keys(localStorage).filter(k=>/priv|days|demo/i.test(k));return k.map(x=>localStorage[x]).join('|')}")
         rec('Day log keeps run-sheet planned time after Adjust', ('"ps":"21:06"' in d or '"ps":"21:' in d) and '"as":"' in d, d[:0])
+        await ctx.close()
+        # director's today has the louder live card too
+        ctx,pg,errs=await newpage(b,'music','midnight')
+        await pg.goto(BASE+'#/'); await pg.wait_for_timeout(1000)
+        rec('Director Today: live card shows a LIVE badge', await pg.locator('.livebadge').count()>=1)
         await ctx.close()
         # louder live card on Today
         ctx,pg,errs=await newpage(b,'owner','midnight')

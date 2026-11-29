@@ -257,14 +257,19 @@ function HappeningCard({ e, me }) {
   let cur = -1;
   items.forEach((r, i) => { const t = toMinutes(r.time); if (t != null && t <= m) cur = i; });
   const now = cur >= 0 ? items[cur] : null;
+  const next = items[cur + 1];
+  const nm = next && toMinutes(next.time);
+  const until = nm != null ? ((nm - m + 1440) % 1440) : null;
   const mine = items.filter((r) => isMeIn(r.who, me));
   return (
-    <a class="evcard" href={'#/programmes/' + e.id} style="display:block;text-decoration:none;margin-top:14px">
+    <a class="evcard islive" href={'#/programmes/' + e.id} style="display:block;text-decoration:none;margin-top:14px">
       <div class="top-row">
         <span class="grow"><span class="nm">{e.name}</span>
-          <span class="meta">{now ? 'Now: ' + now.item : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
-        <span class="badge gold">{pl.title || 'Today'}</span>
+          <span class="meta">{now ? 'Happening now' : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
+        <span class="livebadge"><i></i>{pl.title ? 'LIVE · ' + pl.title : 'LIVE'}</span>
       </div>
+      {now && <div class="nowbig">{now.item}{now.who ? <small> · {now.who}</small> : null}</div>}
+      {next && <div class="small meta" style="margin-top:8px">Next: {next.item} at {hm(next.time)}{until != null && until <= 90 ? ' (in ' + until + ' min)' : ''}</div>}
       {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
     </a>
   );

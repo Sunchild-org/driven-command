@@ -1,20 +1,21 @@
 import { useApp, Empty, Sec, Meter, YearBadge } from '../ui.jsx';
-import { useCol, useGroup } from '../lib/hooks.js';
+import { useCol, useDocs, useOpenTasks } from '../lib/hooks.js';
 import { P, checkpoint } from '../lib/model.js';
-import { today, range, rel, plural, num } from '../lib/util.js';
+import { today, addDays, range, rel, plural, num } from '../lib/util.js';
 
 /** Read-only view for leadership (CEC, Setman): progress and finished reports. */
 export function Overview() {
   const { name } = useApp();
-  const [progs] = useCol('programmes');
-  const [privs] = useGroup('private');
-  const [tasks] = useCol('tasks');
   const t = today();
+  const [progs] = useCol('programmes', [['start', '>=', addDays(t, -365)]]); // the last year onward, not every event ever
+  const [tasks] = useOpenTasks();
   const yr = new Date().getFullYear();
   const pub = progs.filter((p) => p.status !== 'idea');
   const upcoming = pub.filter((p) => p.start && (p.end || p.start) >= t).sort((a, b) => a.start.localeCompare(b.start));
   const past = pub.filter((p) => p.start && (p.end || p.start) < t).sort((a, b) => b.start.localeCompare(a.start));
-  const privOf = (id) => privs.find((x) => x._path === P.priv(id));
+  const shown = [...upcoming.slice(0, 6), ...past.slice(0, 10)];
+  const privs = useDocs(shown.map((p) => P.priv(p.id))); // details only for the events listed on screen
+  const privOf = (id) => privs[P.priv(id)] || null;
   const thisYear = pub.filter((p) => p.year === yr);
   const reviewed = thisYear.filter((p) => p.status === 'reviewed').length;
   const peak = (p) => { const pv = privOf(p.id); const v = ((pv && pv.attendance) || []).map((a) => num(a.total)).filter(Boolean); return v.length ? Math.max(...v) : null; };
@@ -31,11 +32,10 @@ export function Overview() {
       <Sec title="Coming up" />
       {!upcoming.length ? <Empty title="Nothing scheduled" /> : <div class="stack">{upcoming.slice(0, 6).map((p) => {
         const cp = checkpoint(p, privOf(p.id));
-        const ts = tasks.filter((x) => x.programmeId === p.id);
         return (
           <a class="card tap" href={'#/programmes/' + p.id} style="text-decoration:none;color:inherit">
             <div class="row at"><span class="grow"><span class="n">{p.name}</span><span class="small mute">{range(p)} · {rel(p.start)}</span></span><YearBadge s={p.status} /></div>
-            {cp && cp.all > 0 && <><Meter pc={cp.pc} /><div class="tiny mute">Preparation {cp.pc}% · {ts.filter((x) => x.status === 'done').length} of {plural(ts.length, 'task')} done</div></>}
+            {cp && cp.all > 0 && <><Meter pc={cp.pc} /><TaskCount pc={cp.pc} id={p.id} /></>}
           </a>
         );
       })}</div>}
@@ -48,4 +48,10 @@ export function Overview() {
       ))}</div>}
     </div>
   );
+}
+
+/** Preparation line with the event's own task count (its tasks are read here, so finished ones still count). */
+function TaskCount({ pc, id }) {
+  const [ts] = useCol('tasks', [['programmeId', '==', id]]);
+  return <div class="tiny mute">Preparation {pc}% · {ts.filter((x) => x.status === 'done').length} of {plural(ts.length, 'task')} done</div>;
 }

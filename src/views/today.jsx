@@ -24,7 +24,10 @@ export function Today() {
   const privs = useDocs(progs.map((p) => P.priv(p.id)));
   const privOf = (id) => privs[P.priv(id)] || null;
   const upcoming = progs.filter((p) => p.start && (p.end || p.start) >= t && p.status !== 'idea').sort((a, b) => a.start.localeCompare(b.start));
-  const nextEv = upcoming[0];
+  const happening = progs.filter((p) => p.start && p.start <= t && (p.end || p.start) >= t && p.status !== 'idea');
+  /* An event that is on today has its own Live card, so "Next event" is the first one after it. */
+  const later = upcoming.filter((p) => !happening.some((h) => h.id === p.id));
+  const nextEv = later[0];
   const todayPrayer = prayers.filter((s) => s.date === t).sort((a, b) => a.start.localeCompare(b.start));
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
@@ -35,7 +38,6 @@ export function Today() {
     const people = [...(s.leads || []), ...(clean(s.host) ? [{ name: s.host }] : [])];
     people.forEach((l) => { if (isUnavailable(l, s.date, unav) && !clashes.some((c) => c.name === l.name && c.date === s.date)) clashes.push({ name: l.name, date: s.date }); });
   });
-  const happening = progs.filter((p) => p.start && p.start <= t && (p.end || p.start) >= t && p.status !== 'idea');
   const fixes = [];
   progs.forEach((p) => { const pv = privOf(p.id); (pv && pv.issues || []).forEach((x) => { if (x.fix && !x.done) fixes.push({ ...x, prog: p }); }); });
   const hr = new Date().getHours();
@@ -48,7 +50,7 @@ export function Today() {
         <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>
         <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
         <div class="hot"><b>{week.length}</b><span>This week</span></div>
-        <div><b>{doneRecent.length}</b><span>Done (3 days)</span></div>
+        <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
       </div>
 
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
@@ -59,7 +61,7 @@ export function Today() {
       )}
       {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
 
-      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={upcoming[1]} />}
+      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}
 
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
@@ -76,9 +78,9 @@ export function Today() {
       <Sec title="This week" count={week.length} />
       <TaskList tasks={week} onOpen={setOpen} empty={<Empty title="Nothing due in the next 7 days" />} />
 
-      {upcoming.length > 1 && (<>
+      {later.length > 2 && (<>
         <Sec title="Coming up"><a class="lnk" href="#/year">Year plan</a></Sec>
-        <div class="list">{upcoming.slice(1, 5).map((p) => {
+        <div class="list">{later.slice(2, 6).map((p) => {
           const cp = checkpoint(p, privOf(p.id));
           return (
             <a class="li" href={'#/programmes/' + p.id}>

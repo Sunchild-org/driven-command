@@ -2,12 +2,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, Select, toast } from '../ui.jsx';
 import { useCol } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
-import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
+import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays, toMin as toMinutes } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
-import { DayPlans } from './during.jsx';
-import { isMulti } from '../lib/plan.js';
+import { DayPlans, ReadItems, isMeIn } from './during.jsx';
+import { isMulti, planFor, eventDates as eventDatesOf } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
 export function useMyTasks() {
@@ -49,6 +49,8 @@ export function MyTasks() {
   }, [tasks.map((x) => x.id + (x.seenAt || 0)).join()]);
   const live = tasks.filter((x) => x.status !== 'done').sort(taskSort);
   const done = tasks.filter((x) => x.status === 'done');
+  const doneRecent = done.filter((x) => (x.updatedAt || 0) > Date.now() - 3 * 864e5);
+  const happening = events.filter((e) => e.start && e.start <= t && (e.end || e.start) >= t);
   const overdue = live.filter((x) => x.deadline && x.deadline < t);
   const next = events.filter((e) => (e.end || e.start) >= t).sort((a, b) => (a.start || '').localeCompare(b.start || '')).slice(0, 3);
   return (
@@ -58,8 +60,10 @@ export function MyTasks() {
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>
         <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
-        <div><b>{done.length}</b><span>Done</span></div>
+        <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
       </div>
+
+      {happening.map((e) => <HappeningCard e={e} me={name} />)}
 
       {prayers.length > 0 && (<>
         <Sec title="Your prayer slots"><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
@@ -182,9 +186,11 @@ function MyTaskSheet({ t, mode: startMode, onClose }) {
 function HostDuty() {
   const { email } = useApp();
   const [sessions] = useCol('prayers', [['date', '>=', today()]]);
-  const soon = sessions.filter((s) => s.date <= addDays(today(), 7)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  if (!soon.length) return null;
-  const need = soon.filter((s) => !clean(s.host)).length;
+  const [all, setAll] = useState(false);
+  const week = sessions.filter((s) => s.date <= addDays(today(), 7)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  if (!week.length) return null;
+  const need = week.filter((s) => !clean(s.host)).length;
+  const soon = all ? week : week.slice(0, 3);
   return (<>
     <Sec title="Hosting this week" count={need ? need + ' need a host' : 'all covered'} />
     <div class="card" style="padding:4px 14px">
@@ -195,17 +201,19 @@ function HostDuty() {
         </div>
       ))}
     </div>
+    {week.length > 3 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + week.length + ' days'}</button>}
     <p class="tiny mute">As Technical lead you can set hosts. Everything else on the rota is set by Operations.</p>
   </>);
 }
 
 /** What a director sees for an event: basics, run order, their tasks, their team note. */
 export function DirectorEvent({ prog }) {
-  const { settings, myTeams } = useApp();
+  const { settings, myTeams, name } = useApp();
   const tasks = useMyTasks().filter((t) => t.programmeId === prog.id);
   const [open, setOpen] = useState(null);
   const meet = prog.meet || {};
-  const started = prog.start && prog.start <= today();
+  const mineCount = (isMulti(prog) ? eventDatesOf(prog) : [prog.start]).reduce((n, d) => n + planFor(prog, null, d).items.filter((r) => isMeIn(r.who, name)).length, 0);
+  const started = !!prog.start && (prog.end || prog.start) <= today(); // the team note opens on the last day
   return (
     <div>
       <a class="lnk" href="#/programmes">← Events</a>
@@ -226,8 +234,9 @@ export function DirectorEvent({ prog }) {
         <div class="stack">{tasks.sort(taskSort).map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
       <Sec title="Run order" />
-      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} /> : (prog.runOrder || []).length ? (
-        <div class="list">{prog.runOrder.map((r) => <div class="li static"><span class="b6 nowrap" style="width:72px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div>
+      {mineCount > 0 && <p class="small" style="margin:-4px 0 8px">You lead {mineCount === 1 ? '1 item' : mineCount + ' items'} in the run order. They are marked <b>You</b>.</p>}
+      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={name} /> : (prog.runOrder || []).length ? (
+        <ReadItems items={prog.runOrder} me={name} now={prog.start === today()} />
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
       {myTeams.length > 0 && (<>
         <Sec title="After the event" />
@@ -236,5 +245,26 @@ export function DirectorEvent({ prog }) {
       </>)}
       {open && <MyTaskSheet t={tasks.find((x) => x.id === open.id) || open} mode={open.mode} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** For a director on the day of an event: what is running now, and one tap to the run order. */
+function HappeningCard({ e, me }) {
+  const items = planFor(e, null, today()).items;
+  const d = new Date();
+  const m = d.getHours() * 60 + d.getMinutes();
+  let cur = -1;
+  items.forEach((r, i) => { const t = toMinutes(r.time); if (t != null && t <= m) cur = i; });
+  const now = cur >= 0 ? items[cur] : null;
+  const mine = items.filter((r) => isMeIn(r.who, me));
+  return (
+    <a class="evcard" href={'#/programmes/' + e.id} style="display:block;text-decoration:none;margin-top:14px">
+      <div class="top-row">
+        <span class="grow"><span class="nm">{e.name}</span>
+          <span class="meta">{now ? 'Now: ' + now.item : items.length ? 'First item ' + items[0].item + ' at ' + hm(items[0].time) : 'Happening today'}</span></span>
+        <span class="badge gold">Today</span>
+      </div>
+      {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
+    </a>
   );
 }

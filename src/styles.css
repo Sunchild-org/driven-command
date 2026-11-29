@@ -290,6 +290,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 18px 16px calc(var(--nav) + 4
 }
 .li:first-child { border-top: 0; }
 .li.static { cursor: default; }
+.li.mine { background: var(--sa); box-shadow: inset 3px 0 0 var(--acc); }
 .li .t { font-weight: 500; overflow-wrap: anywhere; }
 .li .s { font-size: 0.8rem; color: var(--mute); }
 .li .chev { color: var(--mute); flex: none; }

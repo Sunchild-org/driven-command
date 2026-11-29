@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, isMulti, eventDates } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
-import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
+import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
 
@@ -33,12 +33,31 @@ function ItemsEditor({ items, onSave }) {
   );
 }
 
-function ReadItems({ items }) {
-  return <div class="list">{items.map((r) => <div class="li static"><span class="b6 nowrap" style="width:72px">{hm(r.time)}</span><span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span></div>)}</div>;
+const HONORIFICS = ['sir', 'ma', 'mr', 'mrs', 'miss', 'bro', 'sis', 'pastor', 'pst', 'dr', 'prof', 'min', 'minister'];
+const nameTokens = (x) => lower(x).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !HONORIFICS.includes(w));
+/** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
+export const isMeIn = (who, name) => { const mine = nameTokens(name), theirs = nameTokens(who); return mine.some((w) => theirs.includes(w)); };
+
+/** Read-only run order. `me` highlights the items you lead; `now` marks the item running at this moment (today only). */
+export function ReadItems({ items, me, now }) {
+  let cur = -1;
+  if (now) { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); items.forEach((r, i) => { const t = toMin(r.time); if (t != null && t <= m) cur = i; }); }
+  return (
+    <div class="list">{items.map((r, i) => {
+      const mine = me && isMeIn(r.who, me);
+      return (
+        <div class={'li static' + (mine ? ' mine' : '')}>
+          <span class="b6 nowrap" style="width:72px">{hm(r.time)}</span>
+          <span class="grow"><span class="t">{r.item}</span><div class="s">{r.who}</div></span>
+          {i === cur ? <span class="badge gold">Now</span> : mine ? <span class="badge good">You</span> : null}
+        </div>
+      );
+    })}</div>
+  );
 }
 
 /** Day by day plan that directors can read (usual day, special days and the leaders set for each date). */
-export function DayPlans({ prog, limit = 14 }) {
+export function DayPlans({ prog, limit = 14, me }) {
   const t = today();
   const from = prog.start && t > prog.start ? addDays(t, -1) : prog.start;
   const dates = eventDates(prog).filter((d) => d >= (from || '')).slice(0, limit);
@@ -50,7 +69,7 @@ export function DayPlans({ prog, limit = 14 }) {
         return (
           <div style="margin-bottom:14px">
             <div class="row"><b class="grow">{fmtDay(d)}{d === t ? ' · today' : ''}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
-            <ReadItems items={items} />
+            <ReadItems items={items} me={me} now={d === t} />
           </div>
         );
       })}
@@ -63,7 +82,7 @@ function SpecialDays({ prog, readOnly }) {
   const save = (l) => saveProg(prog.id, { specialDays: l });
   return (
     <div>
-      <p class="small mute" style="margin-top:-4px">A special day has its own run order, for example a Prayerthon. It replaces the usual day on that date only. The next day goes back to the usual day by itself.</p>
+      <p class="small mute" style="margin:10px 0">A special day has its own run order, for example a Prayerthon. It replaces the usual day on that date only. The next day goes back to the usual day by itself.</p>
       {!list.length && <Empty title="No special days">All days follow the usual day.</Empty>}
       {list.map((sd, i) => (
         <div class="card">
@@ -126,15 +145,14 @@ function Leaders({ prog, priv }) {
   return (
     <div>
       <FillAll titles={titles} withItems={withItems} leaders={leaders} onSave={(l) => saveProg(prog.id, { leaders: l })} />
-      <p class="small mute" style="margin-top:-4px">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + ' sessions still have no leader.' : 'Every session has a leader.'}</p>
+      <p class="small mute" style="margin:10px 0">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + ' sessions still have no leader.' : 'Every session has a leader.'}</p>
       {withItems.map(({ d, items, src }) => items.length > 0 && (
         <div class="card">
           <div class="row"><b class="grow">{fmtDay(d)}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
           {items.map((r) => (
-            <div class="row" style="margin-top:8px">
-              <span class="small mute nowrap" style="width:72px">{hm(r.time)}</span>
-              <span class="small" style="flex:1;min-width:0">{r.item}</span>
-              <div style="flex:1.2;min-width:0"><Text value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} /></div>
+            <div style="margin-top:10px">
+              <div class="small"><b>{r.item}</b>{r.time ? <span class="mute"> · {hm(r.time)}</span> : null}</div>
+              <Text value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
             </div>
           ))}
         </div>
@@ -161,7 +179,7 @@ export function RunSheet({ prog, priv, readOnly }) {
         multi ? <DayPlans prog={prog} limit={60} /> : ro.length ? <ReadItems items={ro} /> : <Empty title="No run order yet" />
       ) : (<>
         {(!multi || view === 'usual') && (<>
-          {multi && <p class="small mute">The usual day: the order every day follows unless a special day is set. Leaders can differ per day, so leave them empty here if they change.</p>}
+          {multi && <p class="small mute" style="margin:10px 0">The usual day: the order every day follows unless a special day is set. Leaders can differ per day, so leave them empty here if they change.</p>}
           {multi && !ro.length && ((priv && priv.days) || []).some((d) => d.sessions.some((s) => clean(s.title))) && <p class="note">The sessions from your old Operations Hub are in the Day log. The Leaders tab and Live mode already use them. You only need the usual day if you want to plan ahead.</p>}
           <ItemsEditor items={ro} onSave={save} />
         </>)}

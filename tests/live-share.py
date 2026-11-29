@@ -26,5 +26,14 @@ async def main():
         g=lambda s: re.search(r'Next: Discussion in breakout groups at (\S+)',s).group(1)
         ok=g(before)!=g(after) and 'Teaching: the sufficiency' in after
         print('PASS director sees the shifted time' if ok else 'FAIL director does not see the change')
+        await pg.locator('a.evcard').first.click(); await pg.wait_for_timeout(1000)
+        page_ok=await pg.locator('.live .now').count()==1 and await pg.locator('.live .countdown').count()==1 and await pg.get_by_text('Run order').count()>=1
+        print('PASS director event page has the full Live page' if page_ok else 'FAIL director event page lacks the Live page')
+        print('PASS director has no owner buttons' if await pg.get_by_text('Adjust today').count()==0 and await pg.get_by_text('Log issue').count()==0 else 'FAIL director sees owner buttons')
+        await pg.evaluate("localStorage.setItem('driven-command-demo-user',JSON.stringify({uid:'demo-lead',email:'setman@demo.local',displayName:'Setman (leadership view)'}))")
+        await pg.goto('http://localhost:4173/?demo#/'); await pg.reload(); await pg.wait_for_timeout(1200)
+        await pg.locator('a.evcard').first.click(); await pg.wait_for_timeout(900)
+        await pg.get_by_role('tab',name='During').click(); await pg.wait_for_timeout(600)
+        print('PASS leadership has a read-only Live tab' if await pg.locator('.live .now').count()==1 and await pg.get_by_text('Adjust today').count()==0 else 'FAIL leadership Live tab')
         await b.close()
 asyncio.run(main())

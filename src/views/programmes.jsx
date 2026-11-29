@@ -112,7 +112,7 @@ export function ProgrammeDetail({ id, q }) {
   const t0 = today();
   const onDay = !!prog.start && t0 >= prog.start && t0 <= (prog.end || prog.start);
   const stage = q.s || (onDay ? 'during' : 'before');
-  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || isSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
+  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || isSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'live', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
   const tab = tabs.some(([k]) => k === q.t) ? q.t : tabs[0][0];
   const nav = (s, t) => go(`programmes/${id}?s=${s}&t=${t || STAGES[s][0][0]}`);
   const p = { id, ...prog };

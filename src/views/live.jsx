@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
 import { savePriv, saveBoard } from '../lib/model.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
+import { isMeIn } from './during.jsx';
 import { todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
@@ -25,7 +26,7 @@ const clock = (secs) => {
   return (h ? h + ':' + pad(m) : m) + ':' + pad(x);
 };
 
-export function Live({ prog, priv, readOnly }) {
+export function Live({ prog, priv, readOnly, me }) {
   const { name } = useApp();
   const t = liveDate(prog, priv); // still yesterday in the small hours of a night programme
   const plan = todayItems(prog, priv, t);
@@ -89,6 +90,10 @@ export function Live({ prog, priv, readOnly }) {
   const toNext = next && nextMin != null ? nextMin * 60 - nowSec : null;
   const peak = Math.max(0, ...(live.counts || []).map((c) => num(c.n)));
   const finished = !!live.ended;
+  /* for a director: the next item they lead (or the one running now if it is theirs) */
+  const cm = clockMins(items);
+  const mineAt = me ? items.findIndex((r, i) => i >= Math.max(cur, 0) && isMeIn(whoOf(r), me)) : -1;
+  const s_mine = mineAt >= 0 && !finished ? { i: mineAt, r: items[mineAt], in: cm[mineAt] != null ? cm[mineAt] - nowMin : null } : null;
 
   /* The item that "Start next item" would start (-1 when everything has started). */
   const ti = next ? cur + 1 : cur < 0 ? 0 : now_ && !live.started[now_.id] ? cur : -1;
@@ -177,6 +182,14 @@ export function Live({ prog, priv, readOnly }) {
         </div>
       )}
 
+      {me && s_mine && (
+        <div class="upnext mineup">
+          <span class="lbl">{s_mine.i === cur ? 'You are on now' : 'You lead next'}</span>
+          <b>{s_mine.r.item}</b>
+          <span class="mute small">{[span(s_mine.r.time, s_mine.r.end), s_mine.i === cur ? '' : s_mine.in != null && s_mine.in >= 0 ? 'in ' + s_mine.in + ' min' : ''].filter(Boolean).join(' · ')}</span>
+        </div>
+      )}
+
       {!readOnly && (
         <div class="liveacts">
           <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : finished ? 'Ended ' + hm(live.ended) : 'End programme'}</button>
@@ -208,11 +221,12 @@ export function Live({ prog, priv, readOnly }) {
           const st = live.started[r.id];
           const d = st ? diffMin(r.time, st) : null;
           const state = i === cur ? 'on' : i < cur ? 'past' : '';
+          const you = me && isMeIn(whoOf(r), me);
           return (
-            <div class={'li static runrow ' + state} style={readOnly ? '' : 'cursor:pointer'} onClick={() => !readOnly && setSheet({ times: r })}>
+            <div class={'li static runrow ' + state + (you ? ' mine' : '')} style={readOnly ? '' : 'cursor:pointer'} onClick={() => !readOnly && setSheet({ times: r })}>
               <span class="rt">{hm(r.time) || '-'}</span>
               <span class="grow"><span class="t">{r.item}</span><div class="s">{[whoOf(r), r.end ? 'to ' + hm(r.end) : ''].filter(Boolean).join(' · ')}</div></span>
-              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : i === cur ? <span class="badge gold">Now</span> : null}
+              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : i === cur ? <span class="badge gold">Now</span> : you ? <span class="badge gold">You</span> : null}
             </div>
           );
         })}

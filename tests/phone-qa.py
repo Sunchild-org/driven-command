@@ -15,6 +15,8 @@ async def newpage(b, who, theme):
     ctx=await b.new_context(viewport={'width':390,'height':844},device_scale_factor=1,is_mobile=True,has_touch=True)
     await ctx.add_init_script(f"try{{if(!localStorage.getItem('dc-theme'))localStorage.setItem('dc-theme','{theme}')}}catch(e){{}}")
     pg=await ctx.new_page()
+    import datetime as _dt
+    await pg.clock.set_fixed_time(_dt.datetime.combine(_dt.date.today(),_dt.time(12,0)))  # same result at any hour
     errs=[]
     pg.on('pageerror', lambda e: errs.append('PAGEERR '+str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and 'fonts.g' not in m.text and 'ERR_' not in m.text and 'Failed to load resource' not in m.text else None)
@@ -178,8 +180,8 @@ async def main():
         rec('Director: happening-today card shows', await pg.locator('a.evcard').filter(has_text='Sola Scriptura').count()==1)
         rec('Director: done label says 3 days', await pg.get_by_text('Done 3d').count()==1)
         await pg.locator('a.evcard').click(); await pg.wait_for_timeout(800)
-        rec('Director: own run-order items are marked You', await pg.locator('.li.mine').count()>=1)
-        rec('Director: a Now marker shows on the event day', await pg.locator('.li.static .badge.gold').count()==1)
+        rec('Director: event page has the Live page with a Now item', await pg.locator('.live .now').count()==1 and await pg.locator('.runrow.on').count()==1)
+        rec('Director: own run-order items are marked You', await pg.locator('.runrow.mine').count()>=1)
         await ctx.close()
         ctx,pg,errs=await newpage(b,'tech','midnight')
         await pg.goto(BASE+'#/'); await pg.wait_for_timeout(900)

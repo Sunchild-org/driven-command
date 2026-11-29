@@ -8,7 +8,8 @@ import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
 import { LiveCard } from './livecard.jsx';
-import { isMulti, planFor, runningNow, eventDates as eventDatesOf } from '../lib/plan.js';
+import { Live } from './live.jsx';
+import { isMulti, planFor, todayItems, liveDate, runningNow, eventDates as eventDatesOf } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
 export function useMyTasks() {
@@ -215,11 +216,15 @@ export function DirectorEvent({ prog }) {
   const meet = prog.meet || {};
   const mineCount = (isMulti(prog) ? eventDatesOf(prog) : [prog.start]).reduce((n, d) => n + planFor(prog, null, d).items.filter((r) => isMeIn(r.who, name)).length, 0);
   const started = !!prog.start && (prog.end || prog.start) <= today(); // the team note opens on the last day
+  /* the full Live page, read-only, while the event is on and there is a run order to follow */
+  const board = prog.board || null;
+  const running = runningNow(prog, null) && todayItems(prog, { live: board }, liveDate(prog, null)).items.length > 0;
   return (
     <div>
       <a class="lnk" href="#/programmes">← Events</a>
       <h1 style="margin-top:6px">{prog.name}</h1>
       <div class="mute small">{range(prog)} · {typeName(settings, prog.typeId)} · {prog.format}</div>
+      {running && <div style="margin-top:14px"><Live prog={prog} priv={{ live: board, days: [] }} readOnly me={name} /></div>}
       <div class="card" style="margin-top:14px">
         <dl class="kv">
           {prog.theme && <><dt>Theme</dt><dd>{prog.theme}</dd></>}
@@ -234,11 +239,13 @@ export function DirectorEvent({ prog }) {
       {!tasks.length ? <Empty title="No tasks for you here">If you think that's wrong, message Operations.</Empty> : (
         <div class="stack">{tasks.sort(taskSort).map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
+      {!(running && !isMulti(prog)) && (<>
       <Sec title="Run order" />
       {mineCount > 0 && <p class="small" style="margin:-4px 0 8px">You lead {mineCount === 1 ? '1 item' : mineCount + ' items'} in the run order. They are marked <b>You</b>.</p>}
       {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={name} /> : (prog.runOrder || []).length ? (
         <ReadItems items={prog.runOrder} me={name} now={prog.start === today()} />
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
+      </>)}
       {myTeams.length > 0 && (<>
         <Sec title="After the event" />
         {!started && <p class="small mute">Once the event has happened, add your team's note here.</p>}

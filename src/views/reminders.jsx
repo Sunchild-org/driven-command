@@ -73,7 +73,7 @@ export function SessionNotice() {
   return (
     <div class={'snotice lv-' + lv} role="status">
       <div class="row" style="align-items:flex-start">
-        <Icon n="clock" />
+        <Icon n="bell" />
         <span class="grow"><b>{next.title}</b><div class="small">You lead this {until(ms)} · {fmtDay(next.date)}{next.time ? ', ' + span(next.time, next.end) : ''}{more ? ' · ' + more + ' more soon' : ''}</div></span>
         <button class="icon" aria-label="Dismiss" onClick={() => { dismiss(next, lv); bump((x) => x + 1); }}><Icon n="x" /></button>
       </div>
@@ -140,5 +140,11 @@ export function CalendarButton() {
     download('my-sessions.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Driven Command//EN\r\nCALSCALE:GREGORIAN\r\n' + ev + 'END:VCALENDAR\r\n');
     toast('Open the file to add ' + mine.length + ' session' + (mine.length > 1 ? 's' : '') + ' to your calendar.');
   };
-  return <div class="card" style="margin-top:12px"><b>Get alerts on your phone</b><p class="small mute" style="margin:4px 0 8px">Add your {mine.length} coming session{mine.length > 1 ? 's' : ''} to your phone calendar, each with alerts 24 hours, 6 hours, 1 hour and 10 minutes before. If a time changes later, add them again.</p><button class="btn sm pri" onClick={make}><Icon n="clock" />Add to my calendar</button></div>;
+  return (
+    <div class="card" style="margin:12px 0;padding:12px 14px;display:flex;align-items:center;gap:12px">
+      <span style="color:var(--gold)"><Icon n="bell" /></span>
+      <span class="grow"><b>Phone alerts</b><div class="small mute">Alerts before your {mine.length} session{mine.length > 1 ? 's' : ''}.</div></span>
+      <button class="btn sm pri" onClick={make}>Add to calendar</button>
+    </div>
+  );
 }

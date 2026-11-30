@@ -88,9 +88,9 @@ function Claim({ user }) {
 
 const NAV = {
   full: [['today', 'Today', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
-  director: [['today', 'My tasks', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
+  director: [['today', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
   // The stored role key stays 'leadership' (existing people keep working); it is shown as Setman.
-  leadership: [['today', 'Overview', 'today'], ['mine', 'My tasks', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
+  leadership: [['today', 'Overview', 'chart'], ['mine', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
 };
 
 function Shell({ user, member }) {
@@ -151,7 +151,7 @@ function Shell({ user, member }) {
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>
-            <Icon n={ic} />{l}{k === 'today' && fresh > 0 && <span class="dot">{fresh}</span>}
+            <Icon n={ic} />{l}{(k === 'today' && !leader || k === 'mine') && fresh > 0 && <span class="dot">{fresh}</span>}
           </a>
         ))}
       </div></nav>

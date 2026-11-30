@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 export function More() {
   const { full, isOwner } = useApp();
   const items = [
-    ...(full ? [['overview', 'Overview', 'Progress, reports and the year at a glance, as leadership sees it', 'year']] : []),
+    ...(full ? [['overview', 'Overview', 'Progress and reports, the way Setman sees them', 'chart']] : []),
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),

@@ -49,7 +49,7 @@ function readPlan() {
 }
 
 function readCalendar(cal) {
-  const from = new Date(Date.now() - 36 * 3600e3), to = new Date(Date.now() + 16 * 864e5);
+  const from = new Date(Date.now() - 36 * 3600e3), to = new Date(Date.now() + 3 * 864e5);
   return cal.getEvents(from, to).filter((e) => e.getTag('dckey')).map((e) => ({ eventId: e.getId(), key: e.getTag('dckey'), start: e.getStartTime().getTime(), end: e.getEndTime().getTime(), title: e.getTitle(), ev: e }));
 }
 

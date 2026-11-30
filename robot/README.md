@@ -1,6 +1,6 @@
 # Calendar robot
 
-A small free script that runs in Google Apps Script. Every 10 minutes it reads the plan from Driven Command and sends each leader a Google Calendar invite for their sessions (next 14 days). When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
+A small free script that runs in Google Apps Script. Every 10 minutes it reads the plan from Driven Command and sends each leader a Google Calendar invite when their session is 12 hours away. (Leaders who want it earlier use the "Add to calendar" button in the app.) When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
 
 It never sends reminder emails. Alerts are whatever each person's calendar app does for an invite.
 

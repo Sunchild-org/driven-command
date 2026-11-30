@@ -3,6 +3,8 @@ const { decodeDoc, wantedInvites, planSync } = await import('../robot/core.js');
 let bad = 0; const t = (n, ok, x = '') => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : ' ' + x)); };
 const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const D = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+const at = (hoursFromNow) => { const d = new Date(Date.now() + hoursFromNow * 3600e3); return { date: iso(d), hm: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }; };
+const A = at(3), B = at(5), FAR = at(30);
 
 // Firestore's typed answer is turned back into a plain object
 const d = decodeDoc({ name: 'projects/p/databases/(default)/documents/programmes/abc', fields: { name: { stringValue: 'Vigil' }, n: { integerValue: '3' }, pub: { booleanValue: true }, list: { arrayValue: { values: [{ stringValue: 'a' }, { mapValue: { fields: { x: { integerValue: '1' } } } }] } } } });
@@ -10,9 +12,12 @@ t('decodes a Firestore document', d.id === 'abc' && d.name === 'Vigil' && d.n ==
 
 const settings = { teams: [{ id: 't1', name: 'Music', people: [{ id: 'a', title: 'Director', name: 'Ada Obi', email: 'ada@x.com' }, { id: 'b', title: 'Assistant', name: 'Bisi', email: '' }] }] };
 const members = [{ name: 'Tolu Ade', email: 'tolu@x.com' }];
-const prog = { id: 'p1', name: 'Vigil', start: D(1), end: D(1), status: 'approved', published: true, runOrder: [
-  { id: 'r1', time: '18:00', end: '19:00', item: 'Opening prayer', who: 'Ada' },
-  { id: 'r2', time: '19:00', end: '', item: 'Message', who: 'Tolu, Bisi, Guest Minister' }] };
+const hp = (h, m) => { const [a, b] = m.split(':').map(Number); const t = a * 60 + b + h; return String(Math.floor(t / 60) % 24).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+// two sessions today or tomorrow, 3 hours and 5 hours from now (the event runs over those dates)
+const prog = { id: 'p1', name: 'Vigil', start: A.date, end: B.date, status: 'approved', published: true,
+  specialDays: [], leaders: {}, runOrder: [
+  { id: 'r1', time: A.hm, end: hp(60, A.hm), item: 'Opening prayer', who: 'Ada' },
+  { id: 'r2', time: B.hm, end: '', item: 'Message', who: 'Tolu, Bisi, Guest Minister' }] };
 const base = { settings, members, progs: [prog], prayers: [] };
 
 let { wanted, skipped } = wantedInvites(base);
@@ -25,9 +30,11 @@ t('a session with no end time gets 45 minutes', (() => { const x = wanted.find((
 t('an event that is not published sends nothing', wantedInvites({ ...base, progs: [{ ...prog, published: false }] }).wanted.length === 0);
 t('an idea sends nothing', wantedInvites({ ...base, progs: [{ ...prog, status: 'idea' }] }).wanted.length === 0);
 t('an event far away sends nothing yet', wantedInvites({ ...base, progs: [{ ...prog, start: D(40), end: D(40) }] }).wanted.length === 0);
+t('a session more than 12 hours away gets no invite yet', wantedInvites({ ...base, progs: [{ ...prog, start: FAR.date, end: FAR.date, runOrder: [{ id: 'r1', time: FAR.hm, end: '', item: 'Later', who: 'Ada' }] }] }).wanted.length === 0);
+t('a session 11 hours away does get one', wantedInvites({ ...base, progs: [{ ...prog, start: at(11).date, end: at(11).date, runOrder: [{ id: 'r1', time: at(11).hm, end: '', item: 'Soon', who: 'Ada' }] }] }).wanted.length === 1);
 
 // a cover moves the invite to the new person
-const covered = { ...prog, covers: { [`${D(1)}_r1_ada`]: { name: 'Tolu Ade', email: 'tolu@x.com', from: 'Ada' } } };
+const covered = { ...prog, covers: { [`${A.date}_r1_ada`]: { name: 'Tolu Ade', email: 'tolu@x.com', from: 'Ada' } } };
 const cw = wantedInvites({ ...base, progs: [covered] }).wanted.filter((w) => w.title.includes('Opening'));
 t('after a cover the invite is for the person who took it', cw.length === 1 && cw[0].email === 'tolu@x.com', JSON.stringify(cw.map((w) => w.email)));
 

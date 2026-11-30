@@ -22,14 +22,15 @@ export function decodeValue(v) {
 export const decodeFields = (f) => { const o = {}; Object.keys(f || {}).forEach((k) => { o[k] = decodeValue(f[k]); }); return o; };
 export const decodeDoc = (d) => ({ id: String(d.name || '').split('/').pop(), ...decodeFields(d.fields) });
 
-/** Every invite that should exist right now: one per person per session, for people who have an email. */
-export function wantedInvites({ settings, members, progs, prayers }, now = Date.now(), days = 14) {
+/** Every invite that should exist right now: one per person per session that starts within the next `hours` (12), for people who have an email. */
+export function wantedInvites({ settings, members, progs, prayers }, now = Date.now(), hours = 12) {
   const ppl = people(settings || { teams: [] }, members || []);
   const person = (who) => ppl.find((x) => lower(x.name) === lower(who)) || ppl.find((x) => x.name && isMeIn(who, x.name));
   const published = (progs || []).filter((p) => p.published === true);
   const out = [], skipped = [];
-  sessionsFrom(published, (prayers || []).map(withPrayerCovers), days).forEach((s) => {
+  sessionsFrom(published, (prayers || []).map(withPrayerCovers), 2).forEach((s) => {
     if (s.at.getTime() < now - 30 * 60e3) return; // already over
+    if (s.at.getTime() > now + hours * 3600e3) return; // not time yet: the invite goes out 12 hours before
     const p = person(s.who);
     if (!p || !clean(p.email)) { skipped.push(s.who); return; }
     out.push({

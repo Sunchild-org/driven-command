@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
-import { onStatus, onError, getDoc } from './lib/db.js';
+import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
+import { NEWER_TEMPLATES } from './lib/defaults.js';
 import { useDoc, useCol, useRoute, go } from './lib/hooks.js';
 import { P, claimOwnership } from './lib/model.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
-import { initials, lower } from './lib/util.js';
+import { initials, lower, uid } from './lib/util.js';
 import { Ctx, Icon, Toaster, toast } from './ui.jsx';
 import { Today } from './views/today.jsx';
 import { MyTasks } from './views/director.jsx';
@@ -104,6 +105,12 @@ function Shell({ user, member }) {
   const leaderOn = leader; // Setman always has the overview; there is no on/off switch any more
   const doer = director || leader; // gets tasks, prayer slots and session notices like a director
   const [members] = useCol(full ? 'members' : null);
+  // the owner's settings get any standard messages added in newer versions (Session reminder, Invite), so they are always in Library → Messages
+  useEffect(() => {
+    if (!isOwner || !settings || !Array.isArray(settings.templates)) return;
+    const missing = NEWER_TEMPLATES.filter((n) => !settings.templates.some((t) => t.name === n.name));
+    if (missing.length) patchDoc(P.settings, { templates: [...settings.templates, ...missing.map((m) => ({ id: uid(), ...m }))] });
+  }, [isOwner, settings && settings.templates && settings.templates.length]);
   const [st, setSt] = useState({ online: true, pending: 0 });
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director

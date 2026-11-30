@@ -1,0 +1,13 @@
+globalThis.location = { hash: '', search: '' }; globalThis.addEventListener = () => {}; globalThis.document = { addEventListener() {} };
+const { teamPeople, teamLead } = await import('../src/lib/util.js');
+let bad = 0; const eq = (n, g, w) => { const ok = JSON.stringify(g) === JSON.stringify(w); if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : ` :: got ${JSON.stringify(g)} want ${JSON.stringify(w)}`)); };
+const old = { director: { name: 'Tolu', phone: '1', email: 't@x' }, assistant: { name: '', phone: '', email: '' } };
+eq('an old team with only a director has one person', teamPeople(old).map((p) => p.name), ['Tolu']);
+eq('an old team with an empty assistant does not invent one', teamPeople(old).length, 1);
+const two = { people: [{ title: 'Assistant', name: 'Bisi' }, { title: 'Director', name: 'Ada', phone: '2' }, { title: 'Assistant', name: 'Chidi' }] };
+eq('two assistants are kept', teamPeople(two).filter((p) => p.title === 'Assistant').length, 2);
+eq('the lead is the director even when listed second', teamLead(two).name, 'Ada');
+eq('a team with no director uses the first person', teamLead({ people: [{ title: 'Member', name: 'Zed' }] }).name, 'Zed');
+eq('an empty team has no lead', teamLead({ people: [] }), null);
+eq('a missing team is safe', teamPeople(null), []);
+process.exit(bad ? 1 : 0);

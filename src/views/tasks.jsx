@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Confirm, StatusBadge, toast } from '../ui.jsx';
 import { TASK_STATUS } from '../lib/defaults.js';
 import { addTask, saveTask, delTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
-import { fmtShort, rel, today, openWA, lower, clean, fmtDate } from '../lib/util.js';
+import { fmtShort, rel, today, openWA, lower, clean, fmtDate, teamPeople } from '../lib/util.js';
 
 /** Everyone who can be given a task: people with access plus team contacts from Settings. */
 export function people(settings, members) {
@@ -15,8 +15,7 @@ export function people(settings, members) {
   };
   members.forEach((m) => add(m.name, m.email, m.phone, (m.teamIds || [])[0], 'Has access'));
   settings.teams.forEach((t) => {
-    if (t.director && (t.director.name || t.director.email)) add(t.director.name, t.director.email, t.director.phone, t.id, t.name + ' director');
-    if (t.assistant && (t.assistant.name || t.assistant.email)) add(t.assistant.name, t.assistant.email, t.assistant.phone, t.id, t.name + ' assistant');
+    teamPeople(t).forEach((p) => { if (p.name || p.email) add(p.name, p.email, p.phone, t.id, t.name + (p.title ? ' ' + lower(p.title) : '')); });
   });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

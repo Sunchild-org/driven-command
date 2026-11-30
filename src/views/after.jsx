@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Toggle, Seg, Empty, Sec, Confirm, toast, ar
 import { useDoc } from '../lib/hooks.js';
 import { P, savePriv, saveFin, saveProg, checkpoint } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { uid, today, num, sum, money, range, fmtDate, fmtShort, fmtDay, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural } from '../lib/util.js';
+import { uid, today, num, sum, money, range, fmtDate, fmtShort, fmtDay, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
 import { dayLogTiming } from '../lib/plan.js';
@@ -19,10 +19,10 @@ export function Review({ prog, priv, notes, tasks, readOnly }) {
   const missing = involved.filter((t) => !noteFor(t.id));
   const ratings = rv.ratings || {};
   const ask = (t) => {
-    const ph = t.director && t.director.phone;
-    if (!ph) { toast('No WhatsApp number for the ' + t.name + ' director.', true); return; }
+    const lead = teamLead(t), ph = lead && lead.phone;
+    if (!ph) { toast('No WhatsApp number for anyone in ' + t.name + '.', true); return; }
     const tpl = (settings.templates || []).find((x) => x.name === 'Team note request');
-    openWA(ph, fillTpl(tpl ? tpl.text : 'Hi {name}, please add your team note for {event}: {link}', { name: (t.director.name || '').split(' ')[0], event: prog.name, link: appUrl() + '#/programmes/' + prog.id }));
+    openWA(ph, fillTpl(tpl ? tpl.text : 'Hi {name}, please add your team note for {event}: {link}', { name: (lead.name || '').split(' ')[0], event: prog.name, link: appUrl() + '#/programmes/' + prog.id }));
   };
   const markDone = (v) => { s('done')(v); if (v && prog.status !== 'reviewed') saveProg(prog.id, { status: 'reviewed' }); };
   return (

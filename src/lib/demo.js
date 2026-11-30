@@ -17,8 +17,13 @@ export async function seedDemo() {
   const s = defaultSettings();
   const tech = s.teams.find((t) => t.name === 'Technical');
   const music = s.teams.find((t) => t.name === 'Music');
-  tech.director = { name: 'Tolu', phone: '08030000001', email: 'tech@demo.local' };
-  music.director = { name: 'Ada', phone: '08030000002', email: 'music@demo.local' };
+  tech.people = [{ id: uid(), title: 'Director', name: 'Tolu', phone: '08030000001', email: 'tech@demo.local' }];
+  // a team with two assistants, and one with no assistant, so both shapes are always tried
+  music.people = [
+    { id: uid(), title: 'Director', name: 'Ada', phone: '08030000002', email: 'music@demo.local' },
+    { id: uid(), title: 'Assistant', name: 'Bisi', phone: '08030000003', email: '' },
+    { id: uid(), title: 'Assistant', name: 'Chidi', phone: '08030000004', email: '' }
+  ];
   s.leadershipView = true;
   const t0 = today();
   const ops = [

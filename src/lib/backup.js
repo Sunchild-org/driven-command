@@ -81,7 +81,7 @@ export function convertOldHub(data, settings) {
   const unitMap = {};
   oldUnits.forEach((u) => {
     let t = teams.find((x) => lower(x.name) === lower(u.n));
-    if (!t) { t = { id: uid(), name: u.n, director: { name: '', phone: '', email: '' }, assistant: { name: '', phone: '', email: '' }, group: '' }; teams.push(t); }
+    if (!t) { t = { id: uid(), name: u.n, people: [], group: '' }; teams.push(t); }
     unitMap[u.id] = t.id;
   });
   const stMap = { 'Not started': 'todo', 'In progress': 'doing', Done: 'done', Blocked: 'blocked' };

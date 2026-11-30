@@ -5,7 +5,7 @@ import { P, saveMember, removeMember, inviteMessage } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, defaultTypes } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
-import { uid, lower, clean, download, today, openWA, appUrl, plural } from '../lib/util.js';
+import { uid, lower, clean, download, today, openWA, appUrl, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
 
@@ -70,7 +70,8 @@ function People() {
   const [edit, setEdit] = useState(null);
   const [bulk, setBulk] = useState(false);
   const sorted = [...members].sort((a, b) => ROLES.findIndex((r) => r[0] === a.role) - ROLES.findIndex((r) => r[0] === b.role) || (a.name || '').localeCompare(b.name || ''));
-  const contacts = settings.teams.flatMap((t) => ['director', 'assistant'].map((k) => ({ ...t[k], teamId: t.id, team: t.name, k }))).filter((c) => c.email && !members.some((m) => m.email === lower(c.email)));
+  /* team people with an email who cannot sign in yet, or who are not yet linked to this team */
+  const contacts = settings.teams.flatMap((t) => teamPeople(t).map((p) => ({ ...p, teamId: t.id, team: t.name, k: p.title }))).filter((c) => { if (!c.email) return false; const m = members.find((x) => x.email === lower(c.email)); return !m || !(m.teamIds || []).includes(c.teamId); });
   return (
     <div>
       <div class="note">Everyone signs in with their Google (Gmail) account. Add their exact Gmail address here first, or they'll see "no access". Directors only ever see their own tasks, approved events, the year plan and the prayer rota.</div>
@@ -88,12 +89,16 @@ function People() {
       {edit && <MemberSheet m={edit} myRole={myRole} me={me} onClose={() => setEdit(null)} />}
       {bulk && (
         <Sheet title="Give access to team contacts" onClose={() => setBulk(false)}>
-          <p class="small">These team contacts have an email in Teams but no access yet. Each gets the Director role for their team.</p>
+          <p class="small">These team people have an email in Teams but cannot yet see their team's tasks. New people get the Director role. People who already have access are added to the extra team.</p>
           <div class="list">{contacts.map((c) => <div class="li static"><span class="grow"><span class="t">{c.name || c.email}</span><div class="s">{c.team} {c.k} · {c.email}</div></span></div>)}</div>
           <button class="btn pri block" style="margin-top:12px" onClick={async () => {
             const by = {};
             contacts.forEach((c) => { const e = lower(c.email); by[e] = by[e] || { name: c.name, phone: c.phone, teamIds: [] }; by[e].teamIds.push(c.teamId); });
-            for (const [e, v] of Object.entries(by)) await saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
+            for (const [e, v] of Object.entries(by)) {
+              const m = members.find((x) => x.email === e);
+              if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
+              else await saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
+            }
             toast(plural(Object.keys(by).length, 'person') + ' can now sign in'); setBulk(false);
           }}>Give access</button>
         </Sheet>
@@ -152,12 +157,12 @@ function TeamsEdit() {
   const save = (t) => ss({ teams: t });
   return (
     <div>
-      <div class="btns"><button class="btn pri" onClick={() => { const t = { id: uid(), name: 'New team', director: { name: '', phone: '', email: '' }, assistant: { name: '', phone: '', email: '' }, group: '' }; save([...teams, t]); setOpen(t.id); }}><Icon n="plus" />Add team</button></div>
+      <div class="btns"><button class="btn pri" onClick={() => { const t = { id: uid(), name: 'New team', people: [], group: '' }; save([...teams, t]); setOpen(t.id); }}><Icon n="plus" />Add team</button></div>
       <div class="card" style="padding:2px 12px">
         {teams.map((t, i) => (
           <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
             <button class="grow" style="text-align:left;background:none;border:0;padding:8px 0;cursor:pointer" onClick={() => setOpen(t.id)}>
-              <b>{t.name}</b><div class="small mute">{t.director.name || 'No director'}{t.director.phone ? '' : ' · no number'}</div>
+              <b>{t.name}</b><div class="small mute">{teamPeople(t).map((p) => p.name).filter(Boolean).join(' · ') || 'No people yet'}</div>
             </button>
             <RowTools i={i} n={teams.length} onMove={(i, d) => save(arr.move(teams, i, d))} />
           </div>
@@ -169,27 +174,43 @@ function TeamsEdit() {
 }
 
 function TeamSheet({ t, teams, save, onClose }) {
+  const { members, isOwner } = useApp();
   if (!t) return null;
   const i = teams.findIndex((x) => x.id === t.id);
   const up = (v) => save(arr.set(teams, i, v));
-  // Called as a function (not <P2/>) so inputs keep focus while typing.
-  const P2 = ({ k, label }) => (
-    <div class="card flat" style="margin-top:10px">
-      <b>{label}</b>
-      <Text label="Name" value={t[k].name} onSave={(v) => up({ [k]: { ...t[k], name: v } })} />
-      <div class="g2">
-        <Text label="WhatsApp number" type="tel" value={t[k].phone} onSave={(v) => up({ [k]: { ...t[k], phone: v } })} />
-        <Text label="Gmail (for access)" type="email" value={t[k].email} onSave={(v) => up({ [k]: { ...t[k], email: lower(v) } })} />
-      </div>
-    </div>
-  );
+  const people = teamPeople(t);
+  const setP = (j, v) => up({ people: arr.set(people, j, v) });
+  const access = (p) => { const m = p.email && (members || []).find((x) => x.email === lower(p.email)); return !m ? 'none' : (m.teamIds || []).includes(t.id) ? 'yes' : 'other'; };
+  const give = async (p) => {
+    const e = lower(p.email), m = (members || []).find((x) => x.email === e);
+    if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
+    else await saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
+    toast((p.name || e) + ' can now see ' + t.name + ' tasks');
+  };
   return (
     <Sheet title={t.name} onClose={onClose}>
       <Text label="Team name" value={t.name} onSave={(v) => up({ name: v })} />
       <Text label="Group or department (optional)" value={t.group} onSave={(v) => up({ group: v })} hint="For example CEC, Project department." />
-      {P2({ k: 'director', label: 'Director' })}
-      {P2({ k: 'assistant', label: 'Assistant director' })}
-      <p class="small mute">Adding an email here doesn't give access by itself. Use People and access, which can add all team contacts at once.</p>
+      <Sec title="People" count={people.length ? String(people.length) : null} />
+      <p class="small mute">Add as many people as the team has, each with a title you choose (Director, Assistant, Coordinator…). One person can be in several teams: add them in each.</p>
+      {people.map((p, j) => (
+        <div class="card flat" style="margin-top:10px" key={p.id || j}>
+          <div class="g2">
+            <Text label="Title" value={p.title} placeholder="Director, Assistant…" onSave={(v) => setP(j, { title: v })} />
+            <Text label="Name" value={p.name} onSave={(v) => setP(j, { name: v })} />
+          </div>
+          <div class="g2">
+            <Text label="WhatsApp number" type="tel" value={p.phone} onSave={(v) => setP(j, { phone: v })} />
+            <Text label="Gmail (for access)" type="email" value={p.email} onSave={(v) => setP(j, { email: lower(v) })} />
+          </div>
+          <div class="row" style="margin-top:6px">
+            <span class="small mute grow">{!p.email ? 'Add a Gmail to give access.' : access(p) === 'yes' ? '✓ Sees this team\'s tasks' : access(p) === 'other' ? 'Has the app, but not this team yet.' : 'Cannot sign in yet.'}</span>
+            {isOwner && p.email && access(p) !== 'yes' && <button class="btn sm pri" onClick={() => give(p)}>{access(p) === 'other' ? 'Add to this team' : 'Give access'}</button>}
+            <Confirm className="btn sm dng" onYes={() => up({ people: arr.del(people, j) })}>Remove</Confirm>
+          </div>
+        </div>
+      ))}
+      <div class="btns"><button class="btn" onClick={() => up({ people: [...people, { id: uid(), title: people.length ? '' : 'Director', name: '', phone: '', email: '' }] })}><Icon n="plus" />Add a person</button></div>
       <Confirm onYes={() => { save(arr.del(teams, i)); onClose(); }} confirmText="Tap again: remove team (its tasks stay)">Remove team</Confirm>
     </Sheet>
   );

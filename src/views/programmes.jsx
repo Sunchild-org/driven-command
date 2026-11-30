@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, Sec, YearBadge, Me
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
 import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
-import { range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural } from '../lib/util.js';
+import { range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, teamName, sendBundle } from './tasks.jsx';
 import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.jsx';
 import { Review, Finance, Report, TeamNoteForm } from './after.jsx';
@@ -351,7 +351,7 @@ function ChecklistToTask({ prog, item, onClose, onDone }) {
       <button class="btn pri block" onClick={async () => {
         const team = settings.teams.find((t) => t.id === teamId);
         const id = await addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
-          assigneeEmail: team && team.director ? team.director.email || '' : '', assigneeName: team && team.director ? team.director.name || '' : '' });
+          assigneeEmail: (teamLead(team) || {}).email || '', assigneeName: (teamLead(team) || {}).name || '' });
         toast('Task created'); onDone(id);
       }}>Create task</button>
     </Sheet>
@@ -382,7 +382,7 @@ function ProgTasks({ prog, tasks, readOnly }) {
       {!list.length && <div style="margin-top:12px"><Empty title="No tasks yet">{readOnly ? '' : 'Add tasks here, or turn checklist items into tasks.'}</Empty></div>}
       {Object.entries(groups).map(([k, ts]) => {
         const first = ts[0];
-        const person = by === 'person' ? { name: k, phone: (members.find((m) => m.email === first.assigneeEmail) || {}).phone || ((settings.teams.find((t) => t.id === first.teamId) || {}).director || {}).phone } : null;
+        const person = by === 'person' ? { name: k, phone: (members.find((m) => m.email === first.assigneeEmail) || {}).phone || (teamLead(settings.teams.find((t) => t.id === first.teamId)) || {}).phone } : null;
         return (
           <div>
             <div class="sec"><h2 style="font-size:1.02rem">{k}</h2><span class="count">{ts.filter((t) => t.status !== 'done').length} open</span><span class="sp" />

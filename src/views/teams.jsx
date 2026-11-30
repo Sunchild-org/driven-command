@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, Seg } from '../ui.jsx';
 import { useCol, useOpenTasks, go } from '../lib/hooks.js';
-import { today, lower, waLink, plural } from '../lib/util.js';
+import { today, lower, waLink, plural, teamPeople, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
 
 export function Teams() {
@@ -10,7 +10,7 @@ export function Teams() {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('teams');
   const t = today();
-  const list = settings.teams.filter((x) => !q || lower(x.name + ' ' + x.director.name + ' ' + x.assistant.name).includes(lower(q)));
+  const list = settings.teams.filter((x) => !q || lower(x.name + ' ' + teamPeople(x).map((p) => p.name).join(' ')).includes(lower(q)));
   return (
     <div>
       <div class="row"><h1 class="grow">Teams</h1>{isOwner && <a class="btn sm" href="#/settings/teams">Edit</a>}</div>
@@ -23,7 +23,7 @@ export function Teams() {
             const late = ts.filter((x) => x.deadline && x.deadline < t).length;
             return (
               <button class="li" onClick={() => go('teams/' + tm.id)}>
-                <span class="grow"><span class="t">{tm.name}</span><div class="s">{tm.director.name || 'No director set'}{tm.assistant.name ? ' · ' + tm.assistant.name : ''}</div></span>
+                <span class="grow"><span class="t">{tm.name}</span><div class="s">{teamPeople(tm).map((p) => p.name).filter(Boolean).join(' · ') || 'No people added yet'}</div></span>
                 {(full || leader) && ts.length > 0 && <span class={'badge ' + (late ? 'bad' : '')}>{ts.length} open{late ? ', ' + late + ' late' : ''}</span>}
                 <span class="chev"><Icon n="chev" /></span>
               </button>
@@ -100,20 +100,19 @@ export function TeamDetail({ id }) {
       {tm.group && <div class="mute small">{tm.group}</div>}
       <Sec title="People" />
       <div class="list">
-        <Person p={tm.director} role="Director" />
-        <Person p={tm.assistant} role="Assistant director" />
-        {!tm.director.name && !tm.assistant.name && <div class="li static mute">No contacts yet.{full ? ' Add them in Settings → Teams.' : ''}</div>}
+        {teamPeople(tm).map((p) => <Person p={p} role={p.title || 'Member'} />)}
+        {!teamPeople(tm).some((p) => p.name || p.phone) && <div class="li static mute">No contacts yet.{full ? ' Add them in Settings → Teams.' : ''}</div>}
       </div>
       {full && inTeam.length > 0 && <p class="small mute">Has access: {inTeam.map((m) => m.name || m.email).join(', ')}</p>}
       {(full || leader) && (<>
         <Sec title="Tasks across all events" count={plural(live.length, 'open')}>
-          {full && live.length > 0 && tm.director.phone && <button class="btn sm wa" onClick={() => sendBundle(tm.director, live)}><Icon n="wa" />Send list</button>}
+          {full && live.length > 0 && teamLead(tm) && teamLead(tm).phone && <button class="btn sm wa" onClick={() => sendBundle(teamLead(tm), live)}><Icon n="wa" />Send list</button>}
         </Sec>
         <Seg value={show} onChange={setShow} options={[['open', 'Open'], ['done', 'Done']]} />
         <div style="margin-top:10px"><TaskList tasks={shown} onOpen={full ? setOpen : () => {}} empty={<Empty title={show === 'open' ? 'Nothing open for this team' : 'Nothing done yet'} />} /></div>
       </>)}
       {full && <button class="fab" aria-label="New task for this team" onClick={() => setOpen('new')}><Icon n="plus" /></button>}
-      {open && <TaskSheet task={open === 'new' ? null : tasks.find((x) => x.id === open.id) || open} programmes={progs.filter((p) => !p.end || p.end >= today()).sort((a, b) => (a.start || '').localeCompare(b.start || ''))} defaults={{ teamId: id, assigneeEmail: tm.director.email || '', assigneeName: tm.director.name || '' }} onClose={() => setOpen(null)} />}
+      {open && <TaskSheet task={open === 'new' ? null : tasks.find((x) => x.id === open.id) || open} programmes={progs.filter((p) => !p.end || p.end >= today()).sort((a, b) => (a.start || '').localeCompare(b.start || ''))} defaults={{ teamId: id, assigneeEmail: (teamLead(tm) || {}).email || '', assigneeName: (teamLead(tm) || {}).name || '' }} onClose={() => setOpen(null)} />}
     </div>
   );
 }

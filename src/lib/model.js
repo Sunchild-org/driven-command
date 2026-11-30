@@ -12,7 +12,7 @@
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
 import { setDoc, patchDoc, delDoc, batch, getDoc } from './db.js';
-import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay } from './util.js';
+import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
 export const P = {
@@ -162,9 +162,11 @@ export function taskContact(task, settings, members) {
     const n = lower(task.assigneeName);
     const pm = members.find((x) => lower(x.name) === n);
     if (pm) return { name: pm.name, phone: pm.phone };
-    if (team) for (const k of ['director', 'assistant']) if (team[k] && lower(team[k].name) === n) return { name: team[k].name, phone: team[k].phone };
+    const tp = teamPeople(team).find((p) => lower(p.name) === n);
+    if (tp) return { name: tp.name, phone: tp.phone };
   }
-  if (team && team.director && (team.director.phone || team.director.name)) return { name: task.assigneeName || team.director.name, phone: team.director.phone };
+  const lead = teamLead(team);
+  if (lead && (lead.phone || lead.name)) return { name: task.assigneeName || lead.name, phone: lead.phone };
   return { name: task.assigneeName || '', phone: '' };
 }
 

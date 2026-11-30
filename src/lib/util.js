@@ -154,3 +154,14 @@ export const copyText = async (t) => {
 
 /** Fill {placeholders} in a template string. */
 export const fillTpl = (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+
+/* ---- people in a team: any number, each with a title the owner chooses ---- */
+const filled = (p) => p && (p.name || p.email || p.phone);
+/** A team's people. Teams saved before the flexible list fall back to their old director and assistant boxes. */
+export const teamPeople = (t) => {
+  if (!t) return [];
+  if (Array.isArray(t.people)) return t.people;
+  return [['director', 'Director'], ['assistant', 'Assistant director']].filter(([k]) => filled(t[k])).map(([k, title]) => ({ id: 'legacy-' + k, title, name: t[k].name || '', phone: t[k].phone || '', email: t[k].email || '' }));
+};
+/** The person to contact for a team: whoever is titled director or lead, otherwise the first person. */
+export const teamLead = (t) => { const ps = teamPeople(t).filter(filled); return ps.find((p) => /director|lead|head|chair|coordinator/i.test(p.title || '')) || ps[0] || null; };

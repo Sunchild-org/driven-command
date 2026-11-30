@@ -92,7 +92,7 @@ export const defaultSettings = () => ({
   org: 'Driven Ecclesia',
   currency: '₦',
   formats: ['Online', 'Physical', 'Hybrid'],
-  teams: TEAMS.map((n) => ({ id: uid(), name: n, director: { name: '', phone: '', email: '' }, assistant: { name: '', phone: '', email: '' }, group: '' })),
+  teams: TEAMS.map((n) => ({ id: uid(), name: n, people: [], group: '' })),
   types: defaultTypes(),
   structure: [
     { id: uid(), name: 'Setman', note: 'Head of the community', reportsTo: '' },

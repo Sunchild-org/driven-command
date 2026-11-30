@@ -2,23 +2,10 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Confirm, StatusBadge, toast } from '../ui.jsx';
 import { TASK_STATUS } from '../lib/defaults.js';
 import { addTask, saveTask, delTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
-import { fmtShort, rel, today, openWA, lower, clean, fmtDate, teamPeople } from '../lib/util.js';
+import { fmtShort, rel, today, openWA, lower, clean, fmtDate } from '../lib/util.js';
+import { people } from '../lib/people.js';
 
-/** Everyone who can be given a task: people with access plus team contacts from Settings. */
-export function people(settings, members) {
-  const out = [], seen = new Set();
-  const add = (name, email, phone, teamId, tag) => {
-    const key = lower(email) || lower(name);
-    if (!key || seen.has(key)) return;
-    seen.add(key);
-    out.push({ name: clean(name) || email, email: lower(email), phone: phone || '', teamId: teamId || '', tag });
-  };
-  members.forEach((m) => add(m.name, m.email, m.phone, (m.teamIds || [])[0], 'Has access'));
-  settings.teams.forEach((t) => {
-    teamPeople(t).forEach((p) => { if (p.name || p.email) add(p.name, p.email, p.phone, t.id, t.name + (p.title ? ' ' + lower(p.title) : '')); });
-  });
-  return out.sort((a, b) => a.name.localeCompare(b.name));
-}
+export { people };
 
 export const teamName = (settings, id) => (settings.teams.find((t) => t.id === id) || {}).name || '';
 

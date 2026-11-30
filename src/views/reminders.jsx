@@ -5,41 +5,10 @@ import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { getDoc, patchDoc, DELETE } from '../lib/db.js';
 import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames, stageOf, coverKey } from '../lib/util.js';
-import { todayItems, clockMins, eventDates } from '../lib/plan.js';
+import { sessionsFrom, endOf } from '../lib/sessions.js';
 import { isMeIn } from './during.jsx';
-import { people } from './tasks.jsx';
+import { people } from '../lib/people.js';
 
-/* A session is something a named person leads at a set time: a run-order item of an event, or a lead's slot in the prayer rota. */
-const atTime = (date, mins) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d, 0, mins); };
-const minsOf = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-
-/** Every led session from today (and yesterday's late ones) to `days` ahead. Pass events (with their own board for today) and prayer sessions. */
-export function sessionsFrom(progs, prayers, days = 2) {
-  const t = today(), out = [];
-  progs.forEach((p) => {
-    if (!p.start || p.status === 'idea') return;
-    eventDates(p).filter((d) => d >= addDays(t, -1) && d <= addDays(t, days)).forEach((d) => {
-      const items = todayItems(p, { live: p.board }, d).items;
-      const cm = clockMins(items);
-      items.forEach((r, i) => {
-        if (!clean(r.who) || cm[i] == null) return;
-        /* a session led by several people ("Julius, Ada") is one entry for each of them, so each gets their own notice and reminder */
-        splitNames(r.who).forEach((w) => out.push({ key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', ref: P.prog(p.id), who: w, title: p.name === r.item ? p.name : p.name + ': ' + r.item, event: p.name, item: r.item, progId: p.id, itemId: r.id, date: d, time: r.time, end: r.end, at: atTime(d, cm[i]) }));
-      });
-    });
-  });
-  (prayers || []).filter((s) => s.date >= addDays(t, -1) && s.date <= addDays(t, days)).forEach((s) => {
-    const base = minsOf(s.start) || 0;
-    const slot = (name, start, end, tag) => {
-      if (!clean(name)) return;
-      let m = minsOf(start); if (m == null) m = base; if (m < base) m += 1440;
-      out.push({ key: 'pr|' + s.id + '|' + lower(name) + '|' + tag, kind: 'prayer', ref: P.prayer(s.id), who: name, title: (clean(s.title) || 'Prayer') + (tag === 'host' ? ' (host)' : ''), event: clean(s.title) || 'Prayer', item: clean(s.title) || 'Prayer', progId: s.programmeId || '', itemId: s.id + tag, date: s.date, time: start || s.start, end, at: atTime(s.date, m) });
-    };
-    (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, 'l' + i));
-    slot(s.host, s.start, s.end, 'host');
-  });
-  return out.sort((a, b) => a.at - b.at);
-}
 const confId = (s, email) => (s.progId || 'x') + '_' + s.date + '_' + s.itemId + '_' + lower(email);
 const LEVELS = [[10 * 60e3, '10m', 'in 10 minutes or less'], [60 * 60e3, '1h', 'within the hour'], [6 * 3600e3, '6h', 'in a few hours'], [24 * 3600e3, '24h', 'in the next 24 hours']];
 const levelOf = (ms) => { for (const [lim, k] of LEVELS) if (ms <= lim) return k; return null; };
@@ -191,9 +160,7 @@ export function CalendarButton() {
   const alarm = (m, t) => 'BEGIN:VALARM\r\nTRIGGER:-PT' + m + 'M\r\nACTION:DISPLAY\r\nDESCRIPTION:' + esc(t) + '\r\nEND:VALARM\r\n';
   const make = () => {
     const ev = mine.map((s) => {
-      const em = minsOf(s.end), sm = minsOf(s.time);
-      const len = em != null && sm != null ? (em - sm + 1440) % 1440 : 0; // real length from the plan, 45 minutes only when the plan has no end time
-      const end = new Date(s.at.getTime() + (len > 0 && len <= 600 ? len : 45) * 60e3);
+      const end = endOf(s);
       return 'BEGIN:VEVENT\r\nUID:' + s.key.replace(/[^\w|-]/g, '') + '@driven-command\r\nDTSTAMP:' + f(new Date()) + '\r\nDTSTART:' + f(s.at) + '\r\nDTEND:' + f(end) + '\r\nSUMMARY:' + esc('You lead: ' + s.title) + '\r\nDESCRIPTION:' + esc('Planned in Driven Command. Times can change, so check the app.') + '\r\n' + alarm(1440, 'You lead ' + s.title + ' tomorrow') + alarm(360, 'You lead ' + s.title + ' in 6 hours') + alarm(60, 'You lead ' + s.title + ' in 1 hour') + alarm(10, 'You lead ' + s.title + ' in 10 minutes') + 'END:VEVENT\r\n';
     }).join('');
     download('my-sessions.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Driven Command//EN\r\nCALSCALE:GREGORIAN\r\n' + ev + 'END:VCALENDAR\r\n');

@@ -4,7 +4,7 @@ import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } fro
 import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
-import { people } from './tasks.jsx';
+import { people } from '../lib/people.js';
 import { usePrayers, useLinkedPrayer, go } from '../lib/hooks.js';
 import { saveSession, sessionMessage } from '../lib/model.js';
 

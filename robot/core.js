@@ -1,0 +1,53 @@
+/* The calendar robot's brain. Pure functions: no Google services in here, so they can be tested.
+   It reuses the app's own plan code, so the robot and the app always agree on who leads what and when. */
+import { sessionsFrom, endOf } from '../src/lib/sessions.js';
+import { people } from '../src/lib/people.js';
+import { withPrayerCovers, isMeIn, lower, clean } from '../src/lib/util.js';
+
+const APP = 'https://sunchild-org.github.io/driven-command/';
+
+/** Firestore's REST answer wraps every value in a type tag. This turns one document back into a plain object. */
+export function decodeValue(v) {
+  if (v == null) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(decodeValue);
+  if ('mapValue' in v) return decodeFields(v.mapValue.fields || {});
+  return null;
+}
+export const decodeFields = (f) => { const o = {}; Object.keys(f || {}).forEach((k) => { o[k] = decodeValue(f[k]); }); return o; };
+export const decodeDoc = (d) => ({ id: String(d.name || '').split('/').pop(), ...decodeFields(d.fields) });
+
+/** Every invite that should exist right now: one per person per session, for people who have an email. */
+export function wantedInvites({ settings, members, progs, prayers }, now = Date.now(), days = 14) {
+  const ppl = people(settings || { teams: [] }, members || []);
+  const person = (who) => ppl.find((x) => lower(x.name) === lower(who)) || ppl.find((x) => x.name && isMeIn(who, x.name));
+  const published = (progs || []).filter((p) => p.published === true);
+  const out = [], skipped = [];
+  sessionsFrom(published, (prayers || []).map(withPrayerCovers), days).forEach((s) => {
+    if (s.at.getTime() < now - 30 * 60e3) return; // already over
+    const p = person(s.who);
+    if (!p || !clean(p.email)) { skipped.push(s.who); return; }
+    out.push({
+      key: s.key + '|' + p.email, email: p.email, who: s.who,
+      title: s.kind === 'prayer' ? s.title : s.title,
+      start: s.at.getTime(), end: endOf(s).getTime(),
+      description: 'You are leading this session. Planned in Driven Command: ' + APP + '\nTimes can change. This invite updates itself when the plan does.'
+    });
+  });
+  return { wanted: out, skipped: [...new Set(skipped)] };
+}
+
+/** Compare what is on the calendar with what should be there. Past sessions are never touched. */
+export function planSync(existing, wanted, now = Date.now()) {
+  const have = new Map(existing.map((e) => [e.key, e]));
+  const want = new Map(wanted.map((w) => [w.key, w]));
+  const create = wanted.filter((w) => !have.has(w.key));
+  const update = wanted.filter((w) => { const e = have.get(w.key); return e && (e.start !== w.start || e.end !== w.end || e.title !== w.title); }).map((w) => ({ ...w, eventId: have.get(w.key).eventId }));
+  const remove = existing.filter((e) => !want.has(e.key) && e.start > now);
+  return { create, update, remove };
+}

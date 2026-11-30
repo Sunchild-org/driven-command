@@ -19,7 +19,7 @@ import { Settings } from './views/settings.jsx';
 import { More, Account } from './views/more.jsx';
 import { Overview } from './views/overview.jsx';
 import { SessionNotice, CoverNotice } from './views/reminders.jsx';
-import { people } from './views/tasks.jsx';
+import { people } from './lib/people.js';
 
 export function App() {
   const [user, setUser] = useState(undefined);

@@ -4,7 +4,7 @@ import { useCol, usePrayers, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, isMeIn } from '../lib/util.js';
-import { people } from './tasks.jsx';
+import { people } from '../lib/people.js';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 

@@ -29,6 +29,8 @@ export function dayState(items, live, nowMin) {
 const inMin = (u) => (u == null || u > 90 ? '' : u < 1 ? ' (in under a minute)' : ' (in ' + u + ' min)');
 
 /** The event-day card on everyone's home screen. priv is null for directors (they only see the published plan). */
+/* the people leading an item: the first two names, then "+N" so a long list never fills the card */
+const who = (w) => { const n = String(w || '').split(/,|&|\band\b|\+/i).map((x) => x.trim()).filter(Boolean); return n.length > 2 ? n.slice(0, 2).join(', ') + ' +' + (n.length - 2) : n.join(', '); };
 export function LiveCard({ p: pIn, priv, me, href }) {
   const p = useLinkedPrayer(pIn);
   if (!runningNow(p, priv)) return null;
@@ -50,7 +52,7 @@ export function LiveCard({ p: pIn, priv, me, href }) {
         {on ? <span class="livebadge"><i></i>{pl.title ? 'LIVE · ' + pl.title : 'LIVE'}</span> : <span class="badge gold">{pl.title || (s.state === 'done' ? 'Done' : 'Today')}</span>}
       </div>
       {on && <div class="nowbig">{s.now.item}{s.now.who ? <small> · {s.now.who}</small> : null}</div>}
-      {s.state !== 'done' && s.next && <div class="small meta" style="margin-top:8px">Next: {s.next.item} at {hm(s.next.time)}{inMin(s.until)}</div>}
+      {s.state !== 'done' && s.next && <div class="small meta" style="margin-top:8px">Next: {s.next.item}{who(s.next.who) ? ', ' + who(s.next.who) : ''} at {hm(s.next.time)}{inMin(s.until)}</div>}
       {on && s.behind >= 5 && <div class="behind">Running {s.behind} min behind</div>}
       {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
     </a>

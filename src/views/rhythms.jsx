@@ -3,13 +3,13 @@ import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, toast, arr
 import { useCol, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc } from '../lib/db.js';
-import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel } from '../lib/util.js';
+import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, isMeIn } from '../lib/util.js';
 import { people } from './tasks.jsx';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function Rhythms({ q }) {
-  const { full, techLead, director, doer, email, name, settings } = useApp();
+  const { full, techLead, director, doer, email, names, settings } = useApp();
   const canUnav = full || doer; // directors and Setman mark their own unavailable dates
   const [view, setView] = useState(q.v || 'rota');
   const [mode, setMode] = useState('week');
@@ -29,8 +29,7 @@ export function Rhythms({ q }) {
   const end = view === 'past' ? t : addDays(t, days);
   const list = sessions.filter((s) => (view === 'past' ? s.date < t : s.date >= t && s.date <= end)).sort((a, b) => (view === 'past' ? (b.date + b.start).localeCompare(a.date + a.start) : (a.date + a.start).localeCompare(b.date + b.start)));
   const dates = [...new Set(list.map((s) => s.date))];
-  const me = lower(name);
-  const isMine = (l) => (l.email && lower(l.email) === email) || (me && lower(l.name) === me);
+  const isMine = (l) => (l.email && lower(l.email) === email) || isMeIn(l.name, names);
   const series = progs.filter((p) => { const ty = settings.types.find((x) => x.id === p.typeId); return ty && ty.series && (p.end || p.start) >= addDays(t, -7); }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   const needs = (s) => !clean(s.host) || !(s.leads || []).length || leadGaps(s).length > 0;
   const gaps = list.filter((s) => view !== 'past' && needs(s));

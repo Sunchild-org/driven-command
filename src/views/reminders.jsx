@@ -57,11 +57,11 @@ const useNow = (every = 30000) => { const [n, setN] = useState(Date.now()); useE
 
 /** A banner for the person who leads something soon: 24 hours, 6 hours, 1 hour and 10 minutes before. They can answer "I'm ready" or "Can't make it". */
 export function SessionNotice() {
-  const { name, email } = useApp();
+  const { name, names, email } = useApp();
   const { progs, prayers, conf } = useWorld();
   const now = useNow();
   const [, bump] = useState(0);
-  const mine = sessionsFrom(progs, prayers, 2).filter((s) => isMeIn(s.who, name));
+  const mine = sessionsFrom(progs, prayers, 2).filter((s) => isMeIn(s.who, names));
   const next = mine.find((s) => s.at - now > -3 * 60e3 && s.at - now <= 24 * 3600e3 && !dismissed(s, levelOf(Math.max(0, s.at - now))));
   if (!next) return null;
   const ms = Math.max(0, next.at - now), lv = levelOf(ms);
@@ -95,7 +95,7 @@ export function OwnerReminders() {
   const now = useNow(60000);
   const ppl = people(settings, members);
   const all = sessionsFrom(progs, prayers, 2).filter((s) => s.at - now > -3 * 60e3);
-  const person = (s) => ppl.find((x) => lower(x.name) === lower(s.who) || (x.name && isMeIn(s.who, x.name) && lower(x.name).split(' ')[0] === lower(s.who).split(' ')[0]));
+  const person = (s) => ppl.find((x) => lower(x.name) === lower(s.who)) || ppl.find((x) => x.name && isMeIn(s.who, x.name));
   const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && c.itemId === s.itemId && c.progId === (s.progId || 'x'));
   const cant = all.filter((s) => { const p = person(s); const a = answerOf(s, p); return a && a.status === 'cant'; });
   const soon = all.filter((s) => s.at - now <= 24 * 3600e3);
@@ -126,16 +126,18 @@ export function OwnerReminders() {
 
 /** One calendar file with all of a person's coming sessions and four alarms each (24 hours, 6 hours, 1 hour, 10 minutes before). */
 export function CalendarButton() {
-  const { name } = useApp();
+  const { names } = useApp();
   const { progs, prayers } = useWorld();
-  const mine = sessionsFrom(progs, prayers, 30).filter((s) => isMeIn(s.who, name) && s.at > Date.now());
+  const mine = sessionsFrom(progs, prayers, 30).filter((s) => isMeIn(s.who, names) && s.at > Date.now());
   if (!mine.length) return null;
   const f = (d) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '00';
   const esc = (x) => String(x).replace(/[\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
   const alarm = (m, t) => 'BEGIN:VALARM\r\nTRIGGER:-PT' + m + 'M\r\nACTION:DISPLAY\r\nDESCRIPTION:' + esc(t) + '\r\nEND:VALARM\r\n';
   const make = () => {
     const ev = mine.map((s) => {
-      const end = new Date(s.at.getTime() + 45 * 60e3);
+      const em = minsOf(s.end), sm = minsOf(s.time);
+      const len = em != null && sm != null ? (em - sm + 1440) % 1440 : 0; // real length from the plan, 45 minutes only when the plan has no end time
+      const end = new Date(s.at.getTime() + (len > 0 && len <= 600 ? len : 45) * 60e3);
       return 'BEGIN:VEVENT\r\nUID:' + s.key.replace(/[^\w|-]/g, '') + '@driven-command\r\nDTSTAMP:' + f(new Date()) + '\r\nDTSTART:' + f(s.at) + '\r\nDTEND:' + f(end) + '\r\nSUMMARY:' + esc('You lead: ' + s.title) + '\r\nDESCRIPTION:' + esc('Planned in Driven Command. Times can change, so check the app.') + '\r\n' + alarm(1440, 'You lead ' + s.title + ' tomorrow') + alarm(360, 'You lead ' + s.title + ' in 6 hours') + alarm(60, 'You lead ' + s.title + ' in 1 hour') + alarm(10, 'You lead ' + s.title + ' in 10 minutes') + 'END:VEVENT\r\n';
     }).join('');
     download('my-sessions.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Driven Command//EN\r\nCALSCALE:GREGORIAN\r\n' + ev + 'END:VCALENDAR\r\n');
@@ -144,7 +146,7 @@ export function CalendarButton() {
   return (
     <div class="card" style="margin:12px 0;padding:12px 14px;display:flex;align-items:center;gap:12px">
       <span style="color:var(--gold)"><Icon n="bell" /></span>
-      <span class="grow"><b>Phone alerts</b><div class="small mute">Alerts before your {mine.length} session{mine.length > 1 ? 's' : ''}.</div></span>
+      <span class="grow"><b>Phone alerts</b><div class="small mute">Alerts before your {mine.length} session{mine.length > 1 ? 's' : ''}. Plan changed? Tap again.</div></span>
       <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>
   );

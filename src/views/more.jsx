@@ -6,9 +6,9 @@ import { THEME_CHOICES, getChoice, setChoice, resolve } from '../lib/theme.js';
 import { useState } from 'preact/hooks';
 
 export function More() {
-  const { full, isOwner, settings } = useApp();
+  const { full, leader, isOwner, settings } = useApp();
   const items = [
-    ...(full ? [['overview', 'Overview', 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them', 'chart']] : []),
+    ...(full || leader ? [['overview', 'Overview', full ? 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them' : 'Progress and reports, read only', 'chart']] : []),
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),

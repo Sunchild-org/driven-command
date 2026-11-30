@@ -11,4 +11,5 @@ t('a leader in a list is found', isMeIn('Julius, Fagoyinbo Temitayo', 'Fagoyinbo
 t('honorifics are ignored', isMeIn('Sir Ezra', 'Ezra'));
 t('a team name matches nobody', !isMeIn('Moderators', 'Ada Obi'));
 t('empty names match nobody', !isMeIn('', 'Ada') && !isMeIn('Ada', ''));
+t('a list of names: any of them can match', isMeIn('Ada Obi', ['Samson A.', 'Ada Obi']) && !isMeIn('Ada Bello', ['Samson A.', 'Ada Obi']));
 process.exit(bad ? 1 : 0);

@@ -24,18 +24,17 @@ export function useMyTasks() {
 
 /** Prayer sessions where this person is a lead. */
 export function useMyPrayer() {
-  const { email, name } = useApp();
+  const { email, names } = useApp();
   const [sessions] = useCol('prayers', [['date', '>=', today()]]);
-  const n = lower(name);
-  const first = n.split(' ')[0];
-  return sessions.filter((s) => (s.leads || []).some((l) => (l.email && lower(l.email) === email) || (n && lower(l.name) === n)))
+  const isMine = (l) => (l.email && lower(l.email) === email) || isMeIn(l.name, names);
+  return sessions.filter((s) => (s.leads || []).some(isMine))
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
-    .map((s) => ({ ...s, mine: (s.leads || []).filter((l) => (l.email && lower(l.email) === email) || (n && lower(l.name) === n)) }));
+    .map((s) => ({ ...s, mine: (s.leads || []).filter(isMine) }));
 }
 
 export function MyTasks() {
   const app = useApp();
-  const { name, settings, techLead, email: myEmail } = app;
+  const { name, names, settings, techLead, email: myEmail } = app;
   const tasks = useMyTasks();
   const [myUnav] = useCol('unavailable', [['email', '==', myEmail]]);
   const prayers = useMyPrayer();
@@ -68,7 +67,7 @@ export function MyTasks() {
         <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
       </div>
 
-      {happening.map((e) => <LiveCard p={e} priv={null} me={name} />)}
+      {happening.map((e) => <LiveCard p={e} priv={null} me={names} />)}
 
       {prayers.length > 0 && (<>
         <Sec title="Your prayer slots"><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
@@ -214,11 +213,11 @@ function HostDuty() {
 /** What a director sees for an event: basics, run order, their tasks, their team note. */
 export function DirectorEvent({ prog: progIn }) {
   const prog = useLinkedPrayer(progIn);
-  const { settings, myTeams, name } = useApp();
+  const { settings, myTeams, names } = useApp();
   const tasks = useMyTasks().filter((t) => t.programmeId === prog.id);
   const [open, setOpen] = useState(null);
   const meet = prog.meet || {};
-  const mineCount = (isMulti(prog) ? eventDatesOf(prog) : [prog.start]).reduce((n, d) => n + planFor(prog, null, d).items.filter((r) => isMeIn(r.who, name)).length, 0);
+  const mineCount = (isMulti(prog) ? eventDatesOf(prog) : [prog.start]).reduce((n, d) => n + planFor(prog, null, d).items.filter((r) => isMeIn(r.who, names)).length, 0);
   const started = !!prog.start && (prog.end || prog.start) <= today(); // the team note opens on the last day
   /* the full Live page, read-only, while the event is on and there is a run order to follow */
   const board = prog.board || null;
@@ -228,7 +227,7 @@ export function DirectorEvent({ prog: progIn }) {
       <a class="lnk" href="#/programmes">← Events</a>
       <h1 style="margin-top:6px">{prog.name}</h1>
       <div class="mute small">{range(prog)} · {typeName(settings, prog.typeId)} · {prog.format}</div>
-      {running && <div style="margin-top:14px"><Live prog={prog} priv={{ live: board, days: [] }} readOnly me={name} /></div>}
+      {running && <div style="margin-top:14px"><Live prog={prog} priv={{ live: board, days: [] }} readOnly me={names} /></div>}
       <div class="card" style="margin-top:14px">
         <dl class="kv">
           {prog.theme && <><dt>Theme</dt><dd>{prog.theme}</dd></>}
@@ -246,8 +245,8 @@ export function DirectorEvent({ prog: progIn }) {
       {!(running && !isMulti(prog)) && (<>
       <Sec title="Run order" />
       {mineCount > 0 && <p class="small" style="margin:-4px 0 8px">You lead {mineCount === 1 ? '1 item' : mineCount + ' items'} in the run order. They are marked <b>You</b>.</p>}
-      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={name} /> : (prog.runOrder || []).length ? (
-        <ReadItems items={prog.runOrder} me={name} now={prog.start === today()} />
+      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={names} /> : (prog.runOrder || []).length ? (
+        <ReadItems items={prog.runOrder} me={names} now={prog.start === today()} />
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
       </>)}
       {myTeams.length > 0 && (<>

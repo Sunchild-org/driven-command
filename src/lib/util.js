@@ -174,7 +174,9 @@ const nameTokens = (x) => lower(x).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter
 /** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
 /* Each person named must match fully: "Ada" matches Ada Obi, but "Ada Bello" does not match Ada Obi. A short name on either side still matches a longer one. */
 export const isMeIn = (who, name) => {
-  const mine = nameTokens(name);
-  if (!mine.length) return false;
-  return splitNames(who).some((seg) => { const t = nameTokens(seg); return t.length > 0 && (t.every((w) => mine.includes(w)) || mine.every((w) => t.includes(w))); });
+  const segs = splitNames(who).map(nameTokens).filter((t) => t.length);
+  return (Array.isArray(name) ? name : [name]).some((n) => {
+    const mine = nameTokens(n);
+    return mine.length > 0 && segs.some((t) => t.every((w) => mine.includes(w)) || mine.every((w) => t.includes(w)));
+  });
 };

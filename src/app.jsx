@@ -6,7 +6,7 @@ import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useRoute, go } from './lib/hooks.js';
 import { P, claimOwnership } from './lib/model.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
-import { initials, lower, uid } from './lib/util.js';
+import { initials, lower, uid, teamPeople } from './lib/util.js';
 import { Ctx, Icon, Toaster, toast, useApp } from './ui.jsx';
 import { Today } from './views/today.jsx';
 import { MyTasks } from './views/director.jsx';
@@ -91,8 +91,8 @@ function Claim({ user }) {
 const NAV = {
   full: [['today', 'Today', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
   director: [['today', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
-  // The stored role key stays 'leadership' (existing people keep working); it is shown as Setman.
-  leadership: [['today', 'Overview', 'chart'], ['mine', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
+  // The stored role key stays 'leadership' (existing people keep working); it is shown as Setman. Their Overview lives in More, like the owner's.
+  leadership: [['today', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
 };
 
 /* The suggestions every "who leads it" box offers: people in Teams and People. Typing any other name still works. */
@@ -132,9 +132,17 @@ function Shell({ user, member }) {
   const [myTasks] = useCol(director || leader ? 'tasks' : null, [['assigneeEmail', '==', lower(user.email)]]);
   const fresh = director || leader ? myTasks.filter((t) => t.status !== 'done' && (t.createdAt || 0) > (t.seenAt || 0)).length : 0;
 
+  /* Every name this person goes by: their account name plus how Teams lists them (same email). Used to find their sessions. */
+  const myName = member.name || user.displayName || user.email;
+  const names = useMemo(() => {
+    const mail = lower(user.email), out = [myName];
+    ((settings && settings.teams) || []).forEach((t) => teamPeople(t).forEach((p) => { if (p.name && lower(p.email) === mail && !out.includes(p.name)) out.push(p.name); }));
+    return out;
+  }, [myName, user.email, settings]);
+
   const ctx = useMemo(() => ({
     user, member, settings: settings || null, role, full, isOwner, director, doer, leader, leaderOn, techLead: !!member.techLead,
-    members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: member.name || user.displayName || user.email
+    members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: myName, names
   }), [user, member, settings, members]);
 
   if (!sOk) return <Splash><p>Loading…</p></Splash>;
@@ -142,9 +150,8 @@ function Shell({ user, member }) {
   const [sec, a, b] = route.parts;
   const page = sec || 'today';
   let view;
-  if (page === 'today') view = full ? <Today /> : director ? <MyTasks /> : <Overview />;
-  else if (page === 'overview' && full) view = <Overview />;
-  else if (page === 'mine' && leader) view = <MyTasks />;
+  if (page === 'today') view = full ? <Today /> : <MyTasks />;
+  else if (page === 'overview' && (full || leader)) view = <Overview />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;
@@ -174,7 +181,7 @@ function Shell({ user, member }) {
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>
-            <Icon n={ic} />{l}{(k === 'today' && !leader || k === 'mine') && fresh > 0 && <span class="dot">{fresh}</span>}
+            <Icon n={ic} />{l}{k === 'today' && fresh > 0 && <span class="dot">{fresh}</span>}
           </a>
         ))}
       </div></nav>

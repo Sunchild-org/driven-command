@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, Icon, Sheet, Empty, toast, Text } from '../ui.jsx';
+import { useApp, Icon, Sheet, Empty, toast, Text, Confirm } from '../ui.jsx';
 import { savePriv, saveBoard } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
-import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
+import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom, finishState } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -52,7 +52,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const cur = Array.isArray(next.items) ? next.items : base;
     const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
     const differs = JSON.stringify(withWho) !== JSON.stringify(base);
-    saveBoard(prog.id, { date: t, started: next.started || {}, ended: next.ended || '', items: differs ? withWho : null });
+    saveBoard(prog.id, { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, items: differs ? withWho : null });
     return p;
   };
   const dayLabel = () => {
@@ -98,7 +98,10 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const curDiff = now_ && live.started[now_.id] ? diffMin(now_.time, live.started[now_.id]) : null;
   const toNext = next && nextMin != null ? nextMin * 60 - nowSec : null;
   const peak = Math.max(0, ...(live.counts || []).map((c) => num(c.n)));
-  const finished = !!live.ended;
+  /* over when End was tapped, or by the clock 30 minutes after the expected end (see finishState) */
+  const fin = finishState(items, live, nowMin);
+  const finished = fin.done;
+  const skipped = live.skipped || {};
   /* for a director: the next item they lead (or the one running now if it is theirs) */
   const cm = clockMins(items);
   const mineAt = me ? items.findIndex((r, i) => i >= Math.max(cur, 0) && isMeIn(whoOf(r), me)) : -1;
@@ -115,8 +118,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     if (readOnly) return;
     if (ti < 0) {
       /* nothing left to start: this is the end of the programme */
-      if (!now_ || live.ended) return;
-      save({ ended: at }, withLog((d) => patchSession(d, t, now_.id, { ae: at })));
+      endNow(at);
       return;
     }
     const target = items[ti];
@@ -127,8 +129,40 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
       return out;
     }));
   };
+  /* End the day now, even with items still to come: those are marked skipped (no made-up times in the Day log or report).
+     The item running now gets its end; if nobody tapped its start, its planned start is used and marked assumed. */
+  const endNow = (at) => {
+    if (readOnly || live.ended) return;
+    const endAt = at || nowHM();
+    const curI = Math.max(cur, 0);
+    const running = cur >= 0 ? items[cur] : null;
+    const rest = items.filter((r, i) => (cur < 0 ? true : i > curI) && !live.started[r.id]);
+    const skip = Object.fromEntries(rest.map((r) => [r.id, true]));
+    const startRunning = running && !live.started[running.id] ? { [running.id]: running.time || endAt } : {};
+    save({ ended: endAt, skipped: skip, keepUntil: null, started: { ...live.started, ...startRunning } }, withLog((d) => {
+      let out = d;
+      if (running) out = patchSession(out, t, running.id, { ae: endAt, ...(live.started[running.id] ? {} : { as: running.time || endAt, est: true }) });
+      rest.forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false }); });
+      return out;
+    }));
+    toast('Programme ended at ' + hm(endAt) + (rest.length ? '. ' + rest.length + ' item' + (rest.length > 1 ? 's' : '') + ' marked skipped.' : '.'));
+  };
+  /* Reopen an ended day: start times stay, skipped items come back, and the end time is cleared. */
+  const undoEnd = () => {
+    if (readOnly || !live.ended) return;
+    const ids = Object.keys(skipped);
+    const running = items.filter((r) => live.started[r.id]).pop();
+    save({ ended: '', skipped: {}, keepUntil: null }, withLog((d) => {
+      let out = d;
+      if (running) out = patchSession(out, t, running.id, { ae: '' });
+      ids.forEach((id) => { out = patchSession(out, t, id, { skip: false }); });
+      return out;
+    }));
+  };
+  /* Finished by the clock but still going: keep it live for another hour. */
+  const keepLive = () => { if (!readOnly) save({ keepUntil: nowMin + 60 }); };
   const back = () => {
-    if (readOnly || !now_) return;
+    if (readOnly || !now_ || live.ended) return;
     const prev = items[cur - 1];
     save({ started: { ...live.started, [now_.id]: '' }, ended: '' }, withLog((d) => {
       let out = patchSession(d, t, now_.id, { as: '' });
@@ -164,7 +198,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
       {plan.title && <div class="small" style="margin:0 0 8px"><span class="badge gold">{plan.title}</span></div>}
       <div class="now">
-        <span class="lbl">{finished ? 'All done' : now_ ? 'Now' : 'Not started'}</span>
+        <span class="lbl">{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished (by the clock)') : now_ ? 'Now' : 'Not started'}</span>
         <div class="what">{now_ ? now_.item : 'Waiting for the first item'}</div>
         <div class="who">
           {now_ ? [whoOf(now_), 'planned ' + span(now_.time, now_.end), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
@@ -201,7 +235,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
       {!readOnly && (
         <div class="liveacts">
-          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : finished ? 'Ended ' + hm(live.ended) : 'End programme'}</button>
+          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished') : next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : 'End programme'}</button>
           <button onClick={() => setSheet('issue')}><Icon n="flag" />Log issue</button>
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
         </div>
@@ -209,15 +243,19 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
       {!readOnly && (
         <div class="row" style="margin-top:8px;gap:16px">
           <button class="lnk" onClick={() => setSheet('adjust')}>Adjust today{plan.adjusted ? ' (changed)' : ''}</button>
+          {!finished && cur >= 0 && ti >= 0 && <Confirm className="lnk" confirmText="Tap again: end now" onYes={() => endNow()}>End programme now</Confirm>}
+          {live.ended && <button class="lnk" onClick={undoEnd}>Undo end (reopen)</button>}
+          {finished && fin.by === 'clock' && <button class="lnk" onClick={keepLive}>Still going? Keep it live</button>}
+          {finished && fin.by === 'clock' && <Confirm className="lnk" confirmText={'Tap again: ended ' + hm(fin.at)} onYes={() => endNow(fin.at)}>Mark ended at {hm(fin.at)}</Confirm>}
         </div>
       )}
-      {!readOnly && ti >= 0 && items[ti] && (
+      {!readOnly && !finished && ti >= 0 && items[ti] && (
         <div class="row" style="margin-top:8px;gap:16px">
           {items[ti].time && <button class="lnk" onClick={startOnTime}>Started on time ({hm(items[ti].time)})</button>}
           <button class="lnk" onClick={() => setSheet({ times: items[ti] })}>Set start time</button>
         </div>
       )}
-      {!readOnly && now_ && (
+      {!readOnly && now_ && !finished && (
         <div class="row" style="margin-top:6px;gap:16px">
           {live.started[now_.id] && <button class="lnk" onClick={back}>Undo "{now_.item}" start</button>}
           <button class="lnk" onClick={() => setSheet('who')}>Led by someone else</button>
@@ -229,13 +267,13 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
         {items.map((r, i) => {
           const st = live.started[r.id];
           const d = st ? diffMin(r.time, st) : null;
-          const state = i === cur ? 'on' : i < cur ? 'past' : '';
+          const state = skipped[r.id] ? 'past skip' : i === cur && !finished ? 'on' : i <= cur ? 'past' : finished ? 'past' : '';
           const you = me && isMeIn(whoOf(r), me);
           return (
             <div class={'li static runrow ' + state + (you ? ' mine' : '')} style={readOnly ? '' : 'cursor:pointer'} onClick={() => !readOnly && setSheet({ times: r })}>
               <span class="rt">{hm(r.time) || '-'}</span>
               <span class="grow"><span class="t">{r.item}</span><div class="s">{[whoOf(r), r.end ? 'to ' + hm(r.end) : ''].filter(Boolean).join(' · ')}</div></span>
-              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : i === cur ? <span class="badge gold">Now</span> : you ? <span class="badge gold">You</span> : null}
+              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : skipped[r.id] ? <span class="badge">Skipped</span> : i === cur && !finished ? <span class="badge gold">Now</span> : you ? <span class="badge gold">You</span> : null}
             </div>
           );
         })}

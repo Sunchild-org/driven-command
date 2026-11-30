@@ -787,3 +787,4 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .snotice.lv-10m { border-color: var(--bad); }
 .snotice .btns { display: flex; gap: 8px; }
 .badge.bad { background: var(--bad); color: #fff; }
+.runrow.skip { opacity: .6; }

@@ -48,6 +48,7 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 - **Opens with no signal**: a service worker (`public/sw.js`) keeps the app's files on the phone. Bump `CACHE` in it if you ever need to force a clean reload.
 - **Cover for a session**: when a leader taps "Can't make it", only the owner sees it at first. From one hour before the session, every director and Setman gets a banner with "I'll take it"; the first tap becomes the leader (saved as `covers` on the event or prayer session, and the person who could not make it is told) and the owner can undo it. Needs the updated `firestore.rules` published.
 - **Owner reminders**: the owner is prompted to message each leader 12 hours, 3 hours and 1 hour before their session.
+- **Ending a programme**: "End programme now" works at any point (items that did not run are marked Skipped, with no made-up times); "Undo end" reopens it and keeps real start times; if nobody taps End, the day counts as finished 30 minutes after its expected end (later if it is running late), with "Keep it live" for when it is still going.
 - **Lighter loading**: Today, Teams and Overview read only open or recent tasks and recent events.
 - **Old Hub import** turns a several-day event's sessions into a usual day, special days and leaders.
 - **Day titles** (type "Prayerthon" for any day), **end times** per session, and **Started on time / Set start time** in Live mode.

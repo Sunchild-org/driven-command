@@ -381,11 +381,24 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [sess()] })));
   };
   /* A finished session nobody started in Live is assumed to have run exactly as planned (marked "assumed"; typing a real time replaces it). */
+  /* A session that started but never got an end (End was not tapped) gets its planned length, also marked assumed. Skipped sessions are left alone. */
+  const t0 = today(), now0 = new Date().getHours() * 60 + new Date().getMinutes();
+  const openEnd = (s, d) => {
+    if (!s.as || s.ae || s.skip || !s.ps || !s.pe || !d.date) return null;
+    const len = (toMin(s.pe === '24:00' ? '23:59' : s.pe) - toMin(s.ps) + 1440) % 1440;
+    const endM = toMin(s.as) + len;
+    /* minutes past the start of today; a night session from yesterday that ends after midnight counts from yesterday */
+    const nowRel = d.date === t0 ? now0 : d.date === addDays(t0, -1) ? now0 + 1440 : Infinity;
+    const over = endM + 30 <= nowRel;
+    return over ? String(Math.floor((endM % 1440) / 60)).padStart(2, '0') + ':' + String(endM % 60).padStart(2, '0') : null;
+  };
   const assumed = (quiet) => {
     const t = today(), now = new Date().getHours() * 60 + new Date().getMinutes();
     let n = 0;
     const out = days.map((d) => ({ ...d, sessions: d.sessions.map((s) => {
-      if (s.as || s.ae || !s.ps || !d.date) return s;
+      const oe = openEnd(s, d);
+      if (oe) { n++; return { ...s, ae: oe, estEnd: true }; }
+      if (s.skip || s.as || s.ae || !s.ps || !d.date) return s;
       const pe = s.pe === '24:00' ? 1440 : toMin(s.pe);
       if (!(d.date < t || (d.date === t && pe != null && pe <= now))) return s;
       n++; return { ...s, as: s.ps, ae: s.pe === '24:00' ? '23:59' : s.pe || '', est: true };
@@ -394,9 +407,9 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished session is missing its actual times.');
     return n;
   };
-  const pending = !readOnly && days.some((d) => d.sessions.some((s) => !s.as && !s.ae && s.ps && d.date && (d.date < today() || (d.date === today() && (s.pe === '24:00' ? 1440 : toMin(s.pe)) <= new Date().getHours() * 60 + new Date().getMinutes()))));
+  const pending = !readOnly && days.some((d) => d.sessions.some((s) => openEnd(s, d) || !s.skip && !s.as && !s.ae && s.ps && d.date && (d.date < today() || (d.date === today() && (s.pe === '24:00' ? 1440 : toMin(s.pe)) <= new Date().getHours() * 60 + new Date().getMinutes()))));
   useEffect(() => { if (pending) assumed(true); }, [pending, days.length]);
-  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, ('as' in v || 'ae' in v) ? { ...v, est: false } : v) })));
+  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
   return (
     <div>
       <p class="small mute">Planned against actual times for every session, so you can see where time slipped.</p>
@@ -423,9 +436,11 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                     <Text label="Actual end" type="time" value={s.ae} onSave={(v) => setS(di, si, { ae: v })} />
                   </div>
                 </>)}
+                {s.skip && <div class="chips"><span class="badge">Skipped (did not run)</span>{!readOnly && <button class="lnk" onClick={() => setS(di, si, { skip: false })}>It did run</button>}</div>}
                 {(a != null || b != null) && (
                   <div class="chips">
                     {s.est && <span class="badge">assumed on time</span>}
+                    {s.estEnd && !s.est && <span class="badge">end assumed from the plan</span>}
                     {a != null && <span class={'badge ' + (a > 0 ? 'bad' : 'good')}>Start {variance(a)}</span>}
                     {b != null && <span class={'badge ' + (b > 0 ? 'bad' : 'good')}>End {variance(b)}</span>}
                   </div>

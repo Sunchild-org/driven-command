@@ -303,7 +303,8 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
   const rv = priv.review || {};
   const done = tasks.filter((t) => t.status === 'done').length;
   const sessions = (priv.days || []).flatMap((d) => d.sessions.map((s) => ({ ...s, day: d.label, date: d.date })));
-  const lateStarts = sessions.filter((s) => (diffMin(s.ps, s.as) || 0) > 0);
+  const lateStarts = sessions.filter((s) => !s.skip && (diffMin(s.ps, s.as) || 0) > 0);
+  const ran = sessions.filter((s) => !s.skip), skippedN = sessions.length - ran.length;
   const ratings = settings.reviewAreas.filter((a) => +(rv.ratings || {})[a.id]);
   const T = finTotals(fin);
   const issues = (priv.issues || []).filter((x) => x.issue);
@@ -353,9 +354,9 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
         )}
         {sessions.some((s) => s.as || s.ae) && (
           <div class="r-sec"><h2>Timekeeping</h2>
-            <p>{lateStarts.length ? `${plural(lateStarts.length, 'session')} of ${sessions.length} started late.` : `All ${sessions.length} sessions started on time.`}</p>
+            <p>{lateStarts.length ? `${plural(lateStarts.length, 'session')} of ${ran.length} started late.` : `All ${ran.length} sessions started on time.`}{skippedN ? ` ${plural(skippedN, 'planned session')} did not run.` : ''}</p>
             <table><thead><tr><th>Session</th><th>Planned</th><th>Actual</th><th>Start</th><th>End</th></tr></thead>
-              <tbody>{sessions.map((s) => <tr><td>{s.title || s.day}<div class="tiny mute">{s.day}</div></td><td>{span(s.ps, s.pe)}</td><td>{span(s.as, s.ae)}</td><td>{variance(diffMin(s.ps, s.as))}</td><td>{variance(diffMin(s.pe, s.ae))}</td></tr>)}</tbody></table></div>
+              <tbody>{sessions.map((s) => <tr><td>{s.title || s.day}<div class="tiny mute">{s.day}</div></td><td>{span(s.ps, s.pe)}</td><td>{s.skip ? 'Skipped' : span(s.as, s.ae)}</td><td>{s.skip ? '' : variance(diffMin(s.ps, s.as))}</td><td>{s.skip ? '' : variance(diffMin(s.pe, s.ae))}</td></tr>)}</tbody></table></div>
         )}
         {tasks.length > 0 && (
           <div class="r-sec"><h2>Teams and tasks</h2>

@@ -1,4 +1,4 @@
-import { todayItems, clockMins, clockIndex, liveDate, minutesOn, runningNow } from '../lib/plan.js';
+import { todayItems, clockMins, clockIndex, liveDate, minutesOn, runningNow, finishState } from '../lib/plan.js';
 import { today, hm, toMin } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 import { useLinkedPrayer } from '../lib/hooks.js';
@@ -12,18 +12,14 @@ export function dayState(items, live, nowMin) {
   const mins = clockMins(items);
   const now = cur >= 0 ? items[cur] : null;
   const next = items[cur + 1] || null;
-  const nowEnd = now && toMin(now.end) != null ? mins[cur] + ((toMin(now.end) - toMin(now.time) + 1440) % 1440) : null;
   let state = now ? 'on' : 'before';
-  if (live && live.ended) state = 'done';
-  else if (now && !next && !tapped.length) {
-    /* by the clock: the last item ends at its end time, or an hour after it starts if it has none */
-    const fin = nowEnd != null ? nowEnd : mins[cur] != null ? mins[cur] + 60 : null;
-    if (fin != null && nowMin >= fin) state = 'done';
-  }
+  /* over when someone tapped End, or 30 minutes after the expected end when nobody did (see finishState) */
+  const fin = finishState(items, live, nowMin);
+  if (fin.done) state = 'done';
   const nm = next ? mins[cur + 1] : null;
   const until = nm != null && nm >= nowMin ? nm - nowMin : null;
   const behind = now && started[now.id] && toMin(now.time) != null ? ((toMin(started[now.id]) - toMin(now.time) + 1440 + 720) % 1440) - 720 : 0;
-  return { cur, now, next, state, until, behind };
+  return { cur, now, next, state, until, behind, endedAt: fin.at, endedBy: fin.by };
 }
 
 const inMin = (u) => (u == null || u > 90 ? '' : u < 1 ? ' (in under a minute)' : ' (in ' + u + ' min)');
@@ -42,7 +38,7 @@ export function LiveCard({ p: pIn, priv, me, href }) {
   const s = dayState(items, live, minutesOn(t, d));
   const on = s.state === 'on';
   const mine = me ? items.filter((r, i) => i >= Math.max(s.cur, 0) && isMeIn(r.who, me) && s.state !== 'done') : [];
-  const sub = s.state === 'done' ? (live && live.ended ? 'Ended ' + hm(live.ended) : 'Finished for today')
+  const sub = s.state === 'done' ? (s.endedBy === 'tap' ? 'Ended ' + hm(s.endedAt) : 'Finished for today')
     : on ? 'Happening now'
     : 'Happening today';
   return (

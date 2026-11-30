@@ -209,8 +209,10 @@ export function dayLogTiming(priv, grace = 5) {
   if (!days.length) return null;
   const mins = (t) => toMin(t);
   const signed = (plan, act) => { const a = mins(plan), b = mins(act); if (a == null || b == null) return null; return ((b - a + 720 + 1440) % 1440) - 720; };
-  const first = days[0].sessions.find((s) => s.as && s.ps), last = [...days[days.length - 1].sessions].reverse().find((s) => s.ae && s.pe);
-  const start = first ? signed(first.ps, first.as) : null, end = last ? signed(last.pe, last.ae) : null;
+  const lastDay = days[days.length - 1].sessions;
+  const first = days[0].sessions.find((s) => s.as && s.ps), last = [...lastDay].reverse().find((s) => s.ae);
+  const plannedEnd = [...lastDay].reverse().find((s) => s.pe); // the day's planned end, even when the last items were skipped
+  const start = first ? signed(first.ps, first.as) : null, end = last && plannedEnd ? signed(plannedEnd.pe, last.ae) : null;
   const late = days.flatMap((d) => d.sessions.filter((s) => s.as && s.ps).map((s) => signed(s.ps, s.as))).filter((x) => x != null);
   const worst = late.length ? Math.max(...late) : 0;
   const say = (d, what) => d == null ? '' : d === 0 ? what + ' on time' : what + ' ' + Math.abs(d) + ' min ' + (d > 0 ? (what === 'Started' ? 'late' : 'late') : 'early');
@@ -226,7 +228,7 @@ export function followPlan(days, date, items) {
   if (!date || !items || !items.length) return days;
   const ids = new Set(items.map((r) => r.id));
   const had = (days || []).some((d) => d.date === date);
-  let out = (days || []).map((d) => d.date !== date ? d : { ...d, sessions: (d.sessions || []).filter((s) => !s.pid || ids.has(s.pid) || s.as || s.ae) });
+  let out = (days || []).map((d) => d.date !== date ? d : { ...d, sessions: (d.sessions || []).filter((s) => !s.pid || ids.has(s.pid) || s.as || s.ae || s.skip) });
   out = ensureDay(out, date, items, '', items);
   return out.map((d) => {
     if (d.date !== date) return d;
@@ -237,4 +239,39 @@ export function followPlan(days, date, items) {
     const at = (s) => { const m = toMin(s.ps); return m == null || base == null ? 9999 : (m - base + 1440) % 1440; };
     return { ...d, sessions: ses.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) };
   });
+}
+
+/* ---- the end of a programme day ---- */
+export const FINISH_GRACE = 30; // minutes after the expected end before the day counts as finished by itself
+
+/**
+ * When the day is expected to end, in minutes from the start of its date (can pass 1440 for a night programme).
+ * The planned end of the last item, moved later by how late things are running (the latest started item's delay),
+ * or, once the last item has started, its real start plus its planned length.
+ */
+export function expectedEnd(items, live) {
+  const mins = clockMins(items);
+  const li = items.length - 1;
+  if (li < 0 || mins[li] == null) return null;
+  const last = items[li];
+  const len = toMin(last.end) != null ? (toMin(last.end) - toMin(last.time) + 1440) % 1440 : 60;
+  const started = (live && live.started) || {};
+  const shift = (i) => { const st = toMin(started[items[i].id]); if (st == null || mins[i] == null) return 0; return ((st - (mins[i] % 1440) + 1440 + 720) % 1440) - 720; };
+  if (started[last.id]) return mins[li] + shift(li) + len;
+  let delay = 0;
+  items.forEach((r, i) => { if (started[r.id]) delay = shift(i); });
+  return mins[li] + Math.max(0, delay) + len;
+}
+
+/**
+ * Is the day over? Ended by a tap, or (when nobody tapped End) the clock has passed the expected end plus the grace.
+ * "Keep it live" (live.keepUntil) pushes that out. Returns { done, by: 'tap' | 'clock' | null, at }.
+ */
+export function finishState(items, live, nowMin) {
+  if (live && live.ended) return { done: true, by: 'tap', at: live.ended };
+  const end = expectedEnd(items, live);
+  if (end == null) return { done: false, by: null, at: '' };
+  const keep = live && live.keepUntil != null ? +live.keepUntil : -1;
+  const done = nowMin >= Math.max(end + FINISH_GRACE, keep);
+  return { done, by: done ? 'clock' : null, at: done ? fromMin(end % 1440) : '' };
 }

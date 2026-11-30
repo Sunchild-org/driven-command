@@ -1,0 +1,20 @@
+// When does a programme day count as finished?
+const { expectedEnd, finishState } = await import('../src/lib/plan.js');
+let bad = 0; const t = (n, ok, x = '') => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : ' ' + x)); };
+const M = (h, m = 0) => h * 60 + m;
+const items = [{ id: 'a', time: '18:00', end: '19:00', item: 'A' }, { id: 'b', time: '19:00', end: '20:00', item: 'B' }, { id: 'c', time: '20:00', end: '21:00', item: 'C' }];
+t('nobody tapped: expected end is the last planned end', expectedEnd(items, null) === M(21));
+t('still on at 21:20', !finishState(items, null, M(21, 20)).done);
+t('finished by the clock 30 minutes after the end', finishState(items, null, M(21, 30)).done && finishState(items, null, M(21, 30)).by === 'clock');
+t('running 40 minutes late moves the end later', expectedEnd(items, { started: { a: '18:00', b: '19:40' } }) === M(21, 40));
+t('...so not finished at 21:45', !finishState(items, { started: { a: '18:00', b: '19:40' } }, M(21, 45)).done);
+t('last item started late: its real start plus its length', expectedEnd(items, { started: { c: '20:50' } }) === M(21, 50));
+t('running early does not end it early', expectedEnd(items, { started: { a: '17:50' } }) === M(21));
+t('tapped End: finished at once, at that time', (() => { const f = finishState(items, { ended: '19:30', started: {} }, M(19, 31)); return f.done && f.by === 'tap' && f.at === '19:30'; })());
+t('"Keep it live" holds it open', !finishState(items, { started: {}, keepUntil: M(22, 30) }, M(22)).done && finishState(items, { started: {}, keepUntil: M(22, 30) }, M(22, 30)).done);
+const night = [{ id: 'a', time: '22:00', end: '23:30', item: 'A' }, { id: 'b', time: '23:30', end: '01:00', item: 'B' }];
+t('night programme: ends after midnight (01:00 = 1500)', expectedEnd(night, null) === 1500);
+t('night programme: not finished at 00:40', !finishState(night, null, 1440 + 40).done);
+t('night programme: finished at 01:30', finishState(night, null, 1440 + 90).done);
+t('nothing planned: never finished', !finishState([], null, M(23)).done);
+process.exit(bad ? 1 : 0);

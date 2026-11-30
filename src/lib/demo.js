@@ -44,7 +44,7 @@ export async function seedDemo() {
     { id: uid(), time: fromMin(nowMin - 20), item: 'Worship', who: 'Music team' },
     { id: uid(), time: fromMin(nowMin - 5), item: 'Teaching: the sufficiency of Scripture', who: 'Guest minister' },
     { id: uid(), time: fromMin(nowMin + 40), item: 'Discussion in breakout groups', who: 'Moderators' },
-    { id: uid(), time: fromMin(nowMin + 70), item: 'Closing and announcements', who: 'Secretariat' }
+    { id: uid(), time: fromMin(nowMin + 70), item: 'Closing and announcements', who: 'Secretariat, Ada' }
   ];
   ops.push({ op: 'set', path: P.prog(live.id), data: live.main }, { op: 'set', path: P.priv(live.id), data: live.priv });
   const b = newProgramme(s, { name: 'Head Start (sample)', typeId: 'physical-day', format: 'Hybrid', start: (new Date().getFullYear() + 1) + '-01-17', status: 'approved', theme: 'Start the year right' });

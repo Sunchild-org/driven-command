@@ -8,7 +8,8 @@ export const DEMO_PEOPLE = [
   { uid: 'demo-owner', email: 'owner@demo.local', displayName: 'Demo Owner', role: 'owner' },
   { uid: 'demo-tech', email: 'tech@demo.local', displayName: 'Tolu (Technical director)', role: 'director' },
   { uid: 'demo-music', email: 'music@demo.local', displayName: 'Ada (Music director)', role: 'director' },
-  { uid: 'demo-lead', email: 'setman@demo.local', displayName: 'Setman (leadership view)', role: 'leadership' }
+  { uid: 'demo-lead', email: 'setman@demo.local', displayName: 'Setman (leadership view)', role: 'leadership' },
+  { uid: 'demo-co', email: 'co@demo.local', displayName: 'Programmes director (co-owner)', role: 'coowner' }
 ];
 
 export async function seedDemo() {
@@ -27,7 +28,8 @@ export async function seedDemo() {
     { op: 'set', path: P.member('owner@demo.local'), data: { email: 'owner@demo.local', name: 'Demo Owner', role: 'owner', teamIds: [], techLead: false, phone: '', active: true } },
     { op: 'set', path: P.member('tech@demo.local'), data: { email: 'tech@demo.local', name: 'Tolu', role: 'director', teamIds: [tech.id], techLead: true, phone: '08030000001', active: true } },
     { op: 'set', path: P.member('music@demo.local'), data: { email: 'music@demo.local', name: 'Ada', role: 'director', teamIds: [music.id], techLead: false, phone: '08030000002', active: true } },
-    { op: 'set', path: P.member('setman@demo.local'), data: { email: 'setman@demo.local', name: 'Setman', role: 'leadership', teamIds: [], techLead: false, phone: '', active: true } }
+    { op: 'set', path: P.member('setman@demo.local'), data: { email: 'setman@demo.local', name: 'Setman', role: 'leadership', teamIds: [], techLead: false, phone: '', active: true } },
+    { op: 'set', path: P.member('co@demo.local'), data: { email: 'co@demo.local', name: 'Programmes director', role: 'coowner', teamIds: [], techLead: false, phone: '', active: true } }
   ];
   const series = s.types.find((t) => t.id === 'series');
   const a = newProgramme(s, { name: 'Foundational class for directors (sample)', typeId: series.id, start: addDays(t0, 3), end: addDays(t0, 9), status: 'prep', theme: 'Equipping the believer', lead: 'Programmes director', objective: 'A seven-day teaching session to equip every director.' });

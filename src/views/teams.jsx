@@ -5,7 +5,7 @@ import { today, lower, waLink, plural } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
 
 export function Teams() {
-  const { settings, full, leader } = useApp();
+  const { settings, full, isOwner, leader } = useApp();
   const [tasks] = useOpenTasks(full || leader); // the directory only counts open tasks
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('teams');
@@ -13,7 +13,7 @@ export function Teams() {
   const list = settings.teams.filter((x) => !q || lower(x.name + ' ' + x.director.name + ' ' + x.assistant.name).includes(lower(q)));
   return (
     <div>
-      <div class="row"><h1 class="grow">Teams</h1>{full && <a class="btn sm" href="#/settings/teams">Edit</a>}</div>
+      <div class="row"><h1 class="grow">Teams</h1>{isOwner && <a class="btn sm" href="#/settings/teams">Edit</a>}</div>
       <Seg value={tab} onChange={setTab} options={[['teams', 'Directory'], ['structure', 'Structure'], ...(full || leader ? [['rights', 'Decisions']] : [])]} />
       {tab === 'teams' && (<>
         <div style="margin:10px 0"><input placeholder="Search teams or people" value={q} onInput={(e) => setQ(e.target.value)} /></div>
@@ -38,7 +38,7 @@ export function Teams() {
 }
 
 function Structure() {
-  const { settings, full } = useApp();
+  const { settings, full, isOwner } = useApp();
   const st = settings.structure || [];
   const roots = st.filter((x) => !x.reportsTo || !st.some((y) => y.name === x.reportsTo));
   const kids = (n) => st.filter((x) => x.reportsTo === n);
@@ -52,13 +52,13 @@ function Structure() {
     <div style="margin-top:12px">
       <p class="small mute">The reporting structure is being restructured, so it's editable{full ? ' in Settings' : ''}.</p>
       {!st.length ? <Empty title="No structure set" /> : roots.map((r) => <Node x={r} depth={0} />)}
-      {full && <div class="btns"><a class="btn sm" href="#/settings/structure">Edit structure</a></div>}
+      {isOwner && <div class="btns"><a class="btn sm" href="#/settings/structure">Edit structure</a></div>}
     </div>
   );
 }
 
 function Decisions() {
-  const { settings, full } = useApp();
+  const { settings, full, isOwner } = useApp();
   const d = settings.decisions || {};
   const L = ({ title, text }) => (
     <div class="card"><b>{title}</b><ul style="margin:8px 0 0;padding-left:20px">{String(text || '').split('\n').filter((x) => x.trim()).map((x) => <li class="small">{x}</li>)}</ul>
@@ -70,13 +70,13 @@ function Decisions() {
       <L title="Operations decides alone" text={d.alone} />
       <L title="Needs the CEC" text={d.cec} />
       <L title="Needs the Setman" text={d.setman} />
-      {full && <div class="btns"><a class="btn sm" href="#/settings/structure">Edit</a></div>}
+      {isOwner && <div class="btns"><a class="btn sm" href="#/settings/structure">Edit</a></div>}
     </div>
   );
 }
 
 export function TeamDetail({ id }) {
-  const { settings, full, leader, members } = useApp();
+  const { settings, full, isOwner, leader, members } = useApp();
   const tm = settings.teams.find((x) => x.id === id);
   const [tasks] = useCol(full || leader ? 'tasks' : null, [['teamId', '==', id]]);
   const [progs] = useCol(full ? 'programmes' : null);

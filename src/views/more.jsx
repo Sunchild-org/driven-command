@@ -6,11 +6,11 @@ import { THEME_CHOICES, getChoice, setChoice, resolve } from '../lib/theme.js';
 import { useState } from 'preact/hooks';
 
 export function More() {
-  const { full } = useApp();
+  const { full, isOwner } = useApp();
   const items = [
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
-    ...(full ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),
+    ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),
     ['account', 'Account', 'Your details and sign out', 'user']
   ];
   return (

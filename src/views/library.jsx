@@ -88,7 +88,7 @@ function Procedures() {
 }
 
 function Templates() {
-  const { settings } = useApp();
+  const { settings, isOwner } = useApp();
   const tp = settings.templates || [];
   const save = (v) => patchDoc(P.settings, { templates: v });
   return (
@@ -96,16 +96,18 @@ function Templates() {
       <p class="small mute">Placeholders fill in automatically where the app uses them: {'{name}'}, {'{event}'}, {'{date}'}, {'{task}'}, {'{due}'}, {'{time}'}, {'{link}'}. Keep the names "New task", "Prayer slot" and "Team note request": the app uses those three when it prepares WhatsApp messages.</p>
       {tp.map((t, i) => (
         <div class="card">
-          <Text label="Name" value={t.name} onSave={(v) => save(arr.set(tp, i, { name: v }))} />
-          <Text label="Message" multiline rows={5} value={t.text} onSave={(v) => save(arr.set(tp, i, { text: v }))} />
+          {isOwner ? (<>
+            <Text label="Name" value={t.name} onSave={(v) => save(arr.set(tp, i, { name: v }))} />
+            <Text label="Message" multiline rows={5} value={t.text} onSave={(v) => save(arr.set(tp, i, { text: v }))} />
+          </>) : (<><b>{t.name}</b><p class="small" style="white-space:pre-wrap">{t.text}</p></>)}
           <div class="btns">
             <button class="btn sm" onClick={async () => toast((await copyText(t.text)) ? 'Copied' : 'Could not copy', false)}><Icon n="copy" />Copy</button>
             <button class="btn sm wa" onClick={() => window.open('https://wa.me/?text=' + encodeURIComponent(t.text), '_blank', 'noopener')}><Icon n="wa" />Share</button>
-            <Confirm className="btn sm dng" onYes={() => save(arr.del(tp, i))}>Delete</Confirm>
+            {isOwner && <Confirm className="btn sm dng" onYes={() => save(arr.del(tp, i))}>Delete</Confirm>}
           </div>
         </div>
       ))}
-      <div class="btns"><button class="btn" onClick={() => save([...tp, { id: uid(), name: 'New message', text: '' }])}>+ Add a message</button></div>
+      {isOwner && <div class="btns"><button class="btn" onClick={() => save([...tp, { id: uid(), name: 'New message', text: '' }])}>+ Add a message</button></div>}
     </div>
   );
 }

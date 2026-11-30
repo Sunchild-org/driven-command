@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Driven Command access rules.
-//   owner / coowner : everything
+//   owner           : everything
+//   coowner         : events, prayer, tasks, finance and Live; NOT people/roles, settings or deleting events
 //   director        : own tasks (and their team's), approved event basics, prayer rota, their own unavailable dates, their team's review note
 //   techLead        : a director who can also set the prayer host and headcount
 //   leadership      : read-only progress and reports, only while the owner has switched leadership view on
@@ -46,16 +47,16 @@ service cloud.firestore {
     match /members/{em} {
       allow read: if full() || (signedIn() && em == myEmail());
       allow create: if (signedIn() && em == myEmail() && request.resource.data.role == 'owner' && claiming())
-        || (full() && request.resource.data.role != 'owner' && request.resource.data.email == em);
-      allow update: if isOwner()
-        || (full() && resource.data.role != 'owner' && request.resource.data.role != 'owner');
-      allow delete: if (isOwner() && em != myEmail()) || (full() && resource.data.role != 'owner');
+        || (isOwner() && request.resource.data.role != 'owner' && request.resource.data.email == em);
+      // Only the owner manages people and roles. A co-owner can read the directory but not change it.
+      allow update: if isOwner();
+      allow delete: if isOwner() && em != myEmail();
     }
 
     match /settings/{doc} {
       allow read: if isMember();
       allow create: if full() || claiming();
-      allow update, delete: if full();
+      allow update, delete: if isOwner(); // teams, event types, templates, general settings: owner only
     }
 
     match /library/{doc} {
@@ -66,14 +67,17 @@ service cloud.firestore {
 
     match /programmes/{pid} {
       allow read: if full() || leaderOn() || (director() && resource.data.published == true);
-      allow write: if full();
+      allow create, update: if full();
+      allow delete: if isOwner(); // deleting an event is the owner's
 
       match /private/{doc} {
         allow read: if full() || leaderOn();
-        allow write: if full();
+        allow create, update: if full();
+        allow delete: if isOwner();
       }
       match /finance/{doc} {
-        allow read, write: if full();
+        allow read, create, update: if full();
+        allow delete: if isOwner();
       }
       match /notes/{teamId} {
         allow read: if full() || leaderOn() || (director() && teamId in myTeams());

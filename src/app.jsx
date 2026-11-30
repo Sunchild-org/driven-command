@@ -96,6 +96,7 @@ function Shell({ user, member }) {
   const route = useRoute();
   const role = member.role;
   const full = role === 'owner' || role === 'coowner';
+  const isOwner = role === 'owner'; // a co-owner runs events and prayer; people, settings and deleting are the owner's
   const director = role === 'director';
   const leader = role === 'leadership';
   const leaderOn = leader && settings && settings.leadershipView;
@@ -107,7 +108,7 @@ function Shell({ user, member }) {
   const fresh = director ? myTasks.filter((t) => t.status !== 'done' && (t.createdAt || 0) > (t.seenAt || 0)).length : 0;
 
   const ctx = useMemo(() => ({
-    user, member, settings: settings || null, role, full, director, leader, leaderOn, techLead: !!member.techLead,
+    user, member, settings: settings || null, role, full, isOwner, director, leader, leaderOn, techLead: !!member.techLead,
     members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: member.name || user.displayName || user.email
   }), [user, member, settings, members]);
 
@@ -131,7 +132,7 @@ function Shell({ user, member }) {
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;
   else if (page === 'teams') view = a ? <TeamDetail id={a} /> : <Teams />;
   else if (page === 'library') view = <Library />;
-  else if (page === 'settings') view = full ? <Settings section={a} /> : <NoAccess />;
+  else if (page === 'settings') view = isOwner ? <Settings section={a} /> : <NoAccess />;
   else if (page === 'account') view = <Account />;
   else if (page === 'more') view = <More />;
   else view = <NoAccess />;

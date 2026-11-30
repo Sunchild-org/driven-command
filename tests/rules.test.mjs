@@ -14,6 +14,7 @@ await env.withSecurityRulesDisabled(async (c) => {
   const db = c.firestore();
   await setDoc(doc(db, 'meta/bootstrap'), { owner: 'owner@x.com' });
   await setDoc(doc(db, 'members/owner@x.com'), { email: 'owner@x.com', role: 'owner' });
+  await setDoc(doc(db, 'members/co@x.com'), { email: 'co@x.com', role: 'coowner' });
   await setDoc(doc(db, 'members/dir@x.com'), { email: 'dir@x.com', role: 'director', teamIds: ['t1'] });
   await setDoc(doc(db, 'members/tech@x.com'), { email: 'tech@x.com', role: 'director', teamIds: ['t2'], techLead: true });
   await setDoc(doc(db, 'members/lead@x.com'), { email: 'lead@x.com', role: 'leadership' });
@@ -62,4 +63,25 @@ await no('leadership blocked while switch off', getDoc(doc(l, 'programmes/p1')))
 await no('stranger reads nothing', getDoc(doc(s, 'settings/main')));
 await no('stranger cannot claim owner after bootstrap', setDoc(doc(s, 'members/stranger@x.com'), { email: 'stranger@x.com', role: 'owner' }));
 await no('director cannot make themselves owner', updateDoc(doc(d, 'members/dir@x.com'), { role: 'owner' }));
+
+// ---- co-owner: runs events and prayer, but not people, settings or deleting events ----
+const c = as('co@x.com');
+await ok('co-owner reads the people directory', getDoc(doc(c, 'members/dir@x.com')));
+await no('co-owner cannot add a member', setDoc(doc(c, 'members/new@x.com'), { email: 'new@x.com', role: 'director' }));
+await no('co-owner cannot change a role', updateDoc(doc(c, 'members/dir@x.com'), { role: 'coowner' }));
+await no('co-owner cannot change the owner', updateDoc(doc(c, 'members/owner@x.com'), { role: 'director' }));
+await no('co-owner cannot remove a member', deleteDoc(doc(c, 'members/dir@x.com')));
+await ok('co-owner reads settings', getDoc(doc(c, 'settings/main')));
+await no('co-owner cannot change settings', updateDoc(doc(c, 'settings/main'), { leadershipView: true }));
+await ok('owner can change settings', updateDoc(doc(o, 'settings/main'), { leadershipView: false }));
+await ok('co-owner creates an event', setDoc(doc(c, 'programmes/p3'), { name: 'New', published: false }));
+await ok('co-owner edits an event', updateDoc(doc(c, 'programmes/p3'), { name: 'Renamed', board: { date: '2026-12-01', started: {}, ended: '', items: null } }));
+await ok('co-owner edits private data', setDoc(doc(c, 'programmes/p3/private/main'), { notes: 'y' }));
+await ok('co-owner reads and edits finance', setDoc(doc(c, 'programmes/p2/finance/main'), { opening: 2 }));
+await no('co-owner cannot delete an event', deleteDoc(doc(c, 'programmes/p3')));
+await no('co-owner cannot delete private data', deleteDoc(doc(c, 'programmes/p3/private/main')));
+await ok('owner can delete an event', deleteDoc(doc(o, 'programmes/p3')));
+await ok('co-owner edits the prayer rota', updateDoc(doc(c, 'prayers/s1'), { host: 'Ada' }));
+await ok('co-owner gives out a task', setDoc(doc(c, 'tasks/c'), { title: 'T', assigneeEmail: 'dir@x.com', status: 'todo' }));
+
 await env.cleanup();

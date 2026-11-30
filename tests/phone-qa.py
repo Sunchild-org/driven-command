@@ -3,7 +3,7 @@ import re
 import asyncio, json
 from playwright.async_api import async_playwright
 BASE='http://localhost:4173/?demo'
-PEOPLE={'tech':['demo-tech','tech@demo.local','Tolu (Technical director)'],'music':['demo-music','music@demo.local','Ada (Music director)'],'lead':['demo-lead','setman@demo.local','Setman (leadership view)']}
+PEOPLE={'tech':['demo-tech','tech@demo.local','Tolu (Technical director)'],'music':['demo-music','music@demo.local','Ada (Music director)'],'lead':['demo-lead','setman@demo.local','Setman (leadership view)'],'co':['demo-co','co@demo.local','Programmes director (co-owner)']}
 PAGES={'owner':['today','year','programmes','rhythms','more','teams','library','settings','settings/general','settings/people','settings/teams','settings/types','settings/backup','account'],
        'tech':['today','year','programmes','rhythms','more','teams','library','account'],
        'music':['today','year','programmes','rhythms','more','teams','library','account'],
@@ -110,6 +110,19 @@ async def main():
         ctx,pg,errs=await newpage(b,'music','midnight')
         await pg.goto(BASE+'#/'); await pg.wait_for_timeout(1000)
         rec('Director Today: live card shows a LIVE badge', await pg.locator('.livebadge').count()>=1)
+        await ctx.close()
+        # limited co-owner: runs events, but no Settings, no delete, no editing messages
+        ctx,pg,errs=await newpage(b,'co','midnight')
+        await pg.goto(BASE+'#/more'); await pg.wait_for_timeout(900)
+        rec('Co-owner: More has no Settings', await pg.get_by_text('Teams, event types, people and access').count()==0)
+        await pg.goto(BASE+'#/settings'); await pg.wait_for_timeout(700)
+        rec('Co-owner: Settings page is closed', await pg.get_by_text('Backup and import').count()==0)
+        await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(800)
+        await pg.get_by_text('Sola Scriptura (sample)').first.click(); await pg.wait_for_timeout(800)
+        rec('Co-owner: sees the Live page for an event', await pg.locator('.live').count()==1)
+        await pg.get_by_role('tab',name='Before').click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role('button',name='Details').click() if await pg.get_by_role('button',name='Details').count() else None
+        rec('Co-owner: no Delete button on an event', await pg.get_by_role('button',name='Delete').count()==0)
         await ctx.close()
         # louder live card on Today
         ctx,pg,errs=await newpage(b,'owner','midnight')

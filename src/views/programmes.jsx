@@ -179,7 +179,7 @@ function Hero({ prog, priv, onLive }) {
 
 /* ---------------- Before: details ---------------- */
 function Details({ prog, priv, tasks, readOnly }) {
-  const { settings } = useApp();
+  const { settings, isOwner } = useApp();
   const [dup, setDup] = useState(false);
   const s = (v) => saveProg(prog.id, v);
   const physical = prog.format !== 'Online';
@@ -224,7 +224,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <div class="btns">
         <button class="btn" onClick={() => setDup(true)}><Icon n="copy" />Duplicate</button>
         <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
-        <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks">Delete</Confirm>
+        {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks">Delete</Confirm>}
       </div>
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
     </div>

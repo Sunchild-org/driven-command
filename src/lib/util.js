@@ -180,3 +180,6 @@ export const isMeIn = (who, name) => {
     return mine.length > 0 && segs.some((t) => t.every((w) => mine.includes(w)) || mine.every((w) => t.includes(w)));
   });
 };
+
+/** The owner's "send a reminder" prompts come at 12 hours, 3 hours and 1 hour before a person's session. Returns 12, 3 or 1, or null when it is still more than 12 hours away. */
+export const stageOf = (ms) => (ms <= 3600e3 ? 1 : ms <= 3 * 3600e3 ? 3 : ms <= 12 * 3600e3 ? 12 : null);

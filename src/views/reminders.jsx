@@ -3,7 +3,7 @@ import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames, stageOf } from '../lib/util.js';
 import { todayItems, clockMins, eventDates } from '../lib/plan.js';
 import { isMeIn } from './during.jsx';
 import { people } from './tasks.jsx';
@@ -98,20 +98,22 @@ export function OwnerReminders() {
   const person = (s) => ppl.find((x) => lower(x.name) === lower(s.who)) || ppl.find((x) => x.name && isMeIn(s.who, x.name));
   const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && c.itemId === s.itemId && c.progId === (s.progId || 'x'));
   const cant = all.filter((s) => { const p = person(s); const a = answerOf(s, p); return a && a.status === 'cant'; });
-  const soon = all.filter((s) => s.at - now <= 24 * 3600e3);
+  const soon = all.filter((s) => s.at - now <= 12 * 3600e3);
   const notReady = soon.filter((s) => { const p = person(s); return p && !answerOf(s, p); });
   const prog = (s) => progs.find((p) => p.id === s.progId);
-  const unsent = all.filter((s) => s.kind === 'event' && s.at - now <= 48 * 3600e3 && (() => { const p = prog(s); const info = (p && p.dayInfo && p.dayInfo[s.date]) || {}; return !info.reminded && !(info.sent && info.sent[lower(s.who)]); })() && person(s) && person(s).phone);
+  const sentStage = (s) => { const info = (prog(s) && prog(s).dayInfo && prog(s).dayInfo[s.date]) || {}; const v = info.sent && info.sent[lower(s.who)]; return v === true ? 12 : v || (info.reminded ? 12 : null); };
+  const dueStage = (s) => stageOf(s.at - now);
+  const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone; });
   if (!cant.length && !notReady.length && !unsent.length) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
     openWA(p.phone, sessionMessage(settings, { name: p.name, event: s.title, date: s.date, time: s.time ? span(s.time, s.end) : '', questions: info.questions || '' }));
-    if (pr && s.kind === 'event') saveProg(pr.id, { dayInfo: { ...(pr.dayInfo || {}), [s.date]: { ...info, sent: { ...(info.sent || {}), [lower(s.who)]: true } } } });
+    if (pr && s.kind === 'event') saveProg(pr.id, { dayInfo: { ...(pr.dayInfo || {}), [s.date]: { ...info, sent: { ...(info.sent || {}), [lower(s.who)]: dueStage(s) || 1 } } } });
   };
   const row = (s, tone) => (
     <div class="li static" key={s.key}>
-      <span class="grow"><span class="t">{s.who}</span><div class="s">{s.title} · {fmtDay(s.date)}{s.time ? ', ' + hm(s.time) : ''} · {until(Math.max(0, s.at - now))}</div></span>
+      <span class="grow"><span class="t">{s.who}</span><div class="s">{s.title} · {fmtDay(s.date)}{s.time ? ', ' + hm(s.time) : ''} · {until(Math.max(0, s.at - now))}{tone !== 'cant' && dueStage(s) ? ' · ' + dueStage(s) + '-hour reminder' : ''}</div></span>
       {tone === 'cant' ? <span class="badge bad">Can't make it</span> : person(s) && person(s).phone ? <button class="btn sm wa" onClick={() => send(s)}><Icon n="wa" />Message</button> : null}
     </div>
   );
@@ -119,7 +121,7 @@ export function OwnerReminders() {
     <div style="margin-top:14px">
       {cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
       {unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
-      {notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 24 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}
+      {notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}
     </div>
   );
 }

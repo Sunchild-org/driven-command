@@ -1,6 +1,6 @@
 globalThis.location = { hash: '', search: '' }; globalThis.addEventListener = () => {}; globalThis.document = { addEventListener() {} };
 const { isMeIn } = await import('../src/lib/util.js');
-const { splitNames } = await import('../src/lib/util.js');
+const { splitNames, stageOf } = await import('../src/lib/util.js');
 let bad = 0; const t = (n, ok) => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n); };
 t('splits a list of leaders', JSON.stringify(splitNames('Julius, Fagoyinbo Temitayo & Ada')) === JSON.stringify(['Julius', 'Fagoyinbo Temitayo', 'Ada']));
 t('a first name matches the full name', isMeIn('Ada', 'Ada Obi'));
@@ -12,4 +12,6 @@ t('honorifics are ignored', isMeIn('Sir Ezra', 'Ezra'));
 t('a team name matches nobody', !isMeIn('Moderators', 'Ada Obi'));
 t('empty names match nobody', !isMeIn('', 'Ada') && !isMeIn('Ada', ''));
 t('a list of names: any of them can match', isMeIn('Ada Obi', ['Samson A.', 'Ada Obi']) && !isMeIn('Ada Bello', ['Samson A.', 'Ada Obi']));
+const H = 3600e3;
+t('reminder stages: 12h, 3h, 1h', stageOf(13 * H) === null && stageOf(12 * H) === 12 && stageOf(5 * H) === 12 && stageOf(3 * H) === 3 && stageOf(2 * H) === 3 && stageOf(H) === 1 && stageOf(10 * 60e3) === 1);
 process.exit(bad ? 1 : 0);

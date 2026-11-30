@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'preact/hooks';
 import { watchDoc, watchCol, watchGroup } from './db.js';
+import { withPrayerCovers } from './util.js';
 
 /** Live document. Returns [data, loaded]. */
 export function useDoc(path) {
@@ -101,8 +102,14 @@ export function useRoute() {
 }
 export const go = (path) => { location.hash = '#/' + path; };
 
+/** Prayer-rota sessions, with covers applied (see withPrayerCovers). Same shape as useCol: [list, loaded]. */
+export function usePrayers(filters, on = true) {
+  const [list, ok] = useCol(on ? 'prayers' : null, filters);
+  return [useMemo(() => list.map(withPrayerCovers), [list]), ok];
+}
+
 /** An event with the prayer-rota sessions that belong to it attached (read by planFor). */
 export function useLinkedPrayer(prog) {
-  const [list] = useCol(prog && prog.id ? 'prayers' : null, [['programmeId', '==', prog ? prog.id : '']]);
+  const [list] = usePrayers([['programmeId', '==', prog ? prog.id : '']], !!(prog && prog.id));
   return useMemo(() => (prog ? { ...prog, linkedPrayer: list } : prog), [prog, list]);
 }

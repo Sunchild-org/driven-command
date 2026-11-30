@@ -37,6 +37,15 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
+    // A cover is a director or Setman taking a session someone cannot make: it only ADDS one entry to the `covers` map and changes nothing else,
+    // so the first to take it keeps it (a second write would be changing or replacing an existing cover).
+    function addsOneCover() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['covers'])
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).addedKeys().size() == 1
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).changedKeys().size() == 0
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).removedKeys().size() == 0;
+    }
+
     match /meta/bootstrap {
       allow read: if signedIn();
       allow create: if claiming() && request.resource.data.owner == myEmail();
@@ -67,12 +76,8 @@ service cloud.firestore {
     match /programmes/{pid} {
       allow read: if full() || leaderOn() || (director() && resource.data.published == true);
       allow create: if full();
-      // A director or Setman may only ADD a cover (covers.<key>) to a published event: nothing else changes and no existing cover is touched, so the first to take it keeps it.
-      allow update: if full() || (doer() && resource.data.get('published', false) == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['covers'])
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).addedKeys().size() == 1
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).changedKeys().size() == 0
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).removedKeys().size() == 0);
+      // A director or Setman may add a cover to a published event (see addsOneCover).
+      allow update: if full() || (doer() && resource.data.get('published', false) == true && addsOneCover());
       allow delete: if isOwner(); // deleting an event is the owner's
 
       match /private/{doc} {
@@ -116,7 +121,8 @@ service cloud.firestore {
       allow read: if full() || director() || leaderOn();
       allow create, delete: if full();
       allow update: if full()
-        || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']));
+        || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']))
+        || (doer() && addsOneCover());
     }
 
     // "I'm ready" / "Can't make it" answers. A person writes and reads only their own; owners and co-owners see everyone's.

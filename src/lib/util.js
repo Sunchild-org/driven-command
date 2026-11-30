@@ -193,3 +193,11 @@ export const withCover = (who, covers, date, itemId) => {
   const out = names.map((n) => { const c = covers[coverKey(date, itemId, n)]; return c && c.name ? c.name : n; });
   return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(', ') : who;
 };
+
+/** A prayer-rota session with its covers applied: whoever took over a lead or host slot shows in place of the person who could not make it. */
+export const withPrayerCovers = (s) => {
+  if (!s || !s.covers) return s;
+  const leads = (s.leads || []).map((l, i) => { const c = s.covers[coverKey(s.date, s.id + 'l' + i, l.name)]; return c ? { ...l, name: c.name, email: c.email || '' } : l; });
+  const hc = s.host ? s.covers[coverKey(s.date, s.id + 'host', s.host)] : null;
+  return { ...s, leads, host: hc ? hc.name : s.host };
+};

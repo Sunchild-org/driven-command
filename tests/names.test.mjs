@@ -1,6 +1,6 @@
 globalThis.location = { hash: '', search: '' }; globalThis.addEventListener = () => {}; globalThis.document = { addEventListener() {} };
 const { isMeIn } = await import('../src/lib/util.js');
-const { splitNames, stageOf, withCover, coverKey } = await import('../src/lib/util.js');
+const { splitNames, stageOf, withCover, coverKey, withPrayerCovers } = await import('../src/lib/util.js');
 let bad = 0; const t = (n, ok) => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n); };
 t('splits a list of leaders', JSON.stringify(splitNames('Julius, Fagoyinbo Temitayo & Ada')) === JSON.stringify(['Julius', 'Fagoyinbo Temitayo', 'Ada']));
 t('a first name matches the full name', isMeIn('Ada', 'Ada Obi'));
@@ -18,4 +18,9 @@ const cv = { [coverKey('2026-12-01', 'i1', 'Ada')]: { name: 'Tolu', from: 'Ada' 
 t('a cover swaps only the person who cannot make it', withCover('Secretariat, Ada', cv, '2026-12-01', 'i1') === 'Secretariat, Tolu');
 t('a cover is for one session and one day only', withCover('Ada', cv, '2026-12-02', 'i1') === 'Ada' && withCover('Ada', cv, '2026-12-01', 'i2') === 'Ada');
 t('no covers changes nothing', withCover('Ada', undefined, '2026-12-01', 'i1') === 'Ada');
+const pr = { id: 's1', date: '2026-12-01', host: 'Tolu', leads: [{ name: 'Ada', email: 'ada@x.com' }, { name: 'Bisi', email: 'bisi@x.com' }], covers: { [coverKey('2026-12-01', 's1l0', 'Ada')]: { name: 'Chidi', email: 'chidi@x.com' }, [coverKey('2026-12-01', 's1host', 'Tolu')]: { name: 'Ngozi' } } };
+const pc = withPrayerCovers(pr);
+t('a prayer lead cover swaps name and email, others stay', pc.leads[0].name === 'Chidi' && pc.leads[0].email === 'chidi@x.com' && pc.leads[1].name === 'Bisi');
+t('a prayer host cover swaps the host', pc.host === 'Ngozi');
+t('a prayer session without covers is unchanged', withPrayerCovers({ id: 's2', host: 'A', leads: [] }).host === 'A');
 process.exit(bad ? 1 : 0);

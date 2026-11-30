@@ -41,6 +41,8 @@ await ok('director may add a cover to an approved event', updateDoc(doc(d, 'prog
 await no('a second director cannot replace that cover', updateDoc(doc(as('tech@x.com'), 'programmes/p2'), { covers: cov('k1', 'tech') }));
 await no('a director cannot change other fields of an event', updateDoc(doc(d, 'programmes/p2'), { name: 'Hacked' }));
 await no('a director cannot add a cover to an idea', updateDoc(doc(d, 'programmes/p1'), { covers: cov('k2', 'dir') }));
+await ok('director may add a cover to a prayer session', updateDoc(doc(d, 'prayers/s1'), { covers: cov('k9', 'dir') }));
+await no('a director cannot change who leads a prayer session directly', updateDoc(doc(d, 'prayers/s1'), { host: 'Me' }));
 await ok('a director can read the cannot-make-it answers', getDocs(query(collection(d, 'confirmations'), where('status', '==', 'cant'))));
 await no('a director cannot read every answer', getDocs(collection(d, 'confirmations')));
 await no('director cannot read idea', getDoc(doc(d, 'programmes/p1')));

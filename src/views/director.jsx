@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui.jsx';
 import { CalendarButton } from './reminders.jsx';
-import { useCol, useLinkedPrayer } from '../lib/hooks.js';
+import { useCol, usePrayers, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
 import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
@@ -25,7 +25,7 @@ export function useMyTasks() {
 /** Prayer sessions where this person is a lead. */
 export function useMyPrayer() {
   const { email, names } = useApp();
-  const [sessions] = useCol('prayers', [['date', '>=', today()]]);
+  const [sessions] = usePrayers([['date', '>=', today()]]);
   const isMine = (l) => (l.email && lower(l.email) === email) || isMeIn(l.name, names);
   return sessions.filter((s) => (s.leads || []).some(isMine))
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
@@ -189,7 +189,7 @@ function MyTaskSheet({ t, mode: startMode, onClose }) {
 /** Technical lead: set the host for upcoming sessions. */
 function HostDuty() {
   const { email } = useApp();
-  const [sessions] = useCol('prayers', [['date', '>=', today()]]);
+  const [sessions] = usePrayers([['date', '>=', today()]]);
   const [all, setAll] = useState(false);
   const week = sessions.filter((s) => s.date <= addDays(today(), 7)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   if (!week.length) return null;

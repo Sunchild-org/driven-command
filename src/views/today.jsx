@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
-import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
+import { useCol, usePrayers, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
@@ -15,7 +15,7 @@ export function Today() {
   const minePrayer = useMyPrayer().slice(0, 2);
   const [tasks] = useRecentTasks(3);
   const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
-  const [prayers] = useCol('prayers', [['date', '>=', addDays(today(), -1)]]);
+  const [prayers] = usePrayers([['date', '>=', addDays(today(), -1)]]);
   const [unav] = useCol(full ? 'unavailable' : null, [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
   const [showAll, setShowAll] = useState(false);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
-import { useCol } from '../lib/hooks.js';
+import { useCol, usePrayers } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { getDoc, patchDoc, DELETE } from '../lib/db.js';
@@ -24,7 +24,7 @@ export function sessionsFrom(progs, prayers, days = 2) {
       items.forEach((r, i) => {
         if (!clean(r.who) || cm[i] == null) return;
         /* a session led by several people ("Julius, Ada") is one entry for each of them, so each gets their own notice and reminder */
-        splitNames(r.who).forEach((w) => out.push({ key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', who: w, title: p.name === r.item ? p.name : p.name + ': ' + r.item, event: p.name, item: r.item, progId: p.id, itemId: r.id, date: d, time: r.time, end: r.end, at: atTime(d, cm[i]) }));
+        splitNames(r.who).forEach((w) => out.push({ key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', ref: P.prog(p.id), who: w, title: p.name === r.item ? p.name : p.name + ': ' + r.item, event: p.name, item: r.item, progId: p.id, itemId: r.id, date: d, time: r.time, end: r.end, at: atTime(d, cm[i]) }));
       });
     });
   });
@@ -33,7 +33,7 @@ export function sessionsFrom(progs, prayers, days = 2) {
     const slot = (name, start, end, tag) => {
       if (!clean(name)) return;
       let m = minsOf(start); if (m == null) m = base; if (m < base) m += 1440;
-      out.push({ key: 'pr|' + s.id + '|' + lower(name) + '|' + tag, kind: 'prayer', who: name, title: (clean(s.title) || 'Prayer') + (tag === 'host' ? ' (host)' : ''), event: clean(s.title) || 'Prayer', item: clean(s.title) || 'Prayer', progId: s.programmeId || '', itemId: s.id + tag, date: s.date, time: start || s.start, end, at: atTime(s.date, m) });
+      out.push({ key: 'pr|' + s.id + '|' + lower(name) + '|' + tag, kind: 'prayer', ref: P.prayer(s.id), who: name, title: (clean(s.title) || 'Prayer') + (tag === 'host' ? ' (host)' : ''), event: clean(s.title) || 'Prayer', item: clean(s.title) || 'Prayer', progId: s.programmeId || '', itemId: s.id + tag, date: s.date, time: start || s.start, end, at: atTime(s.date, m) });
     };
     (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, 'l' + i));
     slot(s.host, s.start, s.end, 'host');
@@ -50,7 +50,7 @@ function useWorld() {
   const t = today();
   const ok = director || full || leaderOn;
   const [progs] = useCol(ok ? 'programmes' : null, director ? [['published', '==', true]] : [['start', '>=', addDays(t, -60)]]);
-  const [prayers] = useCol(ok ? 'prayers' : null, [['date', '>=', addDays(t, -1)]]);
+  const [prayers] = usePrayers([['date', '>=', addDays(t, -1)]], ok);
   const [conf] = useCol(ok ? 'confirmations' : null, full ? [['date', '>=', addDays(t, -1)]] : [['email', '==', email]]);
   return { progs, prayers, conf };
 }
@@ -87,30 +87,42 @@ export function SessionNotice() {
 }
 /** For directors and Setman: someone cannot make a session that starts within the hour, and the first person to tap takes it. */
 export function CoverNotice() {
-  const { email, names } = useApp();
-  const { progs } = useWorld();
-  const [cants] = useCol('confirmations', [['status', '==', 'cant']]);
+  const { email, names, doer } = useApp();
+  const { progs, prayers } = useWorld();
+  const [cants] = useCol(doer ? 'confirmations' : null, [['status', '==', 'cant']]);
+  const [, bump] = useState(0);
   const now = useNow(30000);
   const [busy, setBusy] = useState(false);
-  const sessions = sessionsFrom(progs, [], 1).filter((s) => s.kind === 'event' && s.at - now <= 3600e3 && s.at - now > -60e3);
+  const sessions = sessionsFrom(progs, prayers, 1).filter((s) => s.at - now <= 3600e3 && s.at - now > -60e3);
   const hits = [];
   cants.filter((c) => lower(c.email) !== email).forEach((c) => {
-    const s = sessions.find((x) => x.progId === c.progId && x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+    const s = sessions.find((x) => (x.progId || 'x') === c.progId && x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
     if (s && !isMeIn(s.who, names) && !hits.some((h) => h.s.key === s.key)) hits.push({ c, s });
   });
-  if (!hits.length) return null;
+  /* the person who could not make it is told who took over */
+  const forYou = [];
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) forYou.push({ ...c, k }); }));
+  if (!hits.length && !forYou.length) return null;
   const take = async (h) => {
     if (busy) return; setBusy(true);
     try {
-      const fresh = await getDoc(P.prog(h.s.progId));
+      const fresh = await getDoc(h.s.ref);
       const covers = (fresh && fresh.covers) || {};
       const key = coverKey(h.s.date, h.s.itemId, h.s.who);
       if (covers[key]) { toast('Already taken by ' + covers[key].name + '.', true); return; }
-      await patchDoc(P.prog(h.s.progId), { covers: { ...covers, [key]: { from: h.s.who, name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event } } });
+      await patchDoc(h.s.ref, { covers: { ...covers, [key]: { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref } } });
       toast('You are now leading ' + h.s.title + '.');
     } catch (e) { toast('Someone else may have taken it first. Check again.', true); } finally { setBusy(false); }
   };
-  return hits.slice(0, 2).map((h) => (
+  return [...forYou.slice(0, 2).map((c) => (
+    <div class="snotice" key={c.k}>
+      <div class="row" style="align-items:flex-start">
+        <Icon n="bell" />
+        <span class="grow"><b>{c.name} is leading {c.item} for you</b><div class="small">{fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}. You are off the hook.</div></span>
+        <button class="icon" aria-label="Dismiss" onClick={() => { dismiss({ key: c.k }, 'cv'); bump((x) => x + 1); }}><Icon n="x" /></button>
+      </div>
+    </div>
+  )), ...(doer ? hits.slice(0, 2) : []).map((h) => (
     <div class="snotice cover" key={h.s.key}>
       <div class="row" style="align-items:flex-start">
         <Icon n="bell" />
@@ -118,7 +130,7 @@ export function CoverNotice() {
       </div>
       <div class="btns" style="margin-top:8px"><button class="btn sm pri" disabled={busy} onClick={() => take(h)}>I'll take it</button></div>
     </div>
-  ));
+  ))];
 }
 
 const dkey = (s, lv) => 'dc-n-' + s.key + '-' + lv;
@@ -142,9 +154,9 @@ export function OwnerReminders() {
   const dueStage = (s) => stageOf(s.at - now);
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone; });
   const covered = [];
-  progs.forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, progId: p.id }); }));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k }); }));
   covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const undo = (c) => patchDoc(P.prog(c.progId), { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
+  const undo = (c) => patchDoc(c.ref, { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
   if (!cant.length && !notReady.length && !unsent.length && !covered.length) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;

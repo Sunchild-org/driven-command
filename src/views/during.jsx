@@ -5,7 +5,7 @@ import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
-import { useCol, useLinkedPrayer, go } from '../lib/hooks.js';
+import { usePrayers, useLinkedPrayer, go } from '../lib/hooks.js';
 import { saveSession, sessionMessage } from '../lib/model.js';
 
 /* ---------------- plan: usual day, special days, leaders + Meet block ---------------- */
@@ -178,7 +178,7 @@ function Leaders({ prog, priv }) {
 /** Attach the Prayer-rota sessions that fall inside the event's dates, so prayer appears in this event's days, Live and Day log. */
 function LinkPrayer({ prog }) {
   const { isOwner, full } = useApp();
-  const [all] = useCol(prog.start ? 'prayers' : null, [['date', '>=', prog.start || '']]);
+  const [all] = usePrayers([['date', '>=', prog.start || '']], !!prog.start);
   const end = prog.end || prog.start;
   const inRange = all.filter((s) => s.date <= end);
   const mine = inRange.filter((s) => s.programmeId === prog.id);

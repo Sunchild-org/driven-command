@@ -177,7 +177,7 @@ function Shell({ user, member }) {
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
       <PeopleList />
-      <main><SessionNotice />{doer && <CoverNotice />}{view}</main>
+      <main><SessionNotice /><CoverNotice />{view}</main>
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>

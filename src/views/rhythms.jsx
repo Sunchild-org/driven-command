@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { useCol, go } from '../lib/hooks.js';
+import { useCol, usePrayers, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, isMeIn } from '../lib/util.js';
@@ -16,7 +16,7 @@ export function Rhythms({ q }) {
   const [days, setDays] = useState(14);
   const t = today();
   const fetchFrom = view === 'past' ? addDays(t, -30) : addDays(t, -14);
-  const [sessions, ok] = useCol('prayers', [['date', '>=', fetchFrom]]);
+  const [sessions, ok] = usePrayers([['date', '>=', fetchFrom]]);
   const [progs] = useCol('programmes', director ? [['published', '==', true]] : []);
   const seeAll = full || techLead;
   const [unav] = useCol(canUnav ? 'unavailable' : null, seeAll ? [['date', '>=', addDays(t, -1)]] : [['email', '==', email]]);

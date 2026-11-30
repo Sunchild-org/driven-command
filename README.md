@@ -10,7 +10,7 @@ It replaces the Driven Operations Hub (`Sunchild-org/Operations`). The old Hub s
 | --- | --- |
 | **Today** | A four-number strip, then **Needs you**: flagged and overdue tasks, each with a WhatsApp nudge and a tick. Below it: the next event's countdown and checkpoint, today's prayer host and leads, this week's tasks and open fixes from past reviews. |
 | **Year** | Every event for the year by month, with status (idea → approved → in prep → done → reviewed). Directors see everything except ideas. Copy a past year as a starting point. |
-| **Events** | Each programme in three stages. **Before:** details, checklist (from its type's template, with due dates), tasks, team briefings. **During:** **Live mode** (the run order as a clock with Now, Up next, a running-behind warning, and quick issue and headcount buttons), run sheet and Meet roles, series days, day log, attendance, issues. **After:** review with team notes, finance cross-check, printable report. |
+| **Events** | Each programme in three stages. **Before:** details, checklist (from its type's template, with due dates), tasks, team briefings. **During:** **Live mode** (the run order as a clock with Now, Up next, a running-behind warning, and quick issue and headcount buttons), plan and Meet roles, series days, day log, attendance, issues. **After:** review with team notes, finance cross-check, printable report. |
 | **Prayer** | A seven-day grid (gaps in red, a dot where a lead is unavailable) and a timeline for the chosen day, showing any time nobody covers. Leads mark dates they can't serve. Rota with one host, an optional moderator and any number of leads per session (a 30-minute prayer or a 6-hour one with 24 leads). Plan weeks at once, paste the prayer team's schedule, split time evenly, swap leads. |
 | **Teams** | Directory with WhatsApp and call buttons, each team's tasks across all events, the reporting structure, and decision rights. |
 | **Library** | Lessons pulled from every review, how each event type is run, and message templates. |
@@ -42,14 +42,14 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 
 ## Added since the first version
 
-- **Run sheet for several-day events:** a *usual day*, *special days* (for example a Prayerthon) that replace it on one date only, and a *Leaders* grid with a "same leader on every day" fill. Directors see the day-by-day plan with their own items marked.
+- **Plan for several-day events:** a *usual day*, *special days* (for example a Prayerthon) that replace it on one date only, and a *Leaders* grid with a "same leader on every day" fill. Directors see the day-by-day plan with their own items marked.
 - **Live mode fills the Day log** with real start and end times as you tap, plus a "Led by someone else" button.
 - **Today**: a Live card on event days, a "Then:" line, and a warning when someone on the prayer rota is unavailable. Directors get a "happening today" card.
 - **Opens with no signal**: a service worker (`public/sw.js`) keeps the app's files on the phone. Bump `CACHE` in it if you ever need to force a clean reload.
 - **Lighter loading**: Today, Teams and Overview read only open or recent tasks and recent events.
 - **Old Hub import** turns a several-day event's sessions into a usual day, special days and leaders.
 - **Day titles** (type "Prayerthon" for any day), **end times** per session, and **Started on time / Set start time** in Live mode.
-- **Adjust today** in Live mode: move sessions up or down, push the remaining times, edit, remove or add, for today only. The Day log keeps the run sheet's planned times and records the real ones.
+- **Adjust today** in Live mode: move sessions up or down, push the remaining times, edit, remove or add, for today only. The Day log keeps the plan's planned times and records the real ones.
 - **One Live card for everyone** (owner, directors, leadership): red LIVE badge, running item, next item with countdown, "running N min behind". Calm before the event and after it.
 - **Directors see live changes** through a small `board` on the published event (order, leaders, start times). No private data is shared.
 - **Night programmes** stay live until 4am unless you tap End programme.

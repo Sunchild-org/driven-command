@@ -76,8 +76,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   if (!items.length) {
     return (
       <Empty title="Nothing planned for today">
-        Add the usual day (or a special day for today) in the Run sheet, then Live mode can follow it.
-        <div class="btns" style="justify-content:center"><a class="btn pri" href={'#/programmes/' + prog.id + '?s=during&t=run'}>Open the run sheet</a></div>
+        Add the usual day (or a special day for today) in the Plan, then Live mode can follow it.
+        <div class="btns" style="justify-content:center"><a class="btn pri" href={'#/programmes/' + prog.id + '?s=during&t=run'}>Open the plan</a></div>
       </Empty>
     );
   }

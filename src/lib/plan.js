@@ -66,7 +66,7 @@ export function ensureDay(days, date, items, label, base) {
   const ses = (d.sessions || []).filter((s) => clean(s.title) || s.as || s.ae).map((s) => ({ ...s }));
   items.forEach((r, i) => {
     const at = ses.findIndex((s) => s.pid === r.id || (!s.pid && s.title === r.item && s.ps === r.time));
-    /* planned times always come from the run sheet; items added or re-timed in Adjust today have no planned time */
+    /* planned times always come from the plan; items added or re-timed in Adjust today have no planned time */
     const bi = bs.findIndex((x) => x.id === r.id), b = bi >= 0 ? bs[bi] : null;
     if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: b ? b.time || '' : '', pe: b ? b.end || (bs[bi + 1] ? bs[bi + 1].time || '' : '') : '', as: '', ae: '', note: '' });
     else ses[at].pid = r.id;

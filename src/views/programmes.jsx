@@ -92,7 +92,7 @@ export function NewProgramme({ onClose, start }) {
 /* ---------------- detail ---------------- */
 const STAGES = {
   before: [['details', 'Details'], ['checklist', 'Checklist'], ['tasks', 'Tasks'], ['briefings', 'Briefings']],
-  during: [['live', 'Live'], ['run', 'Run sheet'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
+  during: [['live', 'Live'], ['run', 'Plan'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
   after: [['review', 'Review'], ['finance', 'Finance'], ['report', 'Report']]
 };
 

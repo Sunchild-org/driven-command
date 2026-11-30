@@ -8,7 +8,7 @@ import { people } from './tasks.jsx';
 import { useCol, useLinkedPrayer, go } from '../lib/hooks.js';
 import { saveSession, sessionMessage } from '../lib/model.js';
 
-/* ---------------- run sheet: usual day, special days, leaders + Meet block ---------------- */
+/* ---------------- plan: usual day, special days, leaders + Meet block ---------------- */
 const RUN_VIEWS = [['usual', 'Usual day'], ['special', 'Special days'], ['leaders', 'Leaders']];
 
 /** One editable list of run order items (used for the usual day and for each special day). */
@@ -219,7 +219,7 @@ export function RunSheet({ prog, priv, readOnly }) {
   const nSpecial = (prog.specialDays || []).length;
   return (
     <div>
-      <Sec title={multi ? 'Run sheet' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
+      <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
       <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
       {!readOnly && <LinkPrayer prog={prog} />}
       {multi && !readOnly && <Seg value={view} options={RUN_VIEWS.map(([k, l]) => [k, k === 'special' && nSpecial ? l + ' (' + nSpecial + ')' : l])} onChange={setView} />}
@@ -304,7 +304,7 @@ export function SeriesTracker({ prog, priv, readOnly }) {
   const noReminder = days.filter((d) => !d.reminder && d.date <= addDays(t, 1) && d.date >= t).length;
   return (
     <div>
-      <div class="note"><b>Series days now live in the Plan.</b> Tap below to move this list into the Run sheet: the topic becomes the day title, the lead becomes the leader, and questions, reminders and headcounts go to their new places. Nothing is deleted.
+      <div class="note"><b>Series days now live in the Plan.</b> Tap below to move this list into the Plan: the topic becomes the day title, the lead becomes the leader, and questions, reminders and headcounts go to their new places. Nothing is deleted.
         {!readOnly && <div class="btns"><button class="btn pri" onClick={moveIn}>Move into the plan</button></div>}</div>
       {days.length > 0 && (
         <div class="stats">

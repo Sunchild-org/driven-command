@@ -7,7 +7,7 @@
   - Files in /assets/ have a version in their name and never change, so the saved copy is used first.
   - Anything that is not from this site (Firebase, Google sign-in, fonts) is left alone.
 */
-const CACHE = 'dc-app-v2';
+const CACHE = 'dc-app-v3';
 const PAGE = './index.html';
 
 self.addEventListener('install', (event) => {

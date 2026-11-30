@@ -10,7 +10,7 @@ async def main():
         await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(D+'T12:00:00'))
         await pg.goto('http://localhost:4173/?demo#/programmes'); await pg.wait_for_timeout(1300)
         await pg.get_by_text('Sola Scriptura (sample)').first.click(); await pg.wait_for_timeout(800)
-        await pg.get_by_role('tab',name='During').click(); await pg.get_by_role('tab',name='Run sheet').click(); await pg.wait_for_timeout(600)
+        await pg.get_by_role('tab',name='During').click(); await pg.get_by_role('tab',name='Plan').click(); await pg.wait_for_timeout(600)
         card=pg.get_by_text('Prayer in this event')
         print('link card shown:', await card.count()==1)
         btn=pg.get_by_role('button',name='Link').first

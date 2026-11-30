@@ -234,7 +234,8 @@ export function followPlan(days, date, items) {
     const planned = (s) => { const i = items.findIndex((r) => r.id === s.pid); if (i < 0) return s; const r = items[i]; const nx = items[i + 1];
       return { ...s, ps: r.time || '', pe: r.end || (nx ? nx.time || '' : ''), ...(s.as || s.ae ? {} : { title: r.item, who: r.who || '' }) }; };
     const ses = d.sessions.map(planned);
-    const at = (s) => { const m = toMin(s.ps); return m == null ? 9999 : m < 240 ? m + 1440 : m; }; // early-hours items belong after midnight
+    const base = toMin(items[0].time); // a day runs from its first item, so 00:30 after a 21:00 start comes last, but a day that starts at 00:00 starts there
+    const at = (s) => { const m = toMin(s.ps); return m == null || base == null ? 9999 : (m - base + 1440) % 1440; };
     return { ...d, sessions: ses.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) };
   });
 }

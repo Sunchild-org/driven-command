@@ -16,4 +16,9 @@ eq('a session that already ran is kept', followPlan(started, D, special)[0].sess
 // a time change in the plan updates the planned time
 const moved = [{ id: 'u1', time: '20:30', end: '21:30', item: 'Word session', who: '' }, { id: 'u2', time: '22:00', end: '23:00', item: 'Prayer', who: '' }];
 eq('re-timed plan updates the log', followPlan(days, D, moved)[0].sessions.map((s) => s.ps), ['20:30', '22:00']);
+// a 24-hour special day starting at midnight keeps midnight first
+const full = [{ id: 'a', time: '00:00', end: '06:00', item: 'Night watch', who: '' }, { id: 'b', time: '06:00', end: '12:00', item: 'Morning', who: '' }, { id: 'c', time: '12:00', end: '24:00', item: 'Afternoon', who: '' }];
+eq('a day that starts at 00:00 starts there', followPlan([], D, full)[0].sessions.map((s) => s.title), ['Night watch', 'Morning', 'Afternoon']);
+const late = [{ id: 'a', time: '21:00', end: '23:00', item: 'Word', who: '' }, { id: 'b', time: '00:30', end: '01:30', item: 'Late prayer', who: '' }];
+eq('an evening day that runs past midnight keeps the late session last', followPlan([], D, late)[0].sessions.map((s) => s.title), ['Word', 'Late prayer']);
 process.exit(bad ? 1 : 0);

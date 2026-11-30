@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
@@ -383,7 +383,23 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
     save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [sess()] })));
   };
-  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, v) })));
+  /* A finished session nobody started in Live is assumed to have run exactly as planned (marked "assumed"; typing a real time replaces it). */
+  const assumed = (quiet) => {
+    const t = today(), now = new Date().getHours() * 60 + new Date().getMinutes();
+    let n = 0;
+    const out = days.map((d) => ({ ...d, sessions: d.sessions.map((s) => {
+      if (s.as || s.ae || !s.ps || !d.date) return s;
+      const pe = s.pe === '24:00' ? 1440 : toMin(s.pe);
+      if (!(d.date < t || (d.date === t && pe != null && pe <= now))) return s;
+      n++; return { ...s, as: s.ps, ae: s.pe === '24:00' ? '23:59' : s.pe || '', est: true };
+    }) }));
+    if (n) save(out);
+    if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished session is missing its actual times.');
+    return n;
+  };
+  const pending = !readOnly && days.some((d) => d.sessions.some((s) => !s.as && !s.ae && s.ps && d.date && (d.date < today() || (d.date === today() && (s.pe === '24:00' ? 1440 : toMin(s.pe)) <= new Date().getHours() * 60 + new Date().getMinutes()))));
+  useEffect(() => { if (pending) assumed(true); }, [pending, days.length]);
+  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, ('as' in v || 'ae' in v) ? { ...v, est: false } : v) })));
   return (
     <div>
       <p class="small mute">Planned against actual times for every session, so you can see where time slipped.</p>
@@ -412,6 +428,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                 </>)}
                 {(a != null || b != null) && (
                   <div class="chips">
+                    {s.est && <span class="badge">assumed on time</span>}
                     {a != null && <span class={'badge ' + (a > 0 ? 'bad' : 'good')}>Start {variance(a)}</span>}
                     {b != null && <span class={'badge ' + (b > 0 ? 'bad' : 'good')}>End {variance(b)}</span>}
                   </div>
@@ -425,6 +442,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
         </div>
       ))}
       {!readOnly && days.length > 0 && <div class="btns"><button class="btn sm" onClick={() => save([...days, { id: uid(), label: 'Day ' + (days.length + 1), date: days.length ? addDays(days[days.length - 1].date, 1) : prog.start, sessions: [sess()] }])}>+ Add day</button></div>}
+      {!readOnly && days.length > 0 && <div class="card" style="margin-top:10px"><b>Sessions that ran without Live mode</b><p class="small mute" style="margin:4px 0 8px">Actual times are recorded when you tap Start in Live. A finished session nobody started is assumed to have run as planned, and it is marked \"assumed\". Type the real time to replace it. This button does the same on demand.</p><button class="btn sm" onClick={() => assumed(false)}>Fill missing actual times from the plan</button></div>}
     </div>
   );
 }

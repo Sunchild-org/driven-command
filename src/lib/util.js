@@ -165,3 +165,16 @@ export const teamPeople = (t) => {
 };
 /** The person to contact for a team: whoever is titled director or lead, otherwise the first person. */
 export const teamLead = (t) => { const ps = teamPeople(t).filter(filled); return ps.find((p) => /director|lead|head|chair|coordinator/i.test(p.title || '')) || ps[0] || null; };
+
+/** "Julius, Fagoyinbo Temitayo & Ada" becomes three names. A session can be led by several people. */
+export const splitNames = (who) => String(who || '').split(/,|&|\+|;|\/|\band\b/i).map((x) => x.trim()).filter(Boolean);
+
+const HONORIFICS = ['sir', 'ma', 'mr', 'mrs', 'miss', 'bro', 'sis', 'pastor', 'pst', 'dr', 'prof', 'min', 'minister'];
+const nameTokens = (x) => lower(x).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !HONORIFICS.includes(w));
+/** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
+/* Each person named must match fully: "Ada" matches Ada Obi, but "Ada Bello" does not match Ada Obi. A short name on either side still matches a longer one. */
+export const isMeIn = (who, name) => {
+  const mine = nameTokens(name);
+  if (!mine.length) return false;
+  return splitNames(who).some((seg) => { const t = nameTokens(seg); return t.length > 0 && (t.every((w) => mine.includes(w)) || mine.every((w) => t.includes(w))); });
+};

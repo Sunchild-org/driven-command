@@ -2,7 +2,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
-import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
+import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
 import { useCol, useLinkedPrayer, go } from '../lib/hooks.js';
@@ -26,7 +26,7 @@ function ItemsEditor({ items, onSave }) {
           </div>
           <div style="margin-top:6px"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           <div class="row" style="margin-top:6px">
-            <div class="grow"><Text value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
+            <div class="grow"><Text list="people-list" value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
             <RowTools i={i} n={items.length} onMove={(i, d) => onSave(arr.move(items, i, d))} onDel={(i) => onSave(arr.del(items, i))} />
           </div>
         </div>
@@ -37,10 +37,7 @@ function ItemsEditor({ items, onSave }) {
   );
 }
 
-const HONORIFICS = ['sir', 'ma', 'mr', 'mrs', 'miss', 'bro', 'sis', 'pastor', 'pst', 'dr', 'prof', 'min', 'minister'];
-const nameTokens = (x) => lower(x).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !HONORIFICS.includes(w));
-/** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
-export const isMeIn = (who, name) => { const mine = nameTokens(name), theirs = nameTokens(who); return mine.some((w) => theirs.includes(w)); };
+export { isMeIn };
 
 /** Read-only run order. `me` highlights the items you lead; `now` marks the item running at this moment (today only). */
 export function ReadItems({ items, me, now }) {
@@ -132,7 +129,7 @@ function FillAll({ titles, withItems, leaders, onSave }) {
       <b>Same leader on every day</b>
       <p class="small mute" style="margin:4px 0 8px">Pick a session, type a name, and fill it for all the normal days at once. Special days are not touched.</p>
       <Select value={pick} options={titles} onSave={setTitle} />
-      <input style="margin-top:8px" value={who} placeholder="Who leads it?" onInput={(e) => setWho(e.target.value)} />
+      <input list="people-list" style="margin-top:8px" value={who} placeholder="Who leads it?" onInput={(e) => setWho(e.target.value)} />
       <div class="btns"><button class="btn sm pri" onClick={() => run(false)}>Fill empty days</button><button class="btn sm" onClick={() => run(true)}>Replace every day</button></div>
     </div>
   );
@@ -163,7 +160,7 @@ function Leaders({ prog, priv }) {
           {items.map((r) => (
             <div style="margin-top:10px">
               <div class="small"><b>{r.item}</b>{r.time ? <span class="mute"> · {hm(r.time)}</span> : null}</div>
-              <Text value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
+              <Text list="people-list" value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
             </div>
           ))}
           <div style="margin-top:12px"><Text label="Questions or notes for this day (leaders see them)" multiline value={(info[d] && info[d].questions) || ''} onSave={(v) => setInfo(d, { questions: v })} /></div>
@@ -417,7 +414,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                 ) : (<>
                   <div class="g2">
                     <Text label="Session" value={s.title} onSave={(v) => setS(di, si, { title: v })} />
-                    <Text label="Led by" value={s.who} onSave={(v) => setS(di, si, { who: v })} />
+                    <Text list="people-list" label="Led by" value={s.who} onSave={(v) => setS(di, si, { who: v })} />
                   </div>
                   <div class="g2">
                     <Text label="Planned start" type="time" value={s.ps} onSave={(v) => setS(di, si, { ps: v })} />

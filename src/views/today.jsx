@@ -4,7 +4,7 @@ import { useCol, useRecentTasks, useDocs, go } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
-import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
+import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders } from './reminders.jsx';
 

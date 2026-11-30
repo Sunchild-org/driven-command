@@ -7,7 +7,7 @@ import { useDoc, useCol, useRoute, go } from './lib/hooks.js';
 import { P, claimOwnership } from './lib/model.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
 import { initials, lower, uid } from './lib/util.js';
-import { Ctx, Icon, Toaster, toast } from './ui.jsx';
+import { Ctx, Icon, Toaster, toast, useApp } from './ui.jsx';
 import { Today } from './views/today.jsx';
 import { MyTasks } from './views/director.jsx';
 import { YearPlan } from './views/year.jsx';
@@ -19,6 +19,7 @@ import { Settings } from './views/settings.jsx';
 import { More, Account } from './views/more.jsx';
 import { Overview } from './views/overview.jsx';
 import { SessionNotice } from './views/reminders.jsx';
+import { people } from './views/tasks.jsx';
 
 export function App() {
   const [user, setUser] = useState(undefined);
@@ -94,6 +95,12 @@ const NAV = {
   leadership: [['today', 'Overview', 'chart'], ['mine', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
 };
 
+/* The suggestions every "who leads it" box offers: people in Teams and People. Typing any other name still works. */
+function PeopleList() {
+  const { settings, members } = useApp();
+  return <datalist id="people-list">{people(settings, members).map((p) => <option value={p.name} />)}</datalist>;
+}
+
 function Shell({ user, member }) {
   const [settings, sOk] = useDoc(P.settings);
   const route = useRoute();
@@ -162,6 +169,7 @@ function Shell({ user, member }) {
         <span class="pill" data-s={syncState} title={syncText}><i />{syncText}</span>
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
+      <PeopleList />
       <main><SessionNotice />{view}</main>
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (

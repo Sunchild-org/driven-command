@@ -48,13 +48,13 @@ export const Icon = ({ n, size }) => (
 
 /* ---------- fields that save themselves ---------- */
 /** Text input bound to a stored value. Keeps local text while typing; saves after a pause and on blur. */
-export function Text({ label, value, onSave, type = 'text', placeholder, multiline, className, rows, inputMode, disabled, autoFocus, hint }) {
+export function Text({ label, value, onSave, type = 'text', placeholder, multiline, className, rows, inputMode, disabled, autoFocus, hint, list }) {
   const [v, setV] = useState(value == null ? '' : value);
   const focused = useRef(false);
   const save = useDebounced((x) => onSave && onSave(x), 600);
   useEffect(() => { if (!focused.current) setV(value == null ? '' : value); }, [value]);
   const props = {
-    value: v, placeholder, className, disabled, autoFocus, inputMode,
+    value: v, placeholder, className, disabled, autoFocus, inputMode, list,
     onInput: (e) => { setV(e.target.value); save(e.target.value); },
     onFocus: () => { focused.current = true; },
     onBlur: (e) => { focused.current = false; if (String(e.target.value) !== String(value == null ? '' : value)) onSave && onSave(e.target.value); }

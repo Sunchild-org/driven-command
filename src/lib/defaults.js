@@ -114,7 +114,6 @@ export const defaultSettings = () => ({
   attendanceMin: 10,
   roleNames: {},
   ratingMax: 5,
-  leadershipView: false,
   templates: [
     { id: uid(), name: 'New task', text: 'Hi {name}, you have a new task for {event} ({date}):\n\n• {task}\nDue: {due}\n\nSee it in Driven Command: {link}' },
     { id: uid(), name: 'Prayer slot', text: 'Hi {name}, you are leading prayer on {date}, {time}. The host from Technical will make you co-host when your slot begins. God bless you.' },

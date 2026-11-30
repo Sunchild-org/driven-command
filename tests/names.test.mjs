@@ -1,0 +1,14 @@
+globalThis.location = { hash: '', search: '' }; globalThis.addEventListener = () => {}; globalThis.document = { addEventListener() {} };
+const { isMeIn } = await import('../src/lib/util.js');
+const { splitNames } = await import('../src/lib/util.js');
+let bad = 0; const t = (n, ok) => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n); };
+t('splits a list of leaders', JSON.stringify(splitNames('Julius, Fagoyinbo Temitayo & Ada')) === JSON.stringify(['Julius', 'Fagoyinbo Temitayo', 'Ada']));
+t('a first name matches the full name', isMeIn('Ada', 'Ada Obi'));
+t('a full name matches itself', isMeIn('Ada Obi', 'Ada Obi'));
+t('two different Adas are not confused', !isMeIn('Ada Bello', 'Ada Obi') && !isMeIn('Ada Obi', 'Ada Bello'));
+t('a longer name still matches a shorter member name', isMeIn('Bolatito Adebayo', 'Bolatito'));
+t('a leader in a list is found', isMeIn('Julius, Fagoyinbo Temitayo', 'Fagoyinbo Temitayo') && isMeIn('Omoh & Abimbola Ogunmokun', 'Abimbola Ogunmokun'));
+t('honorifics are ignored', isMeIn('Sir Ezra', 'Ezra'));
+t('a team name matches nobody', !isMeIn('Moderators', 'Ada Obi'));
+t('empty names match nobody', !isMeIn('', 'Ada') && !isMeIn('Ada', ''));
+process.exit(bad ? 1 : 0);

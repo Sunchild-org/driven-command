@@ -3,7 +3,7 @@ import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames } from '../lib/util.js';
 import { todayItems, clockMins, eventDates } from '../lib/plan.js';
 import { isMeIn } from './during.jsx';
 import { people } from './tasks.jsx';
@@ -22,7 +22,8 @@ export function sessionsFrom(progs, prayers, days = 2) {
       const cm = clockMins(items);
       items.forEach((r, i) => {
         if (!clean(r.who) || cm[i] == null) return;
-        out.push({ key: p.id + '|' + d + '|' + r.id, kind: 'event', who: r.who, title: p.name === r.item ? p.name : p.name + ': ' + r.item, event: p.name, item: r.item, progId: p.id, itemId: r.id, date: d, time: r.time, end: r.end, at: atTime(d, cm[i]) });
+        /* a session led by several people ("Julius, Ada") is one entry for each of them, so each gets their own notice and reminder */
+        splitNames(r.who).forEach((w) => out.push({ key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', who: w, title: p.name === r.item ? p.name : p.name + ': ' + r.item, event: p.name, item: r.item, progId: p.id, itemId: r.id, date: d, time: r.time, end: r.end, at: atTime(d, cm[i]) }));
       });
     });
   });

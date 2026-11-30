@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
+import { useApp, Icon, Sheet, Empty, toast, Text } from '../ui.jsx';
 import { savePriv, saveBoard } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
@@ -284,7 +284,7 @@ function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose
             <div style="margin-top:8px">
               <div class="row"><div style="width:146px;flex:none"><Text type="time" value={r.time} onSave={(v) => patch(i, { time: v })} /></div><span class="small mute">to</span><div style="width:146px;flex:none"><Text type="time" value={r.end} onSave={(v) => patch(i, { end: v })} /></div></div>
               <div style="margin-top:6px"><Text value={r.item} onSave={(v) => patch(i, { item: v })} /></div>
-              <div style="margin-top:6px"><Text value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
+              <div style="margin-top:6px"><Text list="people-list" value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
             </div>
           )}
         </div>

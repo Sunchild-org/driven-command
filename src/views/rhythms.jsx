@@ -267,7 +267,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
-        <Text label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <Text list="people-list" label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
         <Text label="Headcount (optional)" inputMode="numeric" value={d.headcount} onSave={(v) => up({ headcount: v })} hint="One number, if you glanced at the participant count. Never required." />
         <p class="small mute">Leads: {leads.map((l) => l.name).join(', ') || 'none yet'}</p>
       </Sheet>
@@ -282,8 +282,8 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
         <Text label="Ends" type="time" value={d.end} onSave={(v) => up({ end: v })} />
       </div>
       <div class="g2">
-        <Text label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
-        <Text label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
+        <Text list="people-list" label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <Text list="people-list" label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <div class="row" style="margin-top:4px"><b class="grow">Leads ({leads.length})</b>
         <button class="btn sm" onClick={() => setPaste(true)}>Paste</button>
@@ -308,7 +308,6 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
             </div>
           </div>
         ))}
-        <datalist id="people-list">{ppl.map((p) => <option value={p.name} />)}</datalist>
         <button class="lnk" onClick={() => { const last = leads[leads.length - 1]; setLeads([...leads, { id: uid(), name: '', email: '', start: last ? last.end : d.start, end: last ? '' : d.end }]); }}>+ Add lead</button>
       </div>
       <Select label="Part of an event (optional)" value={d.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
@@ -404,8 +403,8 @@ function PlanSessions({ existing, progs, onClose }) {
       <label class="f">On these days</label>
       <div class="chips" style="margin-top:-6px">{W.map((w, i) => <button class={'chip' + (f.days.includes(i) ? ' on' : '')} onClick={() => up({ days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i] })}>{w}</button>)}</div>
       <div class="g2">
-        <Text label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
-        <Text label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
+        <Text list="people-list" label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
+        <Text list="people-list" label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Text label="Leads (one per line, optional)" multiline rows={5} value={f.leads} onSave={(v) => up({ leads: v })} hint="Paste the prayer team's schedule. Times like 05:00-05:20 are read automatically." />
       {leadsT.length > 1 && (

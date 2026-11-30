@@ -24,7 +24,6 @@ export async function seedDemo() {
     { id: uid(), title: 'Assistant', name: 'Bisi', phone: '08030000003', email: '' },
     { id: uid(), title: 'Assistant', name: 'Chidi', phone: '08030000004', email: '' }
   ];
-  s.leadershipView = true;
   const t0 = today();
   const ops = [
     { op: 'set', path: P.boot, data: { owner: 'owner@demo.local', at: Date.now() } },

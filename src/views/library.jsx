@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { NEWER_TEMPLATES } from '../lib/defaults.js';
-import { useApp, Icon, Text, Seg, Empty, Sec, Confirm, toast, arr } from '../ui.jsx';
+import { useApp, Icon, Text, Seg, Empty, Confirm, toast, arr } from '../ui.jsx';
 import { useDoc, useCol, useGroup } from '../lib/hooks.js';
 import { P } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';

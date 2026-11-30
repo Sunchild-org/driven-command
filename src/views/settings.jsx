@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
-import { useApp, Icon, Text, Select, Toggle, Sheet, Empty, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
+import { useApp, Icon, Text, Select, Toggle, Sheet, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { go } from '../lib/hooks.js';
 import { P, saveMember, removeMember, inviteMessage } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, roleName, defaultTypes } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
-import { uid, lower, clean, download, today, openWA, appUrl, plural, teamPeople } from '../lib/util.js';
+import { uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
 

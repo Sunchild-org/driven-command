@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
-import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, Sec, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
+import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
 import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
 import { range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, teamName, sendBundle } from './tasks.jsx';
 import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.jsx';
-import { Review, Finance, Report, TeamNoteForm } from './after.jsx';
+import { Review, Finance, Report } from './after.jsx';
 import { DirectorEvent } from './director.jsx';
 import { Live } from './live.jsx';
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, Select, toast } from '../ui.jsx';
+import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui.jsx';
 import { CalendarButton } from './reminders.jsx';
 import { useCol, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
-import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays, toMin as toMinutes } from '../lib/util.js';
+import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';

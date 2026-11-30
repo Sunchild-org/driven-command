@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Toggle, Seg, Empty, Sec, Confirm, toast, ar
 import { useDoc } from '../lib/hooks.js';
 import { P, savePriv, saveFin, saveProg, checkpoint } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { uid, today, num, sum, money, range, fmtDate, fmtShort, fmtDay, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
+import { uid, today, num, sum, money, range, fmtDate, fmtShort, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
 import { dayLogTiming } from '../lib/plan.js';

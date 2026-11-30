@@ -52,7 +52,7 @@ export function LiveCard({ p: pIn, priv, me, href }) {
         {on ? <span class="livebadge"><i></i>{pl.title ? 'LIVE · ' + pl.title : 'LIVE'}</span> : <span class="badge gold">{pl.title || (s.state === 'done' ? 'Done' : 'Today')}</span>}
       </div>
       {on && <div class="nowbig">{s.now.item}{s.now.who ? <small> · {s.now.who}</small> : null}</div>}
-      {s.state !== 'done' && s.next && <div class="small meta" style="margin-top:8px">Next: {s.next.item}{who(s.next.who) ? ', ' + who(s.next.who) : ''} at {hm(s.next.time)}{inMin(s.until)}</div>}
+      {s.state !== 'done' && s.next && <div class="small meta" style="margin-top:8px">Next: {s.next.item}{who(s.next.who) ? ' · ' + who(s.next.who) : ''} at {hm(s.next.time)}{inMin(s.until)}</div>}
       {on && s.behind >= 5 && <div class="behind">Running {s.behind} min behind</div>}
       {mine.length > 0 && <div class="small meta" style="margin-top:8px">You lead: {mine.map((r) => r.item + ' (' + hm(r.time) + ')').join(', ')}</div>}
     </a>

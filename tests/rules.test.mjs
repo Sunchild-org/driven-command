@@ -58,8 +58,10 @@ await no('director cannot add for someone else', setDoc(doc(d, 'unavailable/u4')
 await ok('director removes own unavailable date', deleteDoc(doc(d, 'unavailable/u1')));
 await no('director cannot remove others unavailable date', deleteDoc(doc(d, 'unavailable/u2')));
 await no('director cannot edit an unavailable date', updateDoc(doc(d, 'unavailable/u3'), { date: '2026-12-09' }));
-await no('leadership cannot read prayer rota while switch off', getDoc(doc(l, 'prayers/s1')));
-await no('leadership blocked while switch off', getDoc(doc(l, 'programmes/p1')));
+await ok('Setman can read the prayer rota', getDoc(doc(l, 'prayers/s1')));
+await ok('Setman can read events', getDoc(doc(l, 'programmes/p1')));
+await no('Setman cannot edit events', updateDoc(doc(l, 'programmes/p1'), { name: 'x' }));
+await no('Setman cannot read finance', getDoc(doc(l, 'programmes/p2/finance/main')));
 await no('stranger reads nothing', getDoc(doc(s, 'settings/main')));
 await no('stranger cannot claim owner after bootstrap', setDoc(doc(s, 'members/stranger@x.com'), { email: 'stranger@x.com', role: 'owner' }));
 await no('director cannot make themselves owner', updateDoc(doc(d, 'members/dir@x.com'), { role: 'owner' }));

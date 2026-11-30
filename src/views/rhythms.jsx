@@ -9,8 +9,8 @@ import { people } from './tasks.jsx';
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function Rhythms({ q }) {
-  const { full, techLead, director, email, name, settings } = useApp();
-  const canUnav = full || director; // leadership view is read-only and has no unavailable dates
+  const { full, techLead, director, doer, email, name, settings } = useApp();
+  const canUnav = full || doer; // directors and Setman mark their own unavailable dates
   const [view, setView] = useState(q.v || 'rota');
   const [mode, setMode] = useState('week');
   const [days, setDays] = useState(14);

@@ -238,6 +238,13 @@ async def main():
         await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(700)
         rec('Leadership: can read events', await pg.locator('.card.tap').count()>=1)
         rec('Leadership: no Live tab', await pg.get_by_text('Live',exact=True).count()==0)
+        rec('Setman: has an Overview tab and a My tasks tab', await pg.locator('nav.nav a',has_text='Overview').count()==1 and await pg.locator('nav.nav a',has_text='My tasks').count()==1)
+        await pg.goto(BASE+'#/mine'); await pg.wait_for_timeout(800)
+        rec('Setman: My tasks page opens like a director', await pg.get_by_text('Hello,').count()==1 and await pg.get_by_text('No access').count()==0)
+        await pg.goto(BASE+'#/rhythms'); await pg.wait_for_timeout(800)
+        rec('Setman: prayer page offers unavailable dates', await pg.get_by_text('Dates you cannot lead').count()>=1)
+        await pg.goto(BASE+'#/settings'); await pg.wait_for_timeout(500)
+        rec('Setman: cannot open Settings', await pg.get_by_text('Leadership view').count()==0 and await pg.locator('h1',has_text='General').count()==0)
         await ctx.close()
         await b.close()
     bad=[r for r in results if not r[1]]

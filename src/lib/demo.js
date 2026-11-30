@@ -8,7 +8,7 @@ export const DEMO_PEOPLE = [
   { uid: 'demo-owner', email: 'owner@demo.local', displayName: 'Demo Owner', role: 'owner' },
   { uid: 'demo-tech', email: 'tech@demo.local', displayName: 'Tolu (Technical director)', role: 'director' },
   { uid: 'demo-music', email: 'music@demo.local', displayName: 'Ada (Music director)', role: 'director' },
-  { uid: 'demo-lead', email: 'setman@demo.local', displayName: 'Setman (leadership view)', role: 'leadership' },
+  { uid: 'demo-lead', email: 'setman@demo.local', displayName: 'Setman', role: 'leadership' },
   { uid: 'demo-co', email: 'co@demo.local', displayName: 'Programmes director (co-owner)', role: 'coowner' }
 ];
 

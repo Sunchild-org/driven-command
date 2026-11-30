@@ -138,7 +138,7 @@ export const ROLES = [
   ['owner', 'Owner'],
   ['coowner', 'Co-owner (full access)'],
   ['director', 'Director or team lead'],
-  ['leadership', 'Leadership (read-only)']
+  ['leadership', 'Setman (director tasks and a read-only overview)']
 ];
 export const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || ['', r])[1];
 

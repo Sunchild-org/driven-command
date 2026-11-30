@@ -5,7 +5,7 @@ import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { today, addDays, range, rel, plural, num } from '../lib/util.js';
 
-/** Read-only view for leadership (CEC, Setman): progress and finished reports. */
+/** Read-only view for leadership (CEC, Setman): progress and finished reports. Setman also has My tasks. */
 export function Overview() {
   const { name } = useApp();
   const t = today();
@@ -24,7 +24,7 @@ export function Overview() {
   return (
     <div>
       <h1>Overview</h1>
-      <p class="mute" style="margin:0">Read-only progress for leadership. Welcome, {name.split(' ')[0]}.</p>
+      <p class="mute" style="margin:0">Read-only progress for Setman. Welcome, {name.split(' ')[0]}.</p>
       <div class="stats">
         <div class="stat"><b>{thisYear.length}</b><span>Events in {yr}</span></div>
         <div class="stat"><b>{reviewed}</b><span>Reviewed</span></div>

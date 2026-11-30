@@ -10,7 +10,7 @@ import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js
 import { getEngine } from '../lib/db.js';
 
 const SECTIONS = [
-  ['general', 'General', 'Name, currency, prayer time, attendance rule, leadership view'],
+  ['general', 'General', 'Name, currency, prayer time, attendance rule'],
   ['people', 'People and access', 'Who can sign in, and what they can see'],
   ['teams', 'Teams', 'Teams, directors, assistants and WhatsApp numbers'],
   ['structure', 'Structure and decisions', 'Reporting lines and decision rights'],
@@ -60,8 +60,6 @@ function General() {
       <Text label="Note" value={pr.note} onSave={(v) => ss({ 'prayer.note': v })} hint="New rota sessions start with this time. Change it whenever the length changes (for example 30 minutes in December)." />
       <Sec title="Attendance" />
       <Text label="Count someone as present after this many minutes" inputMode="numeric" value={settings.attendanceMin} onSave={(v) => ss({ attendanceMin: +v || 0 })} hint="Used when cleaning Meet attendance files. You can change it per import." />
-      <Sec title="Leadership" />
-      <Toggle label="Leadership view" hint="When on, people with the Leadership role (CEC, Setman) can see progress, reports and the year plan, read-only. Never finance." on={!!settings.leadershipView} onChange={(v) => ss({ leadershipView: v })} />
     </div>
   );
 }

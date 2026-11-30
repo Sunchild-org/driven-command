@@ -14,7 +14,7 @@ It replaces the Driven Operations Hub (`Sunchild-org/Operations`). The old Hub s
 | **Prayer** | A seven-day grid (gaps in red, a dot where a lead is unavailable) and a timeline for the chosen day, showing any time nobody covers. Leads mark dates they can't serve. Rota with one host, an optional moderator and any number of leads per session (a 30-minute prayer or a 6-hour one with 24 leads). Plan weeks at once, paste the prayer team's schedule, split time evenly, swap leads. |
 | **Teams** | Directory with WhatsApp and call buttons, each team's tasks across all events, the reporting structure, and decision rights. |
 | **Library** | Lessons pulled from every review, how each event type is run, and message templates. |
-| **Settings** | Everything is editable: teams, people and access, structure, event types and checklists, formats, review areas, prayer time, attendance rule, leadership view, backups. |
+| **Settings** | Everything is editable: teams, people and access, structure, event types and checklists, formats, review areas, prayer time, attendance rule, backups. |
 
 ### Look of the app
 
@@ -25,7 +25,7 @@ Two looks, **Midnight** (dark) and **Daybreak** (light). More → Account → Lo
 - **Owner and co-owners**: everything.
 - **Directors / team leads**: their own and their team's tasks (mark done, flag a problem, add a note), approved events' basics and run order, the year plan, the prayer rota, the dates they cannot serve, and their team's post-event note. Never finance, reviews or other teams' tasks.
 - **Technical lead**: a director who can also set the prayer host and headcount.
-- **Leadership (CEC, Setman)**: read-only progress and reports, only while the owner switches it on.
+- **Setman** (stored as the `leadership` role): everything a director has (My tasks, prayer slots, unavailable dates, session notices) plus an always-on read-only Overview of events, progress and reports. Never finance, and never edits events.
 
 All of this is enforced by `firestore.rules`, not just hidden in the screens.
 
@@ -57,7 +57,7 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 
 ## Demo mode
 
-Until Firebase keys are pasted into `src/config.js`, the app runs in demo mode: sample data on the device only, with a switcher to view as owner, a director, the Technical lead or leadership. Add `?demo` to the URL to force demo mode later.
+Until Firebase keys are pasted into `src/config.js`, the app runs in demo mode: sample data on the device only, with a switcher to view as owner, a director, the Technical lead or Setman. Add `?demo` to the URL to force demo mode later.
 
 ## Setup
 

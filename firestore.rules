@@ -5,7 +5,7 @@ rules_version = '2';
 //   coowner         : events, prayer, tasks, finance and Live; NOT people/roles, settings or deleting events
 //   director        : own tasks (and their team's), approved event basics, prayer rota, their own unavailable dates, their team's review note
 //   techLead        : a director who can also set the prayer host and headcount
-//   leadership      : read-only progress and reports, only while the owner has switched leadership view on
+//   leadership(Setman): read-only progress and reports always; plus own tasks, prayer slots and unavailable dates like a director
 // The finance cross-check is visible to owner and co-owners only.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -24,10 +24,9 @@ service cloud.firestore {
     function isOwner() { return isMember() && role() == 'owner'; }
     function director() { return isMember() && role() == 'director'; }
     function techLead() { return isMember() && me().get('techLead', false) == true; }
-    function leaderOn() {
-      return isMember() && role() == 'leadership'
-        && get(/databases/$(database)/documents/settings/main).data.get('leadershipView', false) == true;
-    }
+    // Setman (stored role 'leadership'): always has the read-only overview, and also acts like a director for own tasks, prayer and notices.
+    function leaderOn() { return isMember() && role() == 'leadership'; }
+    function doer() { return director() || leaderOn(); }
     function myTeams() { return me().get('teamIds', []); }
     // True only inside the one-time batch where the first owner claims the app.
     function claiming() {
@@ -102,7 +101,7 @@ service cloud.firestore {
       allow read: if full() || leaderOn() || (director() && mine());
       allow create, delete: if full();
       allow update: if full()
-        || (director() && mine()
+        || (doer() && mine()
             && onlyChanges(['status', 'flag', 'notes', 'seenAt', 'updatedAt', 'updatedBy'])
             && request.resource.data.status in ['todo', 'doing', 'done', 'blocked']);
     }
@@ -126,13 +125,13 @@ service cloud.firestore {
 
     // Dates a prayer lead cannot serve. Directors add and remove their own; owners and the Technical lead see everyone's.
     match /unavailable/{uid} {
-      allow read: if full() || techLead() || (director() && resource.data.email == myEmail());
+      allow read: if full() || techLead() || (doer() && resource.data.email == myEmail());
       allow create: if full()
-        || (director() && request.resource.data.email == myEmail()
+        || (doer() && request.resource.data.email == myEmail()
             && request.resource.data.keys().hasOnly(['email', 'name', 'date', 'note', 'by', 'createdAt'])
             && request.resource.data.date is string);
       allow update: if full();
-      allow delete: if full() || (director() && resource.data.email == myEmail());
+      allow delete: if full() || (doer() && resource.data.email == myEmail());
     }
   }
 }

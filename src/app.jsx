@@ -89,7 +89,8 @@ function Claim({ user }) {
 const NAV = {
   full: [['today', 'Today', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
   director: [['today', 'My tasks', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
-  leadership: [['today', 'Overview', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
+  // The stored role key stays 'leadership' (existing people keep working); it is shown as Setman.
+  leadership: [['today', 'Overview', 'today'], ['mine', 'My tasks', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
 };
 
 function Shell({ user, member }) {
@@ -100,34 +101,27 @@ function Shell({ user, member }) {
   const isOwner = role === 'owner'; // a co-owner runs events and prayer; people, settings and deleting are the owner's
   const director = role === 'director';
   const leader = role === 'leadership';
-  const leaderOn = leader && settings && settings.leadershipView;
+  const leaderOn = leader; // Setman always has the overview; there is no on/off switch any more
+  const doer = director || leader; // gets tasks, prayer slots and session notices like a director
   const [members] = useCol(full ? 'members' : null);
   const [st, setSt] = useState({ online: true, pending: 0 });
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director
-  const [myTasks] = useCol(director ? 'tasks' : null, [['assigneeEmail', '==', lower(user.email)]]);
-  const fresh = director ? myTasks.filter((t) => t.status !== 'done' && (t.createdAt || 0) > (t.seenAt || 0)).length : 0;
+  const [myTasks] = useCol(director || leader ? 'tasks' : null, [['assigneeEmail', '==', lower(user.email)]]);
+  const fresh = director || leader ? myTasks.filter((t) => t.status !== 'done' && (t.createdAt || 0) > (t.seenAt || 0)).length : 0;
 
   const ctx = useMemo(() => ({
-    user, member, settings: settings || null, role, full, isOwner, director, leader, leaderOn, techLead: !!member.techLead,
+    user, member, settings: settings || null, role, full, isOwner, director, doer, leader, leaderOn, techLead: !!member.techLead,
     members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: member.name || user.displayName || user.email
   }), [user, member, settings, members]);
 
   if (!sOk) return <Splash><p>Loading…</p></Splash>;
   if (!settings) return <Splash><p>Settings could not be loaded. Check your connection and try again.</p><button class="btn" onClick={() => location.reload()}>Retry</button></Splash>;
-  if (leader && !leaderOn) {
-    return (
-      <Splash>
-        <p>The leadership view is switched off at the moment. The Operations Director can switch it on in Settings.</p>
-        {DEMO ? <DemoSwitch user={user} inline /> : <button class="btn" onClick={signOut}>Sign out</button>}
-      </Splash>
-    );
-  }
-
   const [sec, a, b] = route.parts;
   const page = sec || 'today';
   let view;
   if (page === 'today') view = full ? <Today /> : director ? <MyTasks /> : <Overview />;
+  else if (page === 'mine' && leader) view = <MyTasks />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;

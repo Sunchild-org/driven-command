@@ -27,6 +27,7 @@ export const P = {
   task: (id) => 'tasks/' + id,
   prayer: (id) => 'prayers/' + id,
   unav: (id) => 'unavailable/' + id,
+  confirm: (id) => 'confirmations/' + id,
   library: 'library/main'
 };
 

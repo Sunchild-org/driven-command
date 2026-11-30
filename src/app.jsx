@@ -17,6 +17,7 @@ import { Library } from './views/library.jsx';
 import { Settings } from './views/settings.jsx';
 import { More, Account } from './views/more.jsx';
 import { Overview } from './views/overview.jsx';
+import { SessionNotice } from './views/reminders.jsx';
 
 export function App() {
   const [user, setUser] = useState(undefined);
@@ -151,7 +152,7 @@ function Shell({ user, member }) {
         <span class="pill" data-s={syncState} title={syncText}><i />{syncText}</span>
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
-      <main>{view}</main>
+      <main><SessionNotice />{view}</main>
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>

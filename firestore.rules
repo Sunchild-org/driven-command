@@ -114,6 +114,16 @@ service cloud.firestore {
         || (techLead() && onlyChanges(['host', 'headcount', 'updatedAt', 'updatedBy']));
     }
 
+    // "I'm ready" / "Can't make it" answers. A person writes and reads only their own; owners and co-owners see everyone's.
+    match /confirmations/{cid} {
+      allow read: if full() || (isMember() && resource.data.email == myEmail());
+      allow create, update: if full()
+        || (isMember() && request.resource.data.email == myEmail()
+            && request.resource.data.keys().hasOnly(['email', 'name', 'progId', 'date', 'itemId', 'item', 'status', 'at'])
+            && request.resource.data.status in ['ready', 'cant']);
+      allow delete: if full();
+    }
+
     // Dates a prayer lead cannot serve. Directors add and remove their own; owners and the Technical lead see everyone's.
     match /unavailable/{uid} {
       allow read: if full() || techLead() || (director() && resource.data.email == myEmail());

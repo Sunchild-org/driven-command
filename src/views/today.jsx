@@ -6,6 +6,7 @@ import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA, toMin, hm } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
+import { OwnerReminders } from './reminders.jsx';
 
 export function Today() {
   const { name, settings, members, full } = useApp();
@@ -55,6 +56,7 @@ export function Today() {
       </div>
 
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
+      <OwnerReminders />
 
       <Sec title="Needs you" count={needs.length || null} />
       {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (

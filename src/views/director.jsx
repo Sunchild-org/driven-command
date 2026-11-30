@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, Select, toast } from '../ui.jsx';
+import { CalendarButton } from './reminders.jsx';
 import { useCol, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
 import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays, toMin as toMinutes } from '../lib/util.js';
@@ -58,6 +59,8 @@ export function MyTasks() {
   return (
     <div>
       <h1 class="greet">Hello, {clean(name).split(' ')[0]}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
+
+      <CalendarButton />
 
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>

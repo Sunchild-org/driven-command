@@ -3,7 +3,8 @@ import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames, stageOf } from '../lib/util.js';
+import { getDoc, patchDoc, DELETE } from '../lib/db.js';
+import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames, stageOf, coverKey } from '../lib/util.js';
 import { todayItems, clockMins, eventDates } from '../lib/plan.js';
 import { isMeIn } from './during.jsx';
 import { people } from './tasks.jsx';
@@ -84,6 +85,42 @@ export function SessionNotice() {
     </div>
   );
 }
+/** For directors and Setman: someone cannot make a session that starts within the hour, and the first person to tap takes it. */
+export function CoverNotice() {
+  const { email, names } = useApp();
+  const { progs } = useWorld();
+  const [cants] = useCol('confirmations', [['status', '==', 'cant']]);
+  const now = useNow(30000);
+  const [busy, setBusy] = useState(false);
+  const sessions = sessionsFrom(progs, [], 1).filter((s) => s.kind === 'event' && s.at - now <= 3600e3 && s.at - now > -60e3);
+  const hits = [];
+  cants.filter((c) => lower(c.email) !== email).forEach((c) => {
+    const s = sessions.find((x) => x.progId === c.progId && x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+    if (s && !isMeIn(s.who, names) && !hits.some((h) => h.s.key === s.key)) hits.push({ c, s });
+  });
+  if (!hits.length) return null;
+  const take = async (h) => {
+    if (busy) return; setBusy(true);
+    try {
+      const fresh = await getDoc(P.prog(h.s.progId));
+      const covers = (fresh && fresh.covers) || {};
+      const key = coverKey(h.s.date, h.s.itemId, h.s.who);
+      if (covers[key]) { toast('Already taken by ' + covers[key].name + '.', true); return; }
+      await patchDoc(P.prog(h.s.progId), { covers: { ...covers, [key]: { from: h.s.who, name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event } } });
+      toast('You are now leading ' + h.s.title + '.');
+    } catch (e) { toast('Someone else may have taken it first. Check again.', true); } finally { setBusy(false); }
+  };
+  return hits.slice(0, 2).map((h) => (
+    <div class="snotice cover" key={h.s.key}>
+      <div class="row" style="align-items:flex-start">
+        <Icon n="bell" />
+        <span class="grow"><b>{h.s.who} can't make it</b><div class="small">{h.s.title} · {h.s.time ? hm(h.s.time) + ' · ' : ''}{until(Math.max(0, h.s.at - now))}. First to tap leads it.</div></span>
+      </div>
+      <div class="btns" style="margin-top:8px"><button class="btn sm pri" disabled={busy} onClick={() => take(h)}>I'll take it</button></div>
+    </div>
+  ));
+}
+
 const dkey = (s, lv) => 'dc-n-' + s.key + '-' + lv;
 const dismissed = (s, lv) => { try { return localStorage.getItem(dkey(s, lv)) === '1'; } catch (e) { return false; } };
 const dismiss = (s, lv) => { try { localStorage.setItem(dkey(s, lv), '1'); } catch (e) { /* private mode */ } };
@@ -104,7 +141,11 @@ export function OwnerReminders() {
   const sentStage = (s) => { const info = (prog(s) && prog(s).dayInfo && prog(s).dayInfo[s.date]) || {}; const v = info.sent && info.sent[lower(s.who)]; return v === true ? 12 : v || (info.reminded ? 12 : null); };
   const dueStage = (s) => stageOf(s.at - now);
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone; });
-  if (!cant.length && !notReady.length && !unsent.length) return null;
+  const covered = [];
+  progs.forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, progId: p.id }); }));
+  covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const undo = (c) => patchDoc(P.prog(c.progId), { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
+  if (!cant.length && !notReady.length && !unsent.length && !covered.length) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
@@ -119,6 +160,7 @@ export function OwnerReminders() {
   );
   return (
     <div style="margin-top:14px">
+      {covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is leading {c.item}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
       {cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
       {unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
       {notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}

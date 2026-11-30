@@ -183,3 +183,13 @@ export const isMeIn = (who, name) => {
 
 /** The owner's "send a reminder" prompts come at 12 hours, 3 hours and 1 hour before a person's session. Returns 12, 3 or 1, or null when it is still more than 12 hours away. */
 export const stageOf = (ms) => (ms <= 3600e3 ? 1 : ms <= 3 * 3600e3 ? 3 : ms <= 12 * 3600e3 ? 12 : null);
+
+/** When someone cannot make a session and another director takes it, the cover is saved on the event as covers[key] = { from, name, ... }. */
+export const coverKey = (date, itemId, from) => date + '_' + itemId + '_' + lower(from).replace(/[^a-z0-9]/g, '');
+/** Swap the person who cannot make it for the one covering, in the "who leads it" text of one run-order item. */
+export const withCover = (who, covers, date, itemId) => {
+  if (!covers || !who) return who;
+  const names = splitNames(who);
+  const out = names.map((n) => { const c = covers[coverKey(date, itemId, n)]; return c && c.name ? c.name : n; });
+  return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(', ') : who;
+};

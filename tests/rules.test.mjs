@@ -35,6 +35,14 @@ await ok('owner reads finance', getDoc(doc(o, 'programmes/p2/finance/main')));
 await no('director cannot read finance', getDoc(doc(d, 'programmes/p2/finance/main')));
 await no('director cannot read private', getDoc(doc(d, 'programmes/p2/private/main')));
 await ok('director reads approved event', getDoc(doc(d, 'programmes/p2')));
+// covering a session someone cannot make: add only, first one wins, nothing else changes
+const cov = (k, who) => ({ [k]: { from: 'Ada', name: who, email: who + '@x.com', at: 1, item: 'Closing', date: '2026-12-01', itemId: 'i1' } });
+await ok('director may add a cover to an approved event', updateDoc(doc(d, 'programmes/p2'), { covers: cov('k1', 'dir') }));
+await no('a second director cannot replace that cover', updateDoc(doc(as('tech@x.com'), 'programmes/p2'), { covers: cov('k1', 'tech') }));
+await no('a director cannot change other fields of an event', updateDoc(doc(d, 'programmes/p2'), { name: 'Hacked' }));
+await no('a director cannot add a cover to an idea', updateDoc(doc(d, 'programmes/p1'), { covers: cov('k2', 'dir') }));
+await ok('a director can read the cannot-make-it answers', getDocs(query(collection(d, 'confirmations'), where('status', '==', 'cant'))));
+await no('a director cannot read every answer', getDocs(collection(d, 'confirmations')));
 await no('director cannot read idea', getDoc(doc(d, 'programmes/p1')));
 await ok('director queries published events', getDocs(query(collection(d, 'programmes'), where('published', '==', true))));
 await ok('director reads own task', getDoc(doc(d, 'tasks/a')));

@@ -66,7 +66,13 @@ service cloud.firestore {
 
     match /programmes/{pid} {
       allow read: if full() || leaderOn() || (director() && resource.data.published == true);
-      allow create, update: if full();
+      allow create: if full();
+      // A director or Setman may only ADD a cover (covers.<key>) to a published event: nothing else changes and no existing cover is touched, so the first to take it keeps it.
+      allow update: if full() || (doer() && resource.data.get('published', false) == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['covers'])
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).addedKeys().size() == 1
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).changedKeys().size() == 0
+        && request.resource.data.covers.diff(resource.data.get('covers', {})).removedKeys().size() == 0);
       allow delete: if isOwner(); // deleting an event is the owner's
 
       match /private/{doc} {
@@ -115,7 +121,8 @@ service cloud.firestore {
 
     // "I'm ready" / "Can't make it" answers. A person writes and reads only their own; owners and co-owners see everyone's.
     match /confirmations/{cid} {
-      allow read: if full() || (isMember() && resource.data.email == myEmail());
+      // a director or Setman may read the "can't make it" answers so they can offer to cover the session (the query must ask for status == 'cant')
+      allow read: if full() || (isMember() && resource.data.email == myEmail()) || (doer() && resource.data.status == 'cant');
       allow create, update: if full()
         || (isMember() && request.resource.data.email == myEmail()
             && request.resource.data.keys().hasOnly(['email', 'name', 'progId', 'date', 'itemId', 'item', 'status', 'at'])

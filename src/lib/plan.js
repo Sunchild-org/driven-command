@@ -1,4 +1,4 @@
-import { uid, clean, addDays, daysBetween, iso } from './util.js';
+import { uid, clean, addDays, daysBetween, iso, withCover, toMin, fromMin } from './util.js';
 
 /*
   The plan for one date of a programme.
@@ -48,7 +48,7 @@ export function planFor(prog, priv, date) {
     base = d ? d.sessions.filter((s) => clean(s.title)).map((s) => ({ id: s.pid || s.id, time: s.ps, end: s.pe, item: s.title, who: s.who })) : [];
     src = 'daylog';
   }
-  let items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: lead[r.id] ? lead[r.id] : r.who || '', usualWho: r.who || '' }));
+  let items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: withCover(lead[r.id] ? lead[r.id] : r.who || '', prog.covers, date, r.id), usualWho: r.who || '' }));
   const pr = prayerItems(prog.linkedPrayer, date);
   if (pr.length) items = mergePrayer(items, pr);
   /* A title typed for the date (e.g. Prayerthon), else the special day's name. */
@@ -82,14 +82,13 @@ export function patchSession(days, date, itemId, patch) {
 }
 
 /* ---- changing the order of a day while it runs ---- */
-import { toMin, fromMin } from './util.js';
 
 /** Today's list: the plan, unless Live mode has adjusted it for today. */
 export function todayItems(prog, priv, date) {
   const p = planFor(prog, priv, date);
   /* the owner's own live data, or the board the owner shares with directors */
   const lv = priv && priv.live && priv.live.date === date ? priv.live : prog && prog.board && prog.board.date === date ? prog.board : null;
-  if (lv && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)), adjusted: true };
+  if (lv && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)).map((r) => ({ ...r, who: withCover(r.who, prog.covers, date, r.id) })), adjusted: true };
   return { ...p, adjusted: false };
 }
 

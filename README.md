@@ -46,6 +46,8 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 - **Live mode fills the Day log** with real start and end times as you tap, plus a "Led by someone else" button.
 - **Today**: a Live card on event days, a "Then:" line, and a warning when someone on the prayer rota is unavailable. Directors get a "happening today" card.
 - **Opens with no signal**: a service worker (`public/sw.js`) keeps the app's files on the phone. Bump `CACHE` in it if you ever need to force a clean reload.
+- **Cover for a session**: when a leader taps "Can't make it", only the owner sees it at first. From one hour before the session, every director and Setman gets a banner with "I'll take it"; the first tap becomes the leader (saved as `covers` on the event) and the owner can undo it. Needs the updated `firestore.rules` published.
+- **Owner reminders**: the owner is prompted to message each leader 12 hours, 3 hours and 1 hour before their session.
 - **Lighter loading**: Today, Teams and Overview read only open or recent tasks and recent events.
 - **Old Hub import** turns a several-day event's sessions into a usual day, special days and leaders.
 - **Day titles** (type "Prayerthon" for any day), **end times** per session, and **Started on time / Set start time** in Live mode.

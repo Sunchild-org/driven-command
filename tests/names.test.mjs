@@ -1,6 +1,6 @@
 globalThis.location = { hash: '', search: '' }; globalThis.addEventListener = () => {}; globalThis.document = { addEventListener() {} };
 const { isMeIn } = await import('../src/lib/util.js');
-const { splitNames, stageOf } = await import('../src/lib/util.js');
+const { splitNames, stageOf, withCover, coverKey } = await import('../src/lib/util.js');
 let bad = 0; const t = (n, ok) => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n); };
 t('splits a list of leaders', JSON.stringify(splitNames('Julius, Fagoyinbo Temitayo & Ada')) === JSON.stringify(['Julius', 'Fagoyinbo Temitayo', 'Ada']));
 t('a first name matches the full name', isMeIn('Ada', 'Ada Obi'));
@@ -14,4 +14,8 @@ t('empty names match nobody', !isMeIn('', 'Ada') && !isMeIn('Ada', ''));
 t('a list of names: any of them can match', isMeIn('Ada Obi', ['Samson A.', 'Ada Obi']) && !isMeIn('Ada Bello', ['Samson A.', 'Ada Obi']));
 const H = 3600e3;
 t('reminder stages: 12h, 3h, 1h', stageOf(13 * H) === null && stageOf(12 * H) === 12 && stageOf(5 * H) === 12 && stageOf(3 * H) === 3 && stageOf(2 * H) === 3 && stageOf(H) === 1 && stageOf(10 * 60e3) === 1);
+const cv = { [coverKey('2026-12-01', 'i1', 'Ada')]: { name: 'Tolu', from: 'Ada' } };
+t('a cover swaps only the person who cannot make it', withCover('Secretariat, Ada', cv, '2026-12-01', 'i1') === 'Secretariat, Tolu');
+t('a cover is for one session and one day only', withCover('Ada', cv, '2026-12-02', 'i1') === 'Ada' && withCover('Ada', cv, '2026-12-01', 'i2') === 'Ada');
+t('no covers changes nothing', withCover('Ada', undefined, '2026-12-01', 'i1') === 'Ada');
 process.exit(bad ? 1 : 0);

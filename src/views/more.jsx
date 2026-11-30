@@ -1,14 +1,14 @@
 import { useApp, Icon, Seg } from '../ui.jsx';
 import { signOut } from '../lib/auth.js';
-import { roleLabel } from '../lib/defaults.js';
+import { roleName } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
 import { THEME_CHOICES, getChoice, setChoice, resolve } from '../lib/theme.js';
 import { useState } from 'preact/hooks';
 
 export function More() {
-  const { full, isOwner } = useApp();
+  const { full, isOwner, settings } = useApp();
   const items = [
-    ...(full ? [['overview', 'Overview', 'Progress and reports, the way Setman sees them', 'chart']] : []),
+    ...(full ? [['overview', 'Overview', 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them', 'chart']] : []),
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),
@@ -44,7 +44,7 @@ export function Account() {
       <div class="card" style="margin-top:12px">
         <dl class="kv">
           <dt>Email</dt><dd>{user.email}</dd>
-          <dt>Role</dt><dd>{roleLabel(member.role)}{member.techLead ? ' · Technical lead' : ''}</dd>
+          <dt>Role</dt><dd>{roleName(member.role, settings)}{member.techLead ? ' · Technical lead' : ''}</dd>
           {teams.length > 0 && <><dt>Teams</dt><dd>{teams.join(', ')}</dd></>}
           {member.phone && <><dt>WhatsApp</dt><dd>{member.phone}</dd></>}
         </dl>

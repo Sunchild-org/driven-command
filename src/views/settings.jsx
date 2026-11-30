@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Toggle, Sheet, Empty, Sec, Confirm, toast, 
 import { go } from '../lib/hooks.js';
 import { P, saveMember, removeMember, inviteMessage } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { ROLES, roleLabel, defaultTypes } from '../lib/defaults.js';
+import { ROLES, roleLabel, roleName, defaultTypes } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
 import { uid, lower, clean, download, today, openWA, appUrl, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
@@ -58,6 +58,11 @@ function General() {
         <Text label="Ends" type="time" value={pr.end} onSave={(v) => ss({ 'prayer.end': v })} />
       </div>
       <Text label="Note" value={pr.note} onSave={(v) => ss({ 'prayer.note': v })} hint="New rota sessions start with this time. Change it whenever the length changes (for example 30 minutes in December)." />
+      <Sec title="Role names" />
+      <p class="small mute" style="margin-top:-6px">Call each role what your community calls it. The new name shows everywhere. Leave empty to keep the standard name.</p>
+      {ROLES.map(([k, std]) => <Text label={std + ' role'} value={(settings.roleNames || {})[k] || ''} placeholder={std} onSave={(v) => ss({ ['roleNames.' + k]: v.trim() })} />)}
+      <Sec title="Event reviews" />
+      <Select label="Rating scale" value={String(settings.ratingMax || 5)} onSave={(v) => ss({ ratingMax: +v })} options={[['3', '1 to 3'], ['5', '1 to 5'], ['10', '1 to 10']]} hint="Used for the areas rated after each event. Past reviews keep the numbers they were given." />
       <Sec title="Attendance" />
       <Text label="Count someone as present after this many minutes" inputMode="numeric" value={settings.attendanceMin} onSave={(v) => ss({ attendanceMin: +v || 0 })} hint="Used when cleaning Meet attendance files. You can change it per import." />
     </div>
@@ -80,7 +85,7 @@ function People() {
       <div class="list">{sorted.map((m) => (
         <button class="li" onClick={() => setEdit(m)}>
           <span class="grow"><span class="t">{m.name || m.email}{m.email === me ? ' (you)' : ''}</span>
-            <div class="s">{roleLabel(m.role)}{m.techLead ? ' · Technical lead' : ''}{(m.teamIds || []).length ? ' · ' + m.teamIds.map((id) => (settings.teams.find((t) => t.id === id) || {}).name).filter(Boolean).join(', ') : ''}</div>
+            <div class="s">{roleName(m.role, settings)}{m.techLead ? ' · Technical lead' : ''}{(m.teamIds || []).length ? ' · ' + m.teamIds.map((id) => (settings.teams.find((t) => t.id === id) || {}).name).filter(Boolean).join(', ') : ''}</div>
             <div class="s">{m.email}</div></span>
           {m.active === false && <span class="badge">Paused</span>}
           <span class="chev"><Icon n="chev" /></span>
@@ -115,7 +120,7 @@ function MemberSheet({ m, myRole, me, onClose }) {
   const self = f.email === me;
   const ownerRec = f.role === 'owner';
   const canEdit = !ownerRec || myRole === 'owner';
-  const roles = ROLES.filter(([k]) => k !== 'owner' || ownerRec);
+  const roles = ROLES.filter(([k]) => k !== 'owner' || ownerRec).map(([k]) => [k, roleLabel(k, settings)]);
   const tech = settings.teams.find((t) => lower(t.name) === 'technical');
   const invite = () => openWA(f.phone, inviteMessage(settings, { name: f.name, email: f.email }));
   return (
@@ -124,8 +129,8 @@ function MemberSheet({ m, myRole, me, onClose }) {
       <Text label="Name" value={f.name} onSave={(v) => up({ name: v })} />
       <Text label="WhatsApp number" type="tel" value={f.phone} onSave={(v) => up({ phone: v })} hint="Used for one-tap task messages. 080… numbers are fine." />
       <Select label="Role" value={f.role} disabled={!canEdit || self} onSave={(v) => up({ role: v })} options={roles} />
-      {(f.role === 'director') && (<>
-        <label class="f">Teams they lead (they see these teams' tasks)</label>
+      {(f.role === 'director' || f.role === 'leadership') && (<>
+        <label class="f">Their teams (they see these teams' tasks)</label>
         <div class="chips" style="margin-top:-6px">{settings.teams.map((t) => (
           <button class={'chip' + ((f.teamIds || []).includes(t.id) ? ' on' : '')} onClick={() => up({ teamIds: (f.teamIds || []).includes(t.id) ? f.teamIds.filter((x) => x !== t.id) : [...(f.teamIds || []), t.id] })}>{t.name}</button>
         ))}</div>
@@ -238,10 +243,10 @@ function StructureEdit() {
       ))}
       <div class="btns"><button class="btn" onClick={() => save([...st, { id: uid(), name: 'New part', note: '', reportsTo: '' }])}>+ Add</button></div>
       <Sec title="Decision rights" />
-      <p class="small mute" style="margin-top:-4px">One decision per line. Confirm these with the Setman.</p>
+      <p class="small mute" style="margin-top:-4px">One decision per line. Confirm these with the {roleName('leadership', settings)}.</p>
       <Text label="Operations decides alone" multiline value={d.alone} onSave={(v) => ss({ 'decisions.alone': v })} />
       <Text label="Needs the CEC" multiline value={d.cec} onSave={(v) => ss({ 'decisions.cec': v })} />
-      <Text label="Needs the Setman" multiline value={d.setman} onSave={(v) => ss({ 'decisions.setman': v })} />
+      <Text label={'Needs the ' + roleName('leadership', settings)} multiline value={d.setman} onSave={(v) => ss({ 'decisions.setman': v })} />
     </div>
   );
 }

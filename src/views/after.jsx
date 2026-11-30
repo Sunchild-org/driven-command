@@ -12,6 +12,8 @@ import { dayLogTiming } from '../lib/plan.js';
 export function Review({ prog, priv, notes, tasks, readOnly }) {
   const timing = dayLogTiming(priv);
   const { settings } = useApp();
+  /* a review keeps the scale it was rated on, even if the scale is changed later */
+  const max = priv && priv.review && priv.review.ratingMax ? priv.review.ratingMax : (priv && priv.review && Object.values(priv.review.ratings || {}).some(Boolean) ? 5 : settings.ratingMax || 5);
   const rv = priv.review || {};
   const s = (k) => (v) => savePriv(prog.id, { ['review.' + k]: v });
   const involved = settings.teams.filter((t) => tasks.some((x) => x.teamId === t.id));
@@ -60,13 +62,13 @@ export function Review({ prog, priv, notes, tasks, readOnly }) {
           <Select label="Ended on time?" value={rv.end} onSave={s('end')} options={[['', 'Choose'], 'Yes', 'No']} />
         </div>
         {(rv.start === 'No' || rv.end === 'No') && <Text label="By how long, and why?" multiline value={rv.late} onSave={s('late')} />}
-        <h3>Ratings (1 to 5)</h3>
+        <h3>Ratings (1 to {max})</h3>
         <div class="card" style="padding:4px 14px">
           {settings.reviewAreas.map((a) => (
             <div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
               <span class="grow small">{a.name}</span>
-              <span class="row" style="gap:4px">{[1, 2, 3, 4, 5].map((n) => (
-                <button class={'chip' + (+ratings[a.id] === n ? ' on' : '')} style="min-width:36px;justify-content:center;padding:6px" onClick={() => s('ratings.' + a.id)(+ratings[a.id] === n ? 0 : n)} aria-label={a.name + ' ' + n}>{n}</button>
+              <span class="row" style="gap:4px">{Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+                <button class={'chip' + (+ratings[a.id] === n ? ' on' : '')} style="min-width:36px;justify-content:center;padding:6px" onClick={() => { if (!rv.ratingMax) s('ratingMax')(max); s('ratings.' + a.id)(+ratings[a.id] === n ? 0 : n); }} aria-label={a.name + ' ' + n}>{n}</button>
               ))}</span>
             </div>
           ))}
@@ -362,7 +364,7 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
         )}
         {ratings.length > 0 && (
           <div class="r-sec"><h2>Ratings</h2>
-            <table><tbody>{ratings.map((a) => <tr><td>{a.name}</td><td class="n">{rv.ratings[a.id]} / 5</td></tr>)}</tbody></table></div>
+            <table><tbody>{ratings.map((a) => <tr><td>{a.name}</td><td class="n">{rv.ratings[a.id]} / {rv.ratingMax || 5}</td></tr>)}</tbody></table></div>
         )}
         {(lines(rv.keep).length > 0 || lines(rv.change).length > 0) && (
           <div class="r-sec"><h2>Lessons</h2>

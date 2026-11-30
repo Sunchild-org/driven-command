@@ -85,8 +85,13 @@ export const defaultTypes = () => [
   { id: 'online-day', name: 'One-day online', format: 'Online', series: false, checklist: phases('') },
   { id: 'physical-day', name: 'One-day physical', format: 'Physical', series: false, checklist: phases('') },
   { id: 'camp', name: 'Multi-day camp', format: 'Physical', series: false, checklist: phases('camp') },
-  { id: 'marathon', name: 'Prayer marathon', format: 'Online', series: false, checklist: phases('marathon') }
+  { id: 'marathon', name: 'Prayer marathon', format: 'Online', series: false, checklist: phases('marathon') },
+  quickType()
 ];
+/** A small event with no checklist: a meeting, a hangout, a one-off. */
+function quickType() { return { id: 'quick', name: 'Quick event', format: 'Physical', series: false, checklist: [] }; }
+/** Event types added after the first version. Owners get any they do not have yet. */
+export const NEWER_TYPES = () => [quickType()];
 
 export const defaultSettings = () => ({
   org: 'Driven Ecclesia',
@@ -107,6 +112,8 @@ export const defaultSettings = () => ({
   reviewAreas: ['Preparation and planning', 'Communication between teams', 'Delivery on the day', 'Documentation', 'Member care', 'Participant satisfaction'].map((n) => ({ id: uid(), name: n })),
   prayer: { start: '05:00', end: '05:30', note: 'Daily prayer (30 minutes in December, one hour normally)' },
   attendanceMin: 10,
+  roleNames: {},
+  ratingMax: 5,
   leadershipView: false,
   templates: [
     { id: uid(), name: 'New task', text: 'Hi {name}, you have a new task for {event} ({date}):\n\n• {task}\nDue: {due}\n\nSee it in Driven Command: {link}' },
@@ -136,11 +143,14 @@ export const taskStatusLabel = (s) => (TASK_STATUS.find((x) => x[0] === s) || ['
 
 export const ROLES = [
   ['owner', 'Owner'],
-  ['coowner', 'Co-owner (full access)'],
-  ['director', 'Director or team lead'],
-  ['leadership', 'Setman (director tasks and a read-only overview)']
+  ['coowner', 'Co-owner'],
+  ['director', 'Director'],
+  ['leadership', 'Setman']
 ];
-export const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || ['', r])[1];
+const ROLE_NOTE = { owner: 'everything', coowner: 'full access except people, settings and deleting events', director: 'own and team tasks, prayer, notices', leadership: 'director tools plus a read-only overview' };
+/** The name shown for a role. The owner can rename these in Settings → General; the stored role never changes. */
+export const roleName = (r, settings) => { const c = settings && settings.roleNames && settings.roleNames[r]; return (c && c.trim()) || (ROLES.find((x) => x[0] === r) || ['', r])[1]; };
+export const roleLabel = (r, settings) => roleName(r, settings) + (ROLE_NOTE[r] ? ' (' + ROLE_NOTE[r] + ')' : '');
 
 /** Build a programme's checklist from its type's template, dropping physical items for online events. */
 export const buildChecklist = (type, format) =>

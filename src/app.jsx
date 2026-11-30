@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
-import { NEWER_TEMPLATES } from './lib/defaults.js';
+import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useRoute, go } from './lib/hooks.js';
 import { P, claimOwnership } from './lib/model.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
@@ -108,9 +108,17 @@ function Shell({ user, member }) {
   // the owner's settings get any standard messages added in newer versions (Session reminder, Invite), so they are always in Library → Messages
   useEffect(() => {
     if (!isOwner || !settings || !Array.isArray(settings.templates)) return;
-    const missing = NEWER_TEMPLATES.filter((n) => !settings.templates.some((t) => t.name === n.name));
-    if (missing.length) patchDoc(P.settings, { templates: [...settings.templates, ...missing.map((m) => ({ id: uid(), ...m }))] });
+    const seen = settings.templatesSeen || [];
+    const missing = NEWER_TEMPLATES.filter((n) => !seen.includes(n.name) && !settings.templates.some((t) => t.name === n.name));
+    if (missing.length || NEWER_TEMPLATES.some((n) => !seen.includes(n.name))) patchDoc(P.settings, { templates: [...settings.templates, ...missing.map((m) => ({ id: uid(), ...m }))], templatesSeen: [...new Set([...seen, ...NEWER_TEMPLATES.map((n) => n.name)])] });
   }, [isOwner, settings && settings.templates && settings.templates.length]);
+  // and the event types added later (Quick event)
+  useEffect(() => {
+    if (!isOwner || !settings || !Array.isArray(settings.types)) return;
+    const seen = settings.typesSeen || [];
+    const missing = NEWER_TYPES().filter((n) => !seen.includes(n.id) && !settings.types.some((t) => t.id === n.id));
+    if (missing.length || NEWER_TYPES().some((n) => !seen.includes(n.id))) patchDoc(P.settings, { types: [...settings.types, ...missing], typesSeen: [...new Set([...seen, ...NEWER_TYPES().map((n) => n.id)])] });
+  }, [isOwner, settings && settings.types && settings.types.length]);
   const [st, setSt] = useState({ online: true, pending: 0 });
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director

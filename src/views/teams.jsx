@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, Seg } from '../ui.jsx';
+import { roleName } from '../lib/defaults.js';
 import { useCol, useOpenTasks, go } from '../lib/hooks.js';
 import { today, lower, waLink, plural, teamPeople, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
@@ -66,10 +67,10 @@ function Decisions() {
   );
   return (
     <div style="margin-top:12px">
-      <p class="small mute">What Operations can decide alone, and what needs approval. Agree this with the Setman while the restructuring settles.</p>
+      <p class="small mute">What Operations can decide alone, and what needs approval. Agree this with the {roleName('leadership', settings)} while the restructuring settles.</p>
       <L title="Operations decides alone" text={d.alone} />
       <L title="Needs the CEC" text={d.cec} />
-      <L title="Needs the Setman" text={d.setman} />
+      <L title={'Needs the ' + roleName('leadership', settings)} text={d.setman} />
       {isOwner && <div class="btns"><a class="btn sm" href="#/settings/structure">Edit</a></div>}
     </div>
   );

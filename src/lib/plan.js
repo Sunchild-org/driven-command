@@ -19,6 +19,23 @@ export const eventDates = (p, cap = 60) => {
   return Array.from({ length: n }, (_, i) => addDays(p.start, i));
 };
 
+/** Prayer-rota sessions that belong to this event become run-order items: one per lead, or one for the session. */
+export function prayerItems(sessions, date) {
+  return (sessions || []).filter((s) => s.date === date).sort((a, b) => (a.start || '').localeCompare(b.start || '')).flatMap((s) => {
+    const title = clean(s.title) || 'Prayer';
+    const leads = (s.leads || []).filter((l) => clean(l.name));
+    if (!leads.length) return [{ id: 'pr-' + s.id, time: s.start || '', end: s.end || '', item: title, who: clean(s.host) || clean(s.moderator) || '', usualWho: '', prayer: true, sid: s.id }];
+    return leads.map((l, i) => ({ id: 'pr-' + s.id + '-' + (l.id || i), time: l.start || s.start || '', end: l.end || '', item: title, who: l.name, usualWho: l.name, prayer: true, sid: s.id }));
+  });
+}
+const after4 = (t) => { const m = toMin(t); return m == null ? 1e9 : m < 240 ? m + 1440 : m; };
+/** Put prayer items into the day in time order. A plan item that is the same prayer session (named prayer, same start) is replaced. */
+function mergePrayer(items, pr) {
+  const starts = new Set(pr.map((x) => x.time));
+  const keep = items.filter((r) => !(/prayer/i.test(r.item) && starts.has(r.time)));
+  return [...keep, ...pr].map((r, i) => ({ r, i })).sort((a, b) => after4(a.r.time) - after4(b.r.time) || a.i - b.i).map((x) => x.r);
+}
+
 export function planFor(prog, priv, date) {
   const lead = (prog.leaders && prog.leaders[date]) || {};
   const special = (prog.specialDays || []).find((s) => s.date === date);
@@ -31,7 +48,9 @@ export function planFor(prog, priv, date) {
     base = d ? d.sessions.filter((s) => clean(s.title)).map((s) => ({ id: s.pid || s.id, time: s.ps, end: s.pe, item: s.title, who: s.who })) : [];
     src = 'daylog';
   }
-  const items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: lead[r.id] ? lead[r.id] : r.who || '', usualWho: r.who || '' }));
+  let items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: lead[r.id] ? lead[r.id] : r.who || '', usualWho: r.who || '' }));
+  const pr = prayerItems(prog.linkedPrayer, date);
+  if (pr.length) items = mergePrayer(items, pr);
   /* A title typed for the date (e.g. Prayerthon), else the special day's name. */
   const title = clean((prog.dayTitles && prog.dayTitles[date]) || (special && special.label) || '');
   return { items, src, special, title };

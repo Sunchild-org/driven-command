@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, RowTools, Text } from '../ui.jsx';
 import { savePriv, saveBoard } from '../lib/model.js';
+import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 import { todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
@@ -26,7 +27,8 @@ const clock = (secs) => {
   return (h ? h + ':' + pad(m) : m) + ':' + pad(x);
 };
 
-export function Live({ prog, priv, readOnly, me }) {
+export function Live({ prog: progIn, priv, readOnly, me }) {
+  const prog = useLinkedPrayer(progIn);
   const { name } = useApp();
   const t = liveDate(prog, priv); // still yesterday in the small hours of a night programme
   const plan = todayItems(prog, priv, t);
@@ -42,9 +44,9 @@ export function Live({ prog, priv, readOnly, me }) {
   }, []);
 
   /* Saving can also write into the Day log, so the log fills itself while the day runs. */
-  const save = (patch, days) => {
+  const save = (patch, days, extra) => {
     const next = { ...live, ...patch };
-    const p = savePriv(prog.id, days ? { live: next, days } : { live: next });
+    const p = savePriv(prog.id, { live: next, ...(days ? { days } : {}), ...(extra || {}) });
     /* share the running order with directors: only when something differs from the plan or has started */
     const base = planFor(prog, priv, t).items;
     const cur = Array.isArray(next.items) ? next.items : base;
@@ -56,6 +58,13 @@ export function Live({ prog, priv, readOnly, me }) {
   const dayLabel = () => {
     const d = (priv.days || []).find((x) => x.date === t);
     return d ? d.label : 'Day ' + (Math.round((new Date(t) - new Date(prog.start || t)) / 864e5) + 1);
+  };
+  /* a headcount taken in Live also becomes that day's attendance record (the highest number of the day), so the Report sees it */
+  const saveCounts = (c) => {
+    const peakN = Math.max(0, ...c.map((x) => num(x.n)));
+    const rec = { id: 'live-' + t, label: dayLabel(), date: t, total: String(peakN), peak: String(peakN), source: 'Headcount', from: 'live' };
+    const rest = (priv.attendance || []).filter((a) => a.id !== rec.id);
+    save({ counts: c }, null, { attendance: peakN > 0 ? [...rest, rec].sort((a, b) => (a.date || '').localeCompare(b.date || '')) : rest });
   };
   /* the log holds every planned item (even ones removed today) plus anything added today */
   const logItems = () => { const base = planFor(prog, priv, t).items; const cur = new Map(items.map((r) => [r.id, r])); return [...base.map((r) => cur.get(r.id) || r), ...items.filter((r) => !base.some((x) => x.id === r.id))]; };
@@ -236,7 +245,7 @@ export function Live({ prog, priv, readOnly, me }) {
       {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} cur={cur} adjusted={plan.adjusted} onChange={(x) => save({ items: x })} onReset={() => { save({ items: null }); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
-      {sheet === 'count' && <CountSheet live={live} onSave={(c) => save({ counts: c })} onClose={() => setSheet(null)} />}
+      {sheet === 'count' && <CountSheet live={live} onSave={saveCounts} onClose={() => setSheet(null)} />}
     </div>
   );
 }

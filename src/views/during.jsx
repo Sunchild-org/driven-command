@@ -5,6 +5,8 @@ import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
+import { useCol, useLinkedPrayer } from '../lib/hooks.js';
+import { saveSession } from '../lib/model.js';
 
 /* ---------------- run sheet: usual day, special days, leaders + Meet block ---------------- */
 const RUN_VIEWS = [['usual', 'Usual day'], ['special', 'Special days'], ['leaders', 'Leaders']];
@@ -59,7 +61,8 @@ export function ReadItems({ items, me, now }) {
 }
 
 /** Day by day plan that directors can read (usual day, special days and the leaders set for each date). */
-export function DayPlans({ prog, limit = 14, me }) {
+export function DayPlans({ prog: progIn, limit = 14, me }) {
+  const prog = useLinkedPrayer(progIn);
   const t = today();
   const from = prog.start && t > prog.start ? addDays(t, -1) : prog.start;
   const dates = eventDates(prog).filter((d) => d >= (from || '')).slice(0, limit);
@@ -164,6 +167,29 @@ function Leaders({ prog, priv }) {
   );
 }
 
+/** Attach the Prayer-rota sessions that fall inside the event's dates, so prayer appears in this event's days, Live and Day log. */
+function LinkPrayer({ prog }) {
+  const { isOwner, full } = useApp();
+  const [all] = useCol(prog.start ? 'prayers' : null, [['date', '>=', prog.start || '']]);
+  const end = prog.end || prog.start;
+  const inRange = all.filter((s) => s.date <= end);
+  const mine = inRange.filter((s) => s.programmeId === prog.id);
+  const free = inRange.filter((s) => !s.programmeId);
+  if (!full || (!mine.length && !free.length)) return null;
+  const link = async () => { await Promise.all(free.map((s) => saveSession(s.id, { programmeId: prog.id }))); toast('Linked ' + free.length + ' prayer sessions.'); };
+  const unlink = async () => { await Promise.all(mine.map((s) => saveSession(s.id, { programmeId: '' }))); toast('Unlinked.'); };
+  return (
+    <div class="card" style="margin:8px 0">
+      <b>Prayer in this event</b>
+      <p class="small mute" style="margin:4px 0 8px">{mine.length ? mine.length + ' prayer session' + (mine.length > 1 ? 's' : '') + ' from the Prayer tab show inside this event: in its days, in Live and in the Day log.' : 'No prayer sessions are linked to this event yet.'}{free.length ? ' ' + free.length + ' more in these dates are not linked.' : ''}</p>
+      <div class="btns">
+        {free.length > 0 && <button class="btn sm pri" onClick={link}>Link {free.length} prayer session{free.length > 1 ? 's' : ''} in these dates</button>}
+        {mine.length > 0 && <button class="btn sm ghost" onClick={unlink}>Unlink all</button>}
+      </div>
+    </div>
+  );
+}
+
 export function RunSheet({ prog, priv, readOnly }) {
   const ro = prog.runOrder || [];
   const meet = prog.meet || {};
@@ -177,6 +203,7 @@ export function RunSheet({ prog, priv, readOnly }) {
     <div>
       <Sec title={multi ? 'Run sheet' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
       <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
+      {!readOnly && <LinkPrayer prog={prog} />}
       {multi && !readOnly && <Seg value={view} options={RUN_VIEWS.map(([k, l]) => [k, k === 'special' && nSpecial ? l + ' (' + nSpecial + ')' : l])} onChange={setView} />}
       {readOnly ? (
         multi ? <DayPlans prog={prog} limit={60} /> : ro.length ? <ReadItems items={ro} /> : <Empty title="No run order yet" />

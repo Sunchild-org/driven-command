@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, Select, toast } from '../ui.jsx';
-import { useCol } from '../lib/hooks.js';
+import { useCol, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
 import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays, toMin as toMinutes } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
@@ -209,7 +209,8 @@ function HostDuty() {
 }
 
 /** What a director sees for an event: basics, run order, their tasks, their team note. */
-export function DirectorEvent({ prog }) {
+export function DirectorEvent({ prog: progIn }) {
+  const prog = useLinkedPrayer(progIn);
   const { settings, myTeams, name } = useApp();
   const tasks = useMyTasks().filter((t) => t.programmeId === prog.id);
   const [open, setOpen] = useState(null);

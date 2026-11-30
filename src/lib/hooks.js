@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'preact/hooks';
+import { useEffect, useState, useRef, useCallback, useMemo } from 'preact/hooks';
 import { watchDoc, watchCol, watchGroup } from './db.js';
 
 /** Live document. Returns [data, loaded]. */
@@ -100,3 +100,9 @@ export function useRoute() {
   return r;
 }
 export const go = (path) => { location.hash = '#/' + path; };
+
+/** An event with the prayer-rota sessions that belong to it attached (read by planFor). */
+export function useLinkedPrayer(prog) {
+  const [list] = useCol(prog && prog.id ? 'prayers' : null, [['programmeId', '==', prog ? prog.id : '']]);
+  return useMemo(() => (prog ? { ...prog, linkedPrayer: list } : prog), [prog, list]);
+}

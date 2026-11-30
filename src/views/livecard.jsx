@@ -1,6 +1,7 @@
 import { todayItems, clockMins, clockIndex, liveDate, minutesOn, runningNow } from '../lib/plan.js';
 import { today, hm, toMin } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
+import { useLinkedPrayer } from '../lib/hooks.js';
 
 /** Where the day stands: before the first item, running, or finished. Uses Live taps when we can see them, else the clock. */
 export function dayState(items, live, nowMin) {
@@ -28,7 +29,8 @@ export function dayState(items, live, nowMin) {
 const inMin = (u) => (u == null || u > 90 ? '' : u < 1 ? ' (in under a minute)' : ' (in ' + u + ' min)');
 
 /** The event-day card on everyone's home screen. priv is null for directors (they only see the published plan). */
-export function LiveCard({ p, priv, me, href }) {
+export function LiveCard({ p: pIn, priv, me, href }) {
+  const p = useLinkedPrayer(pIn);
   if (!runningNow(p, priv)) return null;
   const t = liveDate(p, priv);
   const pl = todayItems(p, priv, t);

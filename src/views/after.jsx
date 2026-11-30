@@ -6,9 +6,11 @@ import { patchDoc } from '../lib/db.js';
 import { uid, today, num, sum, money, range, fmtDate, fmtShort, fmtDay, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural } from '../lib/util.js';
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
+import { dayLogTiming } from '../lib/plan.js';
 
 /* ---------------- review ---------------- */
 export function Review({ prog, priv, notes, tasks, readOnly }) {
+  const timing = dayLogTiming(priv);
   const { settings } = useApp();
   const rv = priv.review || {};
   const s = (k) => (v) => savePriv(prog.id, { ['review.' + k]: v });
@@ -52,6 +54,7 @@ export function Review({ prog, priv, notes, tasks, readOnly }) {
           {!rv.summary && !rv.keep && <p class="mute">Not written yet.</p>}
         </div>
       ) : (<>
+        {timing && <div class="note"><b>From the Day log:</b> {timing.text}.{timing.worst > 10 ? ' The latest session started ' + timing.worst + ' min late.' : ''} The Report uses these real times. Use the boxes below only if the log is missing.</div>}
         <div class="g2">
           <Select label="Started on time?" value={rv.start} onSave={s('start')} options={[['', 'Choose'], 'Yes', 'No']} />
           <Select label="Ended on time?" value={rv.end} onSave={s('end')} options={[['', 'Choose'], 'Yes', 'No']} />
@@ -287,6 +290,7 @@ function Rows({ title, items, onChange, fields, amountKey, blank, M, paste, comp
 
 /* ---------------- report ---------------- */
 export function Report({ prog, priv, tasks, notes, readOnly }) {
+  const timing = dayLogTiming(priv);
   const { settings, full } = useApp();
   const [fin] = useDoc(full ? P.fin(prog.id) : null);
   const [withFin, setWithFin] = useState(false);
@@ -331,7 +335,7 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
             <div class="stat"><b>{att.length ? Math.max(...att.map((a) => num(a.total))) : '-'}</b><span>Highest attendance{prog.expected ? ' (expected ' + prog.expected + ')' : ''}</span></div>
             <div class="stat"><b>{done}/{tasks.length}</b><span>Tasks done</span></div>
             <div class="stat"><b>{cp ? cp.pc + '%' : '-'}</b><span>Checklist complete</span></div>
-            <div class="stat"><b>{rv.start ? (rv.start === 'Yes' ? 'Yes' : 'No') : '-'}</b><span>Started on time</span></div>
+            <div class="stat"><b>{timing && timing.startOk != null ? (timing.startOk ? 'Yes' : 'No') : rv.start ? (rv.start === 'Yes' ? 'Yes' : 'No') : '-'}</b><span>Started on time{timing && timing.text ? ' · ' + timing.text : ''}</span></div>
           </div>
           {prog.objective && <p><b>Objective:</b> {prog.objective}</p>}
           {rv.summary && <p>{rv.summary}</p>}

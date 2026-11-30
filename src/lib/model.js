@@ -57,6 +57,8 @@ export function newProgramme(settings, fields = {}) {
     ...fields
   };
   main.published = isPublished(main.status);
+  /* a series starts with one daily session in its plan; each day then gets its own leader, topic and questions */
+  if (type && type.series && !(main.runOrder || []).length) main.runOrder = [{ id: uid(), time: '', end: '', item: 'Daily session', who: '' }];
   const priv = { checklist: buildChecklist(type, format), briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' };
   return { id, main, priv };
 }
@@ -275,6 +277,18 @@ export function splitEvenly(session) {
   const n = session.leads.length, step = (b - a) / n;
   const f = (m) => { m = Math.round(m) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
   return session.leads.map((l, i) => ({ ...l, start: f(a + i * step), end: f(a + (i + 1) * step) }));
+}
+
+/** Reminder to someone leading a session of an event. Uses the "Session reminder" message from the Library. */
+export function sessionMessage(settings, { name, event, date, time, questions }) {
+  const tpl = (settings.templates || []).find((t) => t.name === 'Session reminder');
+  return fillTpl(tpl ? tpl.text : 'Hi {name}, a reminder that you are leading {event} on {date}{time}. {task}God bless you.', {
+    name: (name || '').split(' ')[0], event, date: fmtDay(date), time: time ? ' at ' + time : '', task: questions ? 'Questions for the day:\n' + questions + '\n\n' : ''
+  });
+}
+export function inviteMessage(settings, { name, email }) {
+  const tpl = (settings.templates || []).find((t) => t.name === 'Invite');
+  return fillTpl(tpl ? tpl.text : 'Hi {name}, you now have access to Driven Command. Open {link} and sign in with {email}.', { name: (name || '').split(' ')[0], link: appUrl(), email });
 }
 
 export function leadMessage(settings, lead, session) {

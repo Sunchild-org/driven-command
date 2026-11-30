@@ -86,12 +86,12 @@ export function Rhythms({ q }) {
         {view === 'rota' && canUnav && <Unavailable unav={unav} seeAll={seeAll} full={full} email={email} onMark={() => setMark(true)} />}
       </>)}
       {view === 'series' && (<>
-        <p class="small mute" style="margin-top:12px">Multi-day series such as Sola Scriptura, Barracks and 21-day prayer. Each day's lead, reminder and headcount live in the event's Series days tab.</p>
+        <p class="small mute" style="margin-top:12px">Multi-day series such as Sola Scriptura, Barracks and 21-day prayer. Each day's leader, title, questions and reminder live in the event's Plan (Run sheet, Leaders).</p>
         {!series.length ? <Empty title="No current or upcoming series">Create an event with an "Online series" type.</Empty> : series.map((p) => {
           const n = (daysBetween(p.start, p.end || p.start) || 0) + 1;
           const dayN = p.start && p.start <= t ? Math.min(n, (daysBetween(p.start, t) || 0) + 1) : 0;
           return (
-            <button class="card tap" onClick={() => go('programmes/' + p.id + (full ? '?s=during&t=series' : ''))}>
+            <button class="card tap" onClick={() => go('programmes/' + p.id + (full ? '?s=during&t=run' : ''))}>
               <div class="row"><span class="grow"><span class="n">{p.name}</span><span class="small mute">{range(p)} · {n} days</span></span>
                 <span class="badge gold">{dayN ? 'Day ' + dayN + ' of ' + n : rel(p.start)}</span></div>
             </button>

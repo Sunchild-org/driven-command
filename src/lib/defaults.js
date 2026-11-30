@@ -151,3 +151,9 @@ export const buildChecklist = (type, format) =>
     anchor: ph.anchor,
     items: ph.items.filter((i) => !(i.p && format === 'Online')).map((i) => ({ id: uid(), t: i.t, d: false }))
   }));
+
+/** Standard messages added after the first version. The Library offers them to owners whose settings do not have them yet. */
+export const NEWER_TEMPLATES = [
+  { name: 'Session reminder', text: 'Hi {name}, a reminder that you are leading {event} on {date}{time}. {task}God bless you.' },
+  { name: 'Invite', text: 'Hi {name}, you now have access to Driven Command. Open {link} and sign in with {email}.' }
+];

@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { NEWER_TEMPLATES } from '../lib/defaults.js';
 import { useApp, Icon, Text, Seg, Empty, Sec, Confirm, toast, arr } from '../ui.jsx';
 import { useDoc, useCol, useGroup } from '../lib/hooks.js';
 import { P } from '../lib/model.js';
@@ -91,8 +92,10 @@ function Templates() {
   const { settings, isOwner } = useApp();
   const tp = settings.templates || [];
   const save = (v) => patchDoc(P.settings, { templates: v });
+  const missing = NEWER_TEMPLATES.filter((n) => !tp.some((t) => t.name === n.name));
   return (
     <div style="margin-top:12px">
+      {isOwner && missing.length > 0 && <div class="note">New standard messages are available: {missing.map((m) => m.name).join(', ')}. <button class="lnk" onClick={() => save([...tp, ...missing.map((m) => ({ id: uid(), ...m }))])}>Add them</button></div>}
       <p class="small mute">Placeholders fill in automatically where the app uses them: {'{name}'}, {'{event}'}, {'{date}'}, {'{task}'}, {'{due}'}, {'{time}'}, {'{link}'}. Keep the names "New task", "Prayer slot" and "Team note request": the app uses those three when it prepares WhatsApp messages.</p>
       {tp.map((t, i) => (
         <div class="card">

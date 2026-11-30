@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, todayItems, isMulti, eventDates } from '../lib/plan.js';
+import { planFor, todayItems, isMulti, eventDates, mergeSeries } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from './tasks.jsx';
-import { useCol, useLinkedPrayer } from '../lib/hooks.js';
-import { saveSession } from '../lib/model.js';
+import { useCol, useLinkedPrayer, go } from '../lib/hooks.js';
+import { saveSession, sessionMessage } from '../lib/model.js';
 
 /* ---------------- run sheet: usual day, special days, leaders + Meet block ---------------- */
 const RUN_VIEWS = [['usual', 'Usual day'], ['special', 'Special days'], ['leaders', 'Leaders']];
@@ -75,6 +75,7 @@ export function DayPlans({ prog: progIn, limit = 14, me }) {
           <div style="margin-bottom:14px">
             <div class="row"><b class="grow">{fmtDay(d)}{d === t ? ' · today' : ''}</b>{title ? <span class="badge gold">{title}</span> : src === 'special' ? <span class="badge gold">Special day</span> : null}</div>
             <ReadItems items={items} me={me} now={d === t} />
+            {prog.dayInfo && prog.dayInfo[d] && clean(prog.dayInfo[d].questions) ? <div class="note small" style="white-space:pre-wrap;margin-top:8px"><b>Questions for the day</b>{'\n'}{prog.dayInfo[d].questions}</div> : null}
           </div>
         );
       })}
@@ -139,6 +140,10 @@ function FillAll({ titles, withItems, leaders, onSave }) {
 
 /** One row per day. Fill in only who leads each session on that day. */
 function Leaders({ prog, priv }) {
+  const { settings, members } = useApp();
+  const ppl = people(settings, members);
+  const info = prog.dayInfo || {};
+  const setInfo = (d, v) => saveProg(prog.id, { dayInfo: { ...info, [d]: { ...(info[d] || {}), ...v } } });
   const dates = eventDates(prog);
   const leaders = prog.leaders || {};
   const set = (date, id, v) => saveProg(prog.id, { leaders: { ...leaders, [date]: { ...(leaders[date] || {}), [id]: v } } });
@@ -161,6 +166,12 @@ function Leaders({ prog, priv }) {
               <Text value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
             </div>
           ))}
+          <div style="margin-top:12px"><Text label="Questions or notes for this day (leaders see them)" multiline value={(info[d] && info[d].questions) || ''} onSave={(v) => setInfo(d, { questions: v })} /></div>
+          <Toggle label="Reminder sent" on={!!(info[d] && info[d].reminded)} onChange={(v) => setInfo(d, { reminded: v })} />
+          <div class="btns">{dayLeaders(items, leaders[d]).map(({ name, item }) => {
+            const p = ppl.find((x) => lower(x.name) === lower(name));
+            return p && p.phone ? <button class="btn sm wa" onClick={() => { openWA(p.phone, sessionMessage(settings, { name: p.name, event: item.item === prog.name ? prog.name : prog.name + ' (' + item.item + ')', date: d, time: item.time ? span(item.time, item.end) : '', questions: (info[d] && info[d].questions) || '' })); setInfo(d, { reminded: true }); }}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button> : null;
+          })}</div>
         </div>
       ))}
     </div>
@@ -189,6 +200,13 @@ function LinkPrayer({ prog }) {
     </div>
   );
 }
+
+/** Each person leading something on a day, with the first item they lead (for the reminder message). */
+const dayLeaders = (items, set) => {
+  const seen = new Map();
+  items.forEach((r) => { const n = clean((set && set[r.id]) || r.who); if (n && !seen.has(lower(n))) seen.set(lower(n), { name: n, item: r }); });
+  return [...seen.values()];
+};
 
 export function RunSheet({ prog, priv, readOnly }) {
   const ro = prog.runOrder || [];
@@ -267,6 +285,12 @@ export function SeriesTracker({ prog, priv, readOnly }) {
   const days = priv.series || [];
   const save = (d) => savePriv(prog.id, { series: d });
   const ppl = people(settings, members);
+  const moveIn = async () => {
+    const r = mergeSeries(prog, priv);
+    await saveProg(prog.id, r.prog);
+    await savePriv(prog.id, { attendance: r.attendance });
+    toast('Moved into the plan.'); go('programmes/' + prog.id + '?s=during&t=run');
+  };
   const mk = () => {
     const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
     if (!prog.start) { toast('Set the start and end dates first.', true); return; }
@@ -280,7 +304,8 @@ export function SeriesTracker({ prog, priv, readOnly }) {
   const noReminder = days.filter((d) => !d.reminder && d.date <= addDays(t, 1) && d.date >= t).length;
   return (
     <div>
-      <p class="small mute">Each day of the series: who leads, the reminder, the quiz or discussion, and a headcount if anyone took one. Only totals are kept.</p>
+      <div class="note"><b>Series days now live in the Plan.</b> Tap below to move this list into the Run sheet: the topic becomes the day title, the lead becomes the leader, and questions, reminders and headcounts go to their new places. Nothing is deleted.
+        {!readOnly && <div class="btns"><button class="btn pri" onClick={moveIn}>Move into the plan</button></div>}</div>
       {days.length > 0 && (
         <div class="stats">
           <div class="stat"><b>{days.length}</b><span>Days</span></div>
@@ -290,7 +315,7 @@ export function SeriesTracker({ prog, priv, readOnly }) {
         </div>
       )}
       {counts.length >= 2 && <Trend days={days} />}
-      {!days.length && <Empty title="No days yet">{readOnly ? '' : <div class="btns" style="justify-content:center"><button class="btn pri" onClick={mk}>Create a day for each date</button></div>}</Empty>}
+      {!days.length && <Empty title="No days yet" />}
       {days.map((d, i) => {
         const p = ppl.find((x) => lower(x.name) === lower(d.lead));
         const isToday = d.date === t;

@@ -179,3 +179,41 @@ export function liveDate(p, priv, now = new Date()) {
 export function minutesOn(date, now = new Date()) {
   return now.getHours() * 60 + now.getMinutes() + (iso(now) === date ? 0 : 1440);
 }
+
+/**
+ * Move an old "Series days" list into the event's plan: the daily topic becomes the day title, the lead becomes the leader of the
+ * usual session, questions and the reminder tick go to the day's notes, and headcounts become attendance records.
+ * Returns { prog, attendance } patches. Nothing is deleted from the old list.
+ */
+export function mergeSeries(prog, priv) {
+  const series = (priv && priv.series) || [];
+  let runOrder = (prog.runOrder || []).filter((r) => clean(r.item));
+  if (!runOrder.length) runOrder = [{ id: uid(), time: '', end: '', item: 'Daily session', who: '' }];
+  const sid = runOrder[0].id;
+  const dayTitles = { ...(prog.dayTitles || {}) }, leaders = { ...(prog.leaders || {}) }, dayInfo = { ...(prog.dayInfo || {}) };
+  const att = (priv.attendance || []).slice();
+  series.forEach((d) => {
+    if (!d.date) return;
+    if (clean(d.topic) && !dayTitles[d.date]) dayTitles[d.date] = d.topic;
+    if (clean(d.lead)) leaders[d.date] = { ...(leaders[d.date] || {}), [sid]: leaders[d.date] && leaders[d.date][sid] ? leaders[d.date][sid] : d.lead };
+    dayInfo[d.date] = { ...(dayInfo[d.date] || {}), questions: (dayInfo[d.date] && dayInfo[d.date].questions) || d.quiz || '', reminded: !!(d.reminder || (dayInfo[d.date] && dayInfo[d.date].reminded)) };
+    const n = parseInt(d.headcount, 10);
+    if (n > 0 && !att.some((a) => a.id === 'series-' + d.date)) att.push({ id: 'series-' + d.date, label: clean(d.topic) || 'Day', date: d.date, total: String(n), peak: String(n), source: 'Headcount', from: 'series' });
+  });
+  att.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  return { prog: { runOrder, dayTitles, leaders, dayInfo, seriesMerged: true }, attendance: att };
+}
+
+/** How the day really ran against the plan, from the Day log. Null when no real times were recorded. */
+export function dayLogTiming(priv, grace = 5) {
+  const days = ((priv && priv.days) || []).filter((d) => (d.sessions || []).some((s) => s.as));
+  if (!days.length) return null;
+  const mins = (t) => toMin(t);
+  const signed = (plan, act) => { const a = mins(plan), b = mins(act); if (a == null || b == null) return null; return ((b - a + 720 + 1440) % 1440) - 720; };
+  const first = days[0].sessions.find((s) => s.as && s.ps), last = [...days[days.length - 1].sessions].reverse().find((s) => s.ae && s.pe);
+  const start = first ? signed(first.ps, first.as) : null, end = last ? signed(last.pe, last.ae) : null;
+  const late = days.flatMap((d) => d.sessions.filter((s) => s.as && s.ps).map((s) => signed(s.ps, s.as))).filter((x) => x != null);
+  const worst = late.length ? Math.max(...late) : 0;
+  const say = (d, what) => d == null ? '' : d === 0 ? what + ' on time' : what + ' ' + Math.abs(d) + ' min ' + (d > 0 ? (what === 'Started' ? 'late' : 'late') : 'early');
+  return { start, end, startOk: start == null ? null : Math.abs(start) <= grace, endOk: end == null ? null : end <= grace, worst, text: [say(start, 'Started'), say(end, 'ended')].filter(Boolean).join(', ') };
+}

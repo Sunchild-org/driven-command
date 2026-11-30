@@ -108,11 +108,12 @@ export function ProgrammeDetail({ id, q }) {
   if (!full && !leader) return <DirectorEvent prog={{ id, ...prog }} />;
 
   const type = settings.types.find((t) => t.id === prog.typeId);
-  const isSeries = !!(type && type.series) || (priv && priv.series && priv.series.length > 0);
+  /* Series days now live in the Plan. The old tab only appears while an older series list has not been moved over yet. */
+  const oldSeries = full && !!(priv && priv.series && priv.series.length > 0) && !prog.seriesMerged;
   const t0 = today();
   const onDay = !!prog.start && t0 >= prog.start && t0 <= (prog.end || prog.start);
   const stage = q.s || (onDay ? 'during' : 'before');
-  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || isSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'live', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
+  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || oldSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'live', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
   const tab = tabs.some(([k]) => k === q.t) ? q.t : tabs[0][0];
   const nav = (s, t) => go(`programmes/${id}?s=${s}&t=${t || STAGES[s][0][0]}`);
   const p = { id, ...prog };

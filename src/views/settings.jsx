@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Toggle, Sheet, Empty, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { go } from '../lib/hooks.js';
-import { P, saveMember, removeMember } from '../lib/model.js';
+import { P, saveMember, removeMember, inviteMessage } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, defaultTypes } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
@@ -114,7 +114,7 @@ function MemberSheet({ m, myRole, me, onClose }) {
   const canEdit = !ownerRec || myRole === 'owner';
   const roles = ROLES.filter(([k]) => k !== 'owner' || ownerRec);
   const tech = settings.teams.find((t) => lower(t.name) === 'technical');
-  const invite = () => openWA(f.phone, `Hi ${(f.name || '').split(' ')[0]}, you now have access to Driven Command. Open ${appUrl()} and sign in with ${f.email}.`);
+  const invite = () => openWA(f.phone, inviteMessage(settings, { name: f.name, email: f.email }));
   return (
     <Sheet title={isNew ? 'Add a person' : f.name || f.email} onClose={onClose}>
       {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: lower(v) })} /> : <p class="small mute">{f.email}</p>}
@@ -264,7 +264,7 @@ function TypeSheet({ t, types, save, onClose }) {
     <Sheet title={t.name} onClose={onClose}>
       <Text label="Type name" value={t.name} onSave={(v) => up({ name: v })} />
       <Select label="Usual format" value={t.format} onSave={(v) => up({ format: v })} options={settings.formats} />
-      <Toggle label="Multi-day series" hint="Adds a Series days tab (daily lead, reminder, quiz, headcount)." on={!!t.series} onChange={(v) => up({ series: v })} />
+      <Toggle label="Multi-day series" hint="A new event of this type starts with one daily session in its plan. Each day then gets its own leader, title, questions and reminder." on={!!t.series} onChange={(v) => up({ series: v })} />
       {cl.map((ph, pi) => (
         <div class="card flat" style="margin-top:12px">
           <div class="row"><input value={ph.name} style="font-weight:600" onChange={(e) => setCl(arr.set(cl, pi, { name: e.target.value }))} aria-label="Phase name" />

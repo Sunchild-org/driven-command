@@ -233,6 +233,11 @@ async def main():
         await pg.goto(BASE+'#/today'); await pg.wait_for_timeout(700)
         rec('Tech lead: hosting card shows', await pg.get_by_text('Hosting this week').count()==1)
         await ctx.close()
+        # owner overview
+        ctx,pg,errs=await newpage(b,'owner','daybreak')
+        await pg.goto(BASE+'#/overview'); await pg.wait_for_timeout(900)
+        rec('Owner: Overview opens (More keeps its tab lit)', await pg.locator('h1',has_text='Overview').count()==1 and await pg.locator('nav.nav a.on',has_text='More').count()==1)
+        await ctx.close()
         # leadership
         ctx,pg,errs=await newpage(b,'lead','daybreak')
         await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(700)

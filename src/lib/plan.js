@@ -217,3 +217,24 @@ export function dayLogTiming(priv, grace = 5) {
   const say = (d, what) => d == null ? '' : d === 0 ? what + ' on time' : what + ' ' + Math.abs(d) + ' min ' + (d > 0 ? (what === 'Started' ? 'late' : 'late') : 'early');
   return { start, end, startOk: start == null ? null : Math.abs(start) <= grace, endOk: end == null ? null : end <= grace, worst, text: [say(start, 'Started'), say(end, 'ended')].filter(Boolean).join(', ') };
 }
+
+/**
+ * Keep a Day log day in step with the Plan. Sessions that came from an old plan item and have no real times yet are dropped
+ * (for example the usual day once a special day replaces it); new plan items are added; planned times follow the plan.
+ * Sessions with real times, and ones typed by hand, are never removed.
+ */
+export function followPlan(days, date, items) {
+  if (!date || !items || !items.length) return days;
+  const ids = new Set(items.map((r) => r.id));
+  const had = (days || []).some((d) => d.date === date);
+  let out = (days || []).map((d) => d.date !== date ? d : { ...d, sessions: (d.sessions || []).filter((s) => !s.pid || ids.has(s.pid) || s.as || s.ae) });
+  out = ensureDay(out, date, items, '', items);
+  return out.map((d) => {
+    if (d.date !== date) return d;
+    const planned = (s) => { const i = items.findIndex((r) => r.id === s.pid); if (i < 0) return s; const r = items[i]; const nx = items[i + 1];
+      return { ...s, ps: r.time || '', pe: r.end || (nx ? nx.time || '' : ''), ...(s.as || s.ae ? {} : { title: r.item, who: r.who || '' }) }; };
+    const ses = d.sessions.map(planned);
+    const at = (s) => { const m = toMin(s.ps); return m == null ? 9999 : m < 240 ? m + 1440 : m; }; // early-hours items belong after midnight
+    return { ...d, sessions: ses.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) };
+  });
+}

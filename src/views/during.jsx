@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, todayItems, isMulti, eventDates, mergeSeries } from '../lib/plan.js';
+import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
 import { saveProg, savePriv } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
@@ -372,8 +372,10 @@ function Trend({ days }) {
 }
 
 /* ---------------- day log ---------------- */
-export function DayLog({ prog, priv, readOnly }) {
-  const days = priv.days || [];
+export function DayLog({ prog: progIn, priv, readOnly }) {
+  const prog = useLinkedPrayer(progIn);
+  /* the Day log follows the Plan: a special day, a new session or a new time shows here without any extra step */
+  const days = (priv.days || []).reduce((acc, d) => (d.date ? followPlan(acc, d.date, planFor(prog, priv, d.date).items) : acc), priv.days || []);
   const save = (d) => savePriv(prog.id, { days: d });
   const sess = () => ({ id: uid(), title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
   const mk = () => {

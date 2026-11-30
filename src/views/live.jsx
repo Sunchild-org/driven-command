@@ -4,7 +4,7 @@ import { savePriv, saveBoard } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
-import { todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
+import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -68,7 +68,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   };
   /* the log holds every planned item (even ones removed today) plus anything added today */
   const logItems = () => { const base = planFor(prog, priv, t).items; const cur = new Map(items.map((r) => [r.id, r])); return [...base.map((r) => cur.get(r.id) || r), ...items.filter((r) => !base.some((x) => x.id === r.id))]; };
-  const withLog = (fn) => fn(ensureDay(priv.days || [], t, logItems(), dayLabel(), planFor(prog, priv, t).items));
+  const withLog = (fn) => fn(ensureDay(followPlan(priv.days || [], t, planFor(prog, priv, t).items), t, logItems(), dayLabel(), planFor(prog, priv, t).items));
   const now = new Date(tick);
   const nowMin = minutesOn(t, now);
   const nowSec = nowMin * 60 + now.getSeconds();

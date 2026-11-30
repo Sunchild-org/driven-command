@@ -121,6 +121,7 @@ function Shell({ user, member }) {
   const page = sec || 'today';
   let view;
   if (page === 'today') view = full ? <Today /> : director ? <MyTasks /> : <Overview />;
+  else if (page === 'overview' && full) view = <Overview />;
   else if (page === 'mine' && leader) view = <MyTasks />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList />;
@@ -133,7 +134,7 @@ function Shell({ user, member }) {
   else view = <NoAccess />;
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];
-  const navKey = ['teams', 'library', 'settings', 'account'].includes(page) ? 'more' : page;
+  const navKey = ['teams', 'library', 'settings', 'account', 'overview'].includes(page) ? 'more' : page;
   const syncState = !st.online ? 'off' : st.pending ? 'busy' : 'on';
   const syncText = !st.online ? (st.pending ? 'Offline · saved on phone' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
 

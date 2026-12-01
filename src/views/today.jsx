@@ -93,6 +93,7 @@ export function Today() {
       {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
       <Sec title="This week" count={week.length} />
       <TaskList tasks={week} onOpen={setOpen} empty={<Empty title="Nothing due in the next 7 days" />} />
+      <a class="btn sm block ghost" href="#/tasks" style="margin-top:8px">All {plural(live.length, 'open task')}, by person, team or event</a>
 
       {later.length > 2 && (<>
         <Sec title="Coming up"><a class="lnk" href="#/year">Year plan</a></Sec>
@@ -110,7 +111,7 @@ export function Today() {
       {doneRecent.length > 0 && (<><Sec title="Recently done" count={doneRecent.length} /><TaskList tasks={doneRecent.slice(0, 8)} onOpen={setOpen} /></>)}
 
       {fixes.length > 0 && (<>
-        <Sec title="Open fixes from past reviews" count={fixes.length} />
+        <Sec title="Open fixes from past reviews" count={fixes.length}><a class="lnk" href="#/library">All fixes</a></Sec>
         <div class="list">{fixes.slice(0, 8).map((x) => (
           <a class="li" href={'#/programmes/' + x.prog.id + '?s=during&t=issues'}>
             <span class="grow"><span class="t">{x.fix}</span><div class="s">{x.prog.name}{x.owner ? ' · ' + x.owner : ''}{x.deadline ? ' · by ' + fmtShort(x.deadline) : ''}</div></span>

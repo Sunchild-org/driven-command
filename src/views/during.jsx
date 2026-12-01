@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
-import { saveProg, savePriv } from '../lib/model.js';
+import { saveProg, savePriv, addTask } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
@@ -565,10 +565,23 @@ function ImportAttendance({ prog, min, onClose, onSave }) {
 }
 
 /* ---------------- issues log ---------------- */
-export function Issues({ prog, priv, readOnly }) {
+export function Issues({ prog, priv, readOnly, tasks = [] }) {
+  const { settings, members, email } = useApp();
   const list = priv.issues || [];
   const save = (l) => savePriv(prog.id, { issues: l });
   const [adding, setAdding] = useState('');
+  /* The fix becomes a real task for the fix owner, so they see it in their app and you can follow it. When they finish it, the fix is marked in place by itself. */
+  const giveFix = async (x, i) => {
+    const want = lower(clean(x.owner));
+    const ppl = people(settings, members);
+    const exact = ppl.filter((p) => lower(p.name) === want);
+    const loose = want ? ppl.filter((p) => isMeIn(x.owner, p.name)) : [];
+    const who = exact.length === 1 ? exact[0] : loose.length === 1 ? loose[0] : null;
+    const id = await addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
+      assigneeName: who ? who.name : clean(x.owner), assigneeEmail: who ? who.email : '', teamId: who ? who.teamId : '' });
+    save(arr.set(list, i, { taskId: id }));
+    toast(who ? 'Task given to ' + who.name.split(' ')[0] : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');
+  };
   return (
     <div>
       <p class="small mute">Note problems as they happen. Anything with a fix that isn't done yet shows on your Today screen for future events.</p>
@@ -594,6 +607,8 @@ export function Issues({ prog, priv, readOnly }) {
                 <Text label="Fix owner" value={x.owner} onSave={(v) => save(arr.set(list, i, { owner: v }))} />
                 <Text label="Fix by" type="date" value={x.deadline} onSave={(v) => save(arr.set(list, i, { deadline: v }))} />
               </div>
+              {x.taskId ? (() => { const tk = tasks.find((y) => y.id === x.taskId); return <p class="small" style="margin:0 0 10px"><span class="badge">{tk ? (tk.status === 'done' ? 'Task done' : 'Task given') : 'Task given'}</span> {tk ? 'to ' + (tk.assigneeName || 'the team') + '. It shows in All tasks.' : 'It shows in All tasks.'}</p>; })()
+                : clean(x.fix) && <button class="btn sm" style="margin-bottom:10px" onClick={() => giveFix(x, i)}><Icon n="user" />Give this fix as a task</button>}
               <Toggle label="This has happened before" on={!!x.repeat} onChange={(v) => save(arr.set(list, i, { repeat: v }))} />
               <Toggle label="Fix is in place" on={!!x.done} onChange={(v) => save(arr.set(list, i, { done: v }))} />
               <Confirm className="btn sm ghost dng" onYes={() => save(arr.del(list, i))}>Remove</Confirm>

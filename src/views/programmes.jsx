@@ -273,7 +273,7 @@ function VenueDetails({ prog, priv }) {
 }
 
 /* ---------------- Before: checklist ---------------- */
-function Checklist({ prog, priv, readOnly }) {
+function Checklist({ prog, priv, readOnly, tasks = [] }) {
   const { settings } = useApp();
   const [edit, setEdit] = useState(false);
   const [toTask, setToTask] = useState(null);
@@ -316,7 +316,7 @@ function Checklist({ prog, priv, readOnly }) {
                 <div class={'ck' + (it.d ? ' done' : '')}>
                   <input type="checkbox" checked={it.d} disabled={readOnly} onChange={() => tick(pi, ii)} aria-label={it.t} />
                   {edit ? <input class="txt" value={it.t} style="min-height:38px;padding:6px 8px" onChange={(e) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} />
-                    : <span class="txt">{it.t}{it.taskId && <span class="badge" style="margin-left:6px">Task</span>}</span>}
+                    : <span class="txt">{it.t}{it.taskId && (() => { const tk = tasks.find((y) => y.id === it.taskId); const bad = tk && tk.flag && tk.flag.open && tk.status !== 'done'; return <span class={'badge' + (bad ? ' bad' : tk && tk.status === 'done' ? ' good' : '')} style="margin-left:6px">{!tk ? 'Task' : tk.status === 'done' ? 'Task done' : bad ? 'Task: problem' : 'Task · ' + (tk.assigneeName || teamName(settings, tk.teamId) || 'open')}</span>; })()}</span>}
                   {edit ? <button class="icon" aria-label="Remove item" onClick={() => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.del(p2.items, ii) })))}><Icon n="trash" /></button>
                     : !readOnly && !it.d && !it.taskId && <button class="icon" aria-label="Turn into a task" title="Turn into a task" onClick={() => setToTask({ pi, ii, it, due })}><Icon n="user" /></button>}
                 </div>

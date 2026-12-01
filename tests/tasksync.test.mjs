@@ -1,0 +1,18 @@
+import { syncPlan } from '../src/lib/tasksync.js';
+let bad = 0;
+const t = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) bad++; };
+const priv = () => ({ checklist: [{ name: 'A', items: [{ t: 'x', d: false, taskId: 't1' }, { t: 'y', d: false }, { t: 'z', d: false, taskId: 't9' }] }], issues: [{ id: 'i1', fix: 'f', done: false, taskId: 't2' }, { id: 'i2', fix: 'g', done: false }] });
+const done = [{ id: 't1', programmeId: 'p1' }, { id: 't2', programmeId: 'p1' }];
+let r = syncPlan(done, { p1: priv() });
+t('ticks the checklist item of a finished task', r.p1.checklist[0].items[0].d === true && r.p1.checklist[0].items[0].synced === true);
+t('leaves other items alone', r.p1.checklist[0].items[1].d === false && r.p1.checklist[0].items[2].d === false);
+t('marks the fix in place', r.p1.issues[0].done === true && r.p1.issues[1].done === false);
+const p2 = priv(); p2.checklist[0].items[0].d = true; p2.issues[0].done = true;
+t('nothing to do when already ticked', Object.keys(syncPlan(done, { p1: p2 })).length === 0);
+const p3 = priv(); p3.checklist[0].items[0].synced = true; p3.issues[0].synced = true;
+t('does not re-tick after you untick it (synced once)', Object.keys(syncPlan(done, { p1: p3 })).length === 0);
+t('ignores events not loaded yet', Object.keys(syncPlan(done, {})).length === 0);
+t('ignores tasks with no event', Object.keys(syncPlan([{ id: 't1' }], { p1: priv() })).length === 0);
+r = syncPlan([{ id: 't1', programmeId: 'p1' }], { p1: priv() });
+t('only the changed part is written', !!r.p1.checklist && !r.p1.issues);
+process.exit(bad);

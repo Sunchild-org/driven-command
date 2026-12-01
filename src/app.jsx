@@ -3,8 +3,9 @@ import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
-import { useDoc, useCol, useRoute, go } from './lib/hooks.js';
-import { P, claimOwnership } from './lib/model.js';
+import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
+import { syncPlan } from './lib/tasksync.js';
+import { P, claimOwnership, savePriv } from './lib/model.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
 import { initials, lower, uid, teamPeople } from './lib/util.js';
 import { Ctx, Icon, Toaster, toast, useApp } from './ui.jsx';
@@ -17,6 +18,7 @@ import { Teams, TeamDetail } from './views/teams.jsx';
 import { Library } from './views/library.jsx';
 import { Settings } from './views/settings.jsx';
 import { More, Account } from './views/more.jsx';
+import { AllTasks } from './views/alltasks.jsx';
 import { Overview } from './views/overview.jsx';
 import { SessionNotice, CoverNotice } from './views/reminders.jsx';
 import { people } from './lib/people.js';
@@ -126,6 +128,19 @@ function Shell({ user, member }) {
     const missing = NEWER_TYPES().filter((n) => !seen.includes(n.id) && !settings.types.some((t) => t.id === n.id));
     if (missing.length || NEWER_TYPES().some((n) => !seen.includes(n.id))) patchDoc(P.settings, { types: [...settings.types, ...missing], typesSeen: [...new Set([...seen, ...NEWER_TYPES().map((n) => n.id)])] });
   }, [isOwner, settings && settings.types && settings.types.length]);
+  /* the owner's phone ticks the checklist item / marks the fix in place when a task made from it is finished (last 30 days) */
+  const cut30 = Math.floor((Date.now() - 30 * 864e5) / 864e5) * 864e5;
+  const [recentT] = useCol(full ? 'tasks' : null, [['updatedAt', '>=', cut30]]);
+  const doneT = recentT.filter((x) => x.status === 'done' && x.programmeId);
+  const syncIds = [...new Set(doneT.map((x) => x.programmeId))];
+  const syncPrivs = useDocs(syncIds.map((id) => P.priv(id)));
+  useEffect(() => {
+    if (!full || !doneT.length) return;
+    const byId = {};
+    syncIds.forEach((id) => { if (syncPrivs[P.priv(id)]) byId[id] = syncPrivs[P.priv(id)]; });
+    const plan = syncPlan(doneT, byId);
+    Object.entries(plan).forEach(([id, upd]) => savePriv(id, upd));
+  }, [full, doneT.map((x) => x.id).join(), syncPrivs]);
   const [st, setSt] = useState({ online: true, pending: 0 });
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director
@@ -152,6 +167,7 @@ function Shell({ user, member }) {
   let view;
   if (page === 'today') view = full ? <Today /> : <MyTasks />;
   else if (page === 'overview' && (full || leader)) view = <Overview />;
+  else if (page === 'tasks' && (full || leader)) view = <AllTasks />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;
@@ -163,7 +179,7 @@ function Shell({ user, member }) {
   else view = <NoAccess />;
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];
-  const navKey = ['teams', 'library', 'settings', 'account', 'overview'].includes(page) ? 'more' : page;
+  const navKey = ['teams', 'library', 'settings', 'account', 'overview', 'tasks'].includes(page) ? 'more' : page;
   const syncState = !st.online ? 'off' : st.pending ? 'busy' : 'on';
   const syncText = !st.online ? (st.pending ? 'Offline · saved on phone' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
 

@@ -9,6 +9,7 @@ export function More() {
   const { full, leader, isOwner, settings } = useApp();
   const items = [
     ...(full || leader ? [['overview', 'Overview', full ? 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them' : 'Progress and reports, read only', 'chart']] : []),
+    ...(full || leader ? [['tasks', 'All tasks', full ? 'Every task you have given, by person, team or event' : 'Every task, read only', 'tasks']] : []),
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),

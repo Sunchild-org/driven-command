@@ -30,7 +30,7 @@ export function Overview() {
         <div class="stat"><b>{thisYear.length}</b><span>Events in {yr}</span></div>
         <div class="stat"><b>{reviewed}</b><span>Reviewed</span></div>
         <div class="stat"><b>{upcoming.length}</b><span>Coming up</span></div>
-        <div class="stat"><b>{tasks.filter((x) => x.status !== 'done').length}</b><span>Open tasks</span></div>
+        <a class="stat" href="#/tasks" style="text-decoration:none;color:inherit"><b>{tasks.filter((x) => x.status !== 'done').length}</b><span>Open tasks</span></a>
       </div>
       {pub.filter((p) => runningNow(p, privOf(p.id))).map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
       <Sec title="Coming up" />

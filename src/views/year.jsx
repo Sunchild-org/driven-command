@@ -3,7 +3,7 @@ import { useApp, Icon, Sheet, Select, Empty, YearBadge, toast } from '../ui.jsx'
 import { useCol, useGroup, go } from '../lib/hooks.js';
 import { P, duplicateProgramme } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
-import { monthName, range, today, plural, pad, daysBetween } from '../lib/util.js';
+import { monthName, range, today, plural, pad, daysBetween, lower } from '../lib/util.js';
 import { NewProgramme, typeName } from './programmes.jsx';
 
 export function YearPlan() {
@@ -74,7 +74,11 @@ function CopyYear({ progs, to, onClose }) {
   const [from, setFrom] = useState(years[0] || '');
   const [busy, setBusy] = useState(false);
   const [privs] = useGroup('private');
-  const src = progs.filter((p) => p.year === +from);
+  /* an event is already in the target year if one there has the same name (after the year is swapped) and type: copying twice never doubles the plan */
+  const newName = (p) => p.name.replace(String(from), String(to));
+  const already = (p) => progs.some((x) => (x.year || (x.start ? +x.start.slice(0, 4) : 0)) === +to && lower(x.name) === lower(newName(p)) && (x.typeId || '') === (p.typeId || ''));
+  const all = progs.filter((p) => p.year === +from);
+  const src = all.filter((p) => !already(p));
   const go2 = async () => {
     setBusy(true);
     for (const p of src) {
@@ -87,6 +91,7 @@ function CopyYear({ progs, to, onClose }) {
     <Sheet title={'Copy a past year into ' + to} onClose={onClose}>
       {!years.length ? <p class="mute">There's no other year to copy from yet.</p> : (<>
         <Select label="Copy from" value={from} onSave={setFrom} options={years.map((y) => [String(y), String(y)])} />
+        {all.length > src.length && <div class="note">{plural(all.length - src.length, 'event')} from {from} {all.length - src.length === 1 ? 'is' : 'are'} already in {to} and will be skipped.</div>}
         <p class="small">{plural(src.length, 'event')} will be copied as <b>ideas</b>, on the same weekday a year later, with fresh checklists. Adjust dates and themes, then approve them.</p>
         <button class="btn pri block" disabled={busy || !src.length} onClick={go2}>{busy ? 'Copying…' : 'Copy ' + src.length + ' events'}</button>
       </>)}

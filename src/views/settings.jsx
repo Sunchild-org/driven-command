@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Toggle, Sheet, Sec, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { go } from '../lib/hooks.js';
-import { P, saveMember, removeMember, inviteMessage } from '../lib/model.js';
+import { P, saveMember, removeMember, inviteMessage, detachTeam } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, roleName, defaultTypes } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
@@ -216,7 +216,7 @@ function TeamSheet({ t, teams, save, onClose }) {
         </div>
       ))}
       <div class="btns"><button class="btn" onClick={() => up({ people: [...people, { id: uid(), title: people.length ? '' : 'Director', name: '', phone: '', email: '' }] })}><Icon n="plus" />Add a person</button></div>
-      <Confirm onYes={() => { save(arr.del(teams, i)); onClose(); }} confirmText="Tap again: remove team (its tasks stay)">Remove team</Confirm>
+      <Confirm onYes={async () => { const n = await detachTeam(t.id, isOwner ? members : []); save(arr.del(teams, i)); onClose(); toast(n ? plural(n, 'task') + ' kept, now with no team. Find them in All tasks under No team.' : 'Team removed'); }} confirmText="Tap again: remove team (its tasks stay, with no team)">Remove team</Confirm>
     </Sheet>
   );
 }

@@ -225,7 +225,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <div class="btns">
         <button class="btn" onClick={() => setDup(true)}><Icon n="copy" />Duplicate</button>
         <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
-        {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks">Delete</Confirm>}
+        {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
       </div>
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
     </div>

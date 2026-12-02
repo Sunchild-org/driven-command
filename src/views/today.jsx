@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
 import { useCol, usePrayers, useRecentTasks, useDocs, go } from '../lib/hooks.js';
-import { P, checkpoint, saveTask, taskContact, reminderMessage, isUnavailable } from '../lib/model.js';
+import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
+import { sessionsFrom } from '../lib/sessions.js';
+import { people } from '../lib/people.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
-import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
+import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, CalendarButton } from './reminders.jsx';
 import { useMyTasks, useMySessions, MySessions } from './director.jsx';
@@ -37,12 +39,15 @@ export function Today() {
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
   const needs = [...flagged, ...overdue];
-  /* People on the rota who have marked themselves unavailable for that day (today and the next 3 days). */
+  /* Anyone leading or hosting in the next 14 days, in an event or on the prayer rota, who has marked that date unavailable. */
+  const ppl = people(settings, members);
   const clashes = [];
-  prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3)).forEach((s) => {
-    const people = [...(s.leads || []), ...(clean(s.host) ? [{ name: s.host }] : [])];
-    people.forEach((l) => { if (isUnavailable(l, s.date, unav) && !clashes.some((c) => c.name === l.name && c.date === s.date)) clashes.push({ name: l.name, date: s.date }); });
+  sessionsFrom(progs, prayers, 14).filter((x) => x.date >= t).forEach((x) => {
+    const pe = ppl.find((p) => lower(p.name) === lower(x.who)) || ppl.find((p) => p.name && isMeIn(x.who, p.name));
+    const hit = unav.some((u) => u.date === x.date && ((pe && pe.email && lower(u.email) === pe.email) || (clean(u.name) && (isMeIn(x.who, u.name) || isMeIn(u.name, x.who)))));
+    if (hit && !clashes.some((c) => c.who === x.who && c.date === x.date && c.item === x.item)) clashes.push(x);
   });
+  const goTo = (x) => (x.kind === 'prayer' ? '#/rhythms?d=' + x.date : '#/programmes/' + x.progId + '?s=during&t=run');
   const fixes = [];
   progs.forEach((p) => { const pv = privOf(p.id); (pv && pv.issues || []).forEach((x) => { if (x.fix && !x.done) fixes.push({ ...x, prog: p }); }); });
   const hr = new Date().getHours();
@@ -59,8 +64,13 @@ export function Today() {
       </div>
 
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
-      <OwnerReminders />
-      <CalendarButton />
+      <OwnerReminders part="top" />
+      <Sec title="Needs you" count={needs.length || null} />
+      {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
+        <div class="list">{(showAll ? needs : needs.slice(0, 6)).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
+      )}
+      {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
+      <OwnerReminders part="later" />
       {mineTasks.length > 0 && (
         <div>
           <Sec title="Your own tasks" count={mineTasks.length} />
@@ -69,24 +79,28 @@ export function Today() {
       )}
       <MySessions list={mySessions} max={3} />
 
-      <Sec title="Needs you" count={needs.length || null} />
-      {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
-        <div class="list">{(showAll ? needs : needs.slice(0, 6)).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
-      )}
-      {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
+      <CalendarButton />
 
       {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}
 
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
-        <a class="card tap" href="#/rhythms" style="text-decoration:none;color:inherit">
+        <a class="card tap" href={'#/rhythms?d=' + s.date} style="text-decoration:none;color:inherit">
           <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
           <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
           <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
         </a>
       ))}
-      {clashes.length > 0 && <div class="warn">{clashes.map((c) => c.name + ' is unavailable ' + (c.date === t ? 'today' : fmtDay(c.date)) + ' but is on the prayer rota').join('. ')}. Find a cover.</div>}
-      {noHostLater.length > 0 && <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.</div>}
+      {clashes.length > 0 && (
+        <div class="warn"><b>Unavailable but leading</b> (next 14 days). Tap one to change who leads.
+          {clashes.slice(0, 8).map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} · {c.kind === 'prayer' ? c.title : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
+        </div>
+      )}
+      {noHostLater.length > 0 && (
+        <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.
+          {noHostLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">{x.title || 'Prayer'} · {fmtDay(x.date)} →</a>)}
+        </div>
+      )}
 
       {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
       <Sec title="This week" count={week.length} />

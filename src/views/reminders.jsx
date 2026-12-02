@@ -106,8 +106,12 @@ const dkey = (s, lv) => 'dc-n-' + s.key + '-' + lv;
 const dismissed = (s, lv) => { try { return localStorage.getItem(dkey(s, lv)) === '1'; } catch (e) { return false; } };
 const dismiss = (s, lv) => { try { localStorage.setItem(dkey(s, lv), '1'); } catch (e) { /* private mode */ } };
 
-/** For the owner and co-owner: who to remind, who has not said they are ready, and who cannot make it. */
-export function OwnerReminders() {
+/**
+ * For the owner and co-owner: who cannot make it, who to remind, and who has not said they are ready.
+ * part 'top' shows the urgent lists (covers, can't make it, reminders to send); part 'later' shows "Not confirmed yet",
+ * so Today can put flagged problems between them.
+ */
+export function OwnerReminders({ part = 'all' }) {
   const { settings, members, email } = useApp();
   const { progs, prayers, conf } = useWorld();
   const now = useNow(60000);
@@ -126,7 +130,8 @@ export function OwnerReminders() {
   [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k }); }));
   covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const undo = (c) => patchDoc(c.ref, { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
-  if (!cant.length && !notReady.length && !unsent.length && !covered.length) return null;
+  const top = part !== 'later', later = part !== 'top';
+  if (!(top && (cant.length || unsent.length || covered.length)) && !(later && notReady.length)) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
@@ -141,10 +146,10 @@ export function OwnerReminders() {
   );
   return (
     <div style="margin-top:14px">
-      {covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is leading {c.item}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
-      {cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
-      {unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
-      {notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}
+      {top && covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is leading {c.item}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
+      {top && cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
+      {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
+      {later && notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}
     </div>
   );
 }

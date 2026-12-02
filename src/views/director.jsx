@@ -87,7 +87,7 @@ export function MyTasks() {
     return () => clearTimeout(h);
   }, [tasks.map((x) => x.id + (x.seenAt || 0)).join()]);
   const live = tasks.filter((x) => x.status !== 'done').sort(taskSort);
-  const done = tasks.filter((x) => x.status === 'done');
+  const done = tasks.filter((x) => x.status === 'done' && (x.updatedAt || 0) > Date.now() - 30 * 864e5); // finished in the last 30 days
   const doneRecent = done.filter((x) => (x.updatedAt || 0) > Date.now() - 3 * 864e5);
   const happening = events.filter((e) => runningNow(e, null));
   const overdue = live.filter((x) => x.deadline && x.deadline < t);
@@ -96,8 +96,6 @@ export function MyTasks() {
     <div>
       <h1 class="greet">Hello, {clean(name).split(' ')[0]}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
 
-      <CalendarButton />
-
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>
         <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
@@ -105,8 +103,6 @@ export function MyTasks() {
       </div>
 
       {happening.map((e) => <LiveCard p={e} priv={null} me={names} />)}
-
-      <MySessions list={mySessions} unav={myUnav} />
 
       {techLead && <HostDuty />}
 
@@ -120,6 +116,9 @@ export function MyTasks() {
           {showDone && <div class="stack" style="margin-top:8px">{done.map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>}
         </div>
       )}
+
+      <MySessions list={mySessions} unav={myUnav} />
+      <CalendarButton />
 
       {next.length > 0 && (<>
         <Sec title="Coming up" />

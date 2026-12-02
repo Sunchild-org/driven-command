@@ -11,7 +11,7 @@
 // prayers/{id}                          prayer rota sessions
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
-import { setDoc, patchDoc, delDoc, batch, getDoc } from './db.js';
+import { setDoc, patchDoc, delDoc, batch, getDoc, watchCol } from './db.js';
 import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
@@ -84,14 +84,35 @@ export const savePriv = (id, data) => patchDoc(P.priv(id), data);
 export const saveBoard = (id, board) => patchDoc(P.prog(id), { board });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
 
+/** Read a collection once (not live). */
+export const readOnce = (col, filters = []) => new Promise((res) => {
+  let un = null, done = false;
+  un = watchCol(col, filters, (d) => { if (done) return; done = true; res(d || []); setTimeout(() => un && un(), 0); });
+});
+async function runChunks(ops) { for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400)); }
+
+/** A team is being removed: its tasks keep their person but lose the team, and people lose it from their teams. */
+export async function detachTeam(teamId, members) {
+  const ts = await readOnce('tasks', [['teamId', '==', teamId]]);
+  await runChunks([
+    ...ts.map((t) => ({ op: 'patch', path: P.task(t.id), data: { teamId: '', updatedAt: Date.now() } })),
+    ...members.filter((m) => (m.teamIds || []).includes(teamId)).map((m) => ({ op: 'patch', path: P.member(m.email || m.id), data: { teamIds: m.teamIds.filter((x) => x !== teamId) } }))
+  ]);
+  return ts.length;
+}
+
 export async function deleteProgramme(id, tasks) {
+  // prayer sessions that belonged to it stay on the rota as regular prayer; its team notes go with it
+  const [linked, notes] = await Promise.all([readOnce('prayers', [['programmeId', '==', id]]), readOnce(P.notes(id))]);
   const ops = [
+    ...linked.map((s) => ({ op: 'patch', path: P.prayer(s.id), data: { programmeId: '', updatedAt: Date.now() } })),
+    ...notes.map((n) => ({ op: 'del', path: P.note(id, n.id) })),
     { op: 'del', path: P.priv(id) },
     { op: 'del', path: P.fin(id) },
     { op: 'del', path: P.prog(id) },
     ...tasks.filter((t) => t.programmeId === id).map((t) => ({ op: 'del', path: P.task(t.id) }))
   ];
-  await batch(ops);
+  await runChunks(ops);
 }
 
 /** Copy a programme (or a whole year's plan) into a new date, resetting everything that happened. */

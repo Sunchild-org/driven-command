@@ -26,8 +26,9 @@ export function Rhythms({ q }) {
   const [plan, setPlan] = useState(false);
   const [mark, setMark] = useState(false);
   // The grid is a rolling seven days that starts today, so the days that matter are always in view.
-  const [weekStart, setWeekStart] = useState(t);
-  const [sel, setSel] = useState(t);
+  const goDay = q.d && /^\d{4}-\d{2}-\d{2}$/.test(q.d) && q.d >= t ? q.d : t; // a warning on Today can open a given day
+  const [weekStart, setWeekStart] = useState(goDay > addDays(t, 6) ? goDay : t);
+  const [sel, setSel] = useState(goDay);
   const end = view === 'past' ? t : addDays(t, days);
   const list = sessions.filter((s) => (view === 'past' ? s.date < t : s.date >= t && s.date <= end)).sort((a, b) => (view === 'past' ? (b.date + b.start).localeCompare(a.date + a.start) : (a.date + a.start).localeCompare(b.date + b.start)));
   const dates = [...new Set(list.map((s) => s.date))];

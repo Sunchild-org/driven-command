@@ -56,7 +56,7 @@ function readCalendar(cal) {
 /** One pass: read the plan, compare with the calendar, send or update invites. `dry` only reports. */
 function sync(dry) {
   const { wanted, skipped } = wantedInvites(readPlan());
-  const cal = CalendarApp.getDefaultCalendar();
+  const cal = CalendarApp.getCalendarsByName("Driven sessions")[0] || CalendarApp.createCalendar("Driven sessions");
   const existing = readCalendar(cal);
   const plan = planSync(existing, wanted);
   const log = ['wanted ' + wanted.length + ', on calendar ' + existing.length, 'create ' + plan.create.length + ', update ' + plan.update.length + ', cancel ' + plan.remove.length];

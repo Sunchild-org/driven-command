@@ -1,12 +1,12 @@
 # Calendar robot
 
-A small free script that runs in Google Apps Script. Every 10 minutes it reads the plan from Driven Command and sends each leader a Google Calendar invite when their session is 12 hours away. (Leaders who want it earlier use the "Add to calendar" button in the app.) When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
+A small free script that runs in Google Apps Script. Every 10 minutes it reads the plan from Driven Command and puts each leader's session on a calendar called "Driven sessions" on the account that runs it, and sends them a Google Calendar invite when their session is 12 hours away. (Leaders who want it earlier use the "Add to calendar" button in the app.) When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
 
 It never sends reminder emails. Alerts are whatever each person's calendar app does for an invite.
 
 ## What it reads and writes
 - Reads (read-only key): `settings/main`, `members`, `programmes` (published only), `prayers`.
-- Writes: only Google Calendar events on the account that runs it (tagged `dckey`). It touches nothing in Firebase.
+- Writes: only Google Calendar events, on a calendar named "Driven sessions" on the account that runs it (tagged `dckey`). Google may add a Meet link to them; turn that off in Google Calendar settings (Event settings). It touches nothing in Firebase.
 - People without an email in Teams, and guest names, are skipped (the test run lists them).
 
 ## Setup (once)

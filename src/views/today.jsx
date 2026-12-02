@@ -42,7 +42,7 @@ export function Today() {
   /* Anyone leading or hosting in the next 14 days, in an event or on the prayer rota, who has marked that date unavailable. */
   const ppl = people(settings, members);
   const clashes = [];
-  sessionsFrom(progs, prayers, 14).filter((x) => x.date >= t).forEach((x) => {
+  sessionsFrom(progs, prayers, 14).filter((x) => x.at.getTime() > Date.now()).forEach((x) => { // only sessions still to come
     const pe = ppl.find((p) => lower(p.name) === lower(x.who)) || ppl.find((p) => p.name && isMeIn(x.who, p.name));
     const hit = unav.some((u) => u.date === x.date && ((pe && pe.email && lower(u.email) === pe.email) || (clean(u.name) && (isMeIn(x.who, u.name) || isMeIn(u.name, x.who)))));
     if (hit && !clashes.some((c) => c.who === x.who && c.date === x.date && c.item === x.item)) clashes.push(x);

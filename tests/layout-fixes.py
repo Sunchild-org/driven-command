@@ -41,6 +41,7 @@ async def main():
         chk(await w.count()==1,'owner sees "Unavailable but leading"')
         chk(await w.get_by_text('Closing and announcements',exact=False).count()==1,'an event session is caught, not only prayer')
         chk(await w.get_by_text('Daily prayer',exact=False).count()>=1,'the prayer slot 3 days ahead is caught too')
+        chk(await w.get_by_text('Opening prayer',exact=False).count()==0,'a session already over today is not flagged')
         await w.get_by_text('Daily prayer',exact=False).first.click(); await pg.wait_for_timeout(900)
         chk('#/rhythms?d=' in pg.url and await pg.locator('.wk-cell.sel').count()==1,'tapping a prayer warning opens the rota on that day')
         await as_(pg,*OW,'/')

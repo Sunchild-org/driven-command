@@ -4,10 +4,11 @@ import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
-import { syncPlan } from './lib/tasksync.js';
+import { syncPlan, nextRepeat } from './lib/tasksync.js';
 import { P, claimOwnership, savePriv } from './lib/model.js';
+import { batch } from './lib/db.js';
 import { DEMO_PEOPLE } from './lib/demo.js';
-import { initials, lower, uid, teamPeople } from './lib/util.js';
+import { initials, lower, uid, teamPeople, today } from './lib/util.js';
 import { Ctx, Icon, Toaster, toast, useApp } from './ui.jsx';
 import { Today } from './views/today.jsx';
 import { MyTasks } from './views/director.jsx';
@@ -141,6 +142,15 @@ function Shell({ user, member }) {
     const plan = syncPlan(doneT, byId);
     Object.entries(plan).forEach(([id, upd]) => savePriv(id, upd));
   }, [full, doneT.map((x) => x.id).join(), syncPrivs]);
+  /* a finished repeating task gets its next copy from the owner's or co-owner's phone (directors cannot create tasks) */
+  const repeatDue = recentT.filter((x) => x.status === 'done' && x.repeat && !x.nextId);
+  useEffect(() => {
+    if (!full) return;
+    repeatDue.forEach((x) => {
+      const n = nextRepeat(x, today());
+      if (n) batch([{ op: 'set', path: P.task(n.id), data: n.data }, { op: 'patch', path: P.task(x.id), data: { nextId: n.id } }]);
+    });
+  }, [full, repeatDue.map((x) => x.id).join()]);
   const [st, setSt] = useState({ online: true, pending: 0 });
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director

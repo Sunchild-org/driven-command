@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Confirm, StatusBadge, toast } from '../ui.jsx';
 import { TASK_STATUS } from '../lib/defaults.js';
 import { addTask, saveTask, delTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
+import { REPEATS, repeatLabel } from '../lib/tasksync.js';
 import { fmtShort, rel, today, openWA, lower, clean, fmtDate } from '../lib/util.js';
 import { people } from '../lib/people.js';
 
@@ -26,6 +27,7 @@ export function TaskRow({ t, onOpen, showEvent = true, track = false }) {
           {[t.assigneeName || teamName(settings, t.teamId), showEvent && t.programmeName].filter(Boolean).join(' · ')}
         </div>
         {t.flag && t.flag.open && <div class="small" style="color:var(--bad);margin-top:2px">⚑ {t.flag.text}</div>}
+        {t.repeat && <div class="tiny mute" style="margin-top:2px">↻ {repeatLabel(t.repeat)}</div>}
         {track && t.status !== 'done' && noApp(t, members) && <div class="tiny" style="margin-top:2px;color:var(--bad)">Not in anyone's app yet. Send it on WhatsApp.</div>}
         {track && notSeen(t, email, members) && <div class="tiny mute" style="margin-top:2px">Not seen yet</div>}
         {track && (t.notes || []).length > 0 && <div class="tiny mute" style="margin-top:2px">{(() => { const n = t.notes[t.notes.length - 1]; return '💬 ' + (n.by ? n.by.split(' ')[0] + ': ' : '') + n.text; })()}</div>}
@@ -97,7 +99,11 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
         options={[['', 'Team director (or nobody yet)'], ...ppl.map((p) => [p.email || p.name, p.name + (p.tag ? ' · ' + p.tag : '')]), ['__other', 'Someone else (type a name)']]} />
       {other && <Text label="Their name" value={t.assigneeName} onSave={(v) => up({ assigneeName: v })} />}
       {!isNew || t.assigneeName || t.assigneeEmail || t.teamId ? (noApp(t, members) && <p class="small" style="color:var(--bad);margin:-4px 0 10px">{t.assigneeEmail ? (t.assigneeName || 'This person') + ' does not have access to the app yet. Give them access in Settings, or send this on WhatsApp.' : t.teamId ? 'Nobody in this team has access to the app yet. Send this on WhatsApp.' : 'This will not appear in anyone\'s app. Send it on WhatsApp.'}</p>) : null}
-      <Select label="Status" value={t.status} onSave={(v) => up({ status: v })} options={TASK_STATUS} />
+      <div class="g2">
+        <Select label="Status" value={t.status} onSave={(v) => up({ status: v })} options={TASK_STATUS} />
+        <Select label="Repeats" value={t.repeat || ''} onSave={(v) => up({ repeat: v })} options={REPEATS} />
+      </div>
+      {t.repeat && <p class="small mute" style="margin:-4px 0 10px">When it is marked done, the next one is made with the next deadline{t.deadline ? '' : ' (counted from the day it is done, since there is no deadline)'}. It appears once you or the co-owner open the app. To stop, set this to Does not repeat.</p>}
       {!isNew && t.flag && t.flag.open && (
         <div class="warn err">
           <b>Problem flagged</b>{t.flag.by ? ' by ' + t.flag.by : ''}<div>{t.flag.text}</div>

@@ -212,6 +212,15 @@ export function newSession(settings, fields = {}) {
 }
 export const saveSession = (id, data) => patchDoc(P.prayer(id), { ...data, updatedAt: Date.now() });
 export const delSession = (id) => delDoc(P.prayer(id));
+/** Change or delete many sessions at once: [{ id, data }] to change, [id] to delete. */
+export async function changeSessions(list) {
+  const ops = list.map((x) => ({ op: 'patch', path: P.prayer(x.id), data: { ...x.data, updatedAt: Date.now() } }));
+  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+}
+export async function delSessions(ids) {
+  const ops = ids.map((id) => ({ op: 'del', path: P.prayer(id) }));
+  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+}
 export async function addSessions(list) {
   const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: s }));
   for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));

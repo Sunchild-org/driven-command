@@ -10,6 +10,8 @@ import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
 import { LiveCard } from './livecard.jsx';
 import { Live } from './live.jsx';
+import { sessionsFrom } from '../lib/sessions.js';
+import { repeatLabel } from '../lib/tasksync.js';
 import { isMulti, planFor, todayItems, liveDate, runningNow, eventDates as eventDatesOf } from '../lib/plan.js';
 
 /** Tasks for this director: assigned to them, or to one of their teams. */
@@ -20,6 +22,41 @@ export function useMyTasks() {
   const map = new Map();
   [...mine, ...team].forEach((t) => map.set(t.id, t));
   return [...map.values()];
+}
+
+/**
+ * Everything this person leads or hosts in the next `days` days: event sessions (run order, per-day
+ * leaders, covers) and prayer slots. Same source as the session notices, so they always agree.
+ */
+export function useMySessions(days = 14) {
+  const { names, director } = useApp();
+  const t = today();
+  const [progs] = useCol('programmes', director ? [['published', '==', true]] : [['start', '>=', addDays(t, -60)]]);
+  const [prayers] = usePrayers([['date', '>=', addDays(t, -1)]]);
+  const now = Date.now() - 30 * 60e3;
+  return sessionsFrom(progs, prayers, days).filter((s) => s.at.getTime() > now && isMeIn(s.who, names));
+}
+
+/** The list itself: date, what, time, and where to go for it. */
+export function MySessions({ list, unav = [], max = 8 }) {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  const shown = all ? list : list.slice(0, max);
+  return (<>
+    <Sec title="Your sessions" count={list.length}><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
+    <p class="small mute" style="margin:-4px 0 8px">What you lead or host in the next 14 days.</p>
+    <div class="list">
+      {shown.map((s) => (
+        <a class="li" href={s.kind === 'prayer' ? '#/rhythms' : '#/programmes/' + s.progId} style="text-decoration:none;color:inherit">
+          <span class="datebox"><b>{+s.date.slice(8)}</b><span>{fmtShort(s.date).split(' ')[1]}</span></span>
+          <span class="grow"><span class="t">{s.kind === 'prayer' ? s.title : s.item}</span>
+            <div class="s">{s.kind === 'prayer' ? 'Prayer' : s.event} · {span(s.time, s.end) || hm(s.time)} · {rel(s.date)}</div></span>
+          {unav.some((u) => u.date === s.date) && <span class="badge bad">You're unavailable</span>}
+        </a>
+      ))}
+    </div>
+    {list.length > max && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
+  </>);
 }
 
 /** Prayer sessions where this person is a lead. */
@@ -37,7 +74,7 @@ export function MyTasks() {
   const { name, names, settings, techLead, email: myEmail } = app;
   const tasks = useMyTasks();
   const [myUnav] = useCol('unavailable', [['email', '==', myEmail]]);
-  const prayers = useMyPrayer();
+  const mySessions = useMySessions(14);
   const [events] = useCol('programmes', [['published', '==', true]]);
   const [open, setOpen] = useState(null);
   const [showDone, setShowDone] = useState(false);
@@ -69,19 +106,7 @@ export function MyTasks() {
 
       {happening.map((e) => <LiveCard p={e} priv={null} me={names} />)}
 
-      {prayers.length > 0 && (<>
-        <Sec title="Your prayer slots"><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
-        <div class="list">
-          {prayers.slice(0, 5).map((s) => (
-            <div class="li static">
-              <span class="datebox"><b>{+s.date.slice(8)}</b><span>{fmtShort(s.date).split(' ')[1]}</span></span>
-              <span class="grow"><span class="t">{s.title}</span>
-                <div class="s">{s.mine.map((l) => span(l.start || s.start, l.end || s.end)).join(', ')} · {rel(s.date)}{s.host ? ' · host: ' + s.host : ''}</div></span>
-              {myUnav.some((u) => u.date === s.date) && <span class="badge bad">You're unavailable</span>}
-            </div>
-          ))}
-        </div>
-      </>)}
+      <MySessions list={mySessions} unav={myUnav} />
 
       {techLead && <HostDuty />}
 
@@ -129,7 +154,7 @@ function MyTaskCard({ t, settings, onOpen }) {
           </span>
           <StatusBadge s={t.status} />
         </span>
-        {t.deadline && <span class="small" style={'display:block;margin-top:8px;' + (over ? 'color:var(--bad);font-weight:600' : 'color:var(--mute)')}>Due {fmtDay(t.deadline)} ({rel(t.deadline)})</span>}
+        {t.deadline && <span class="small" style={'display:block;margin-top:8px;' + (over ? 'color:var(--bad);font-weight:600' : 'color:var(--mute)')}>Due {fmtDay(t.deadline)} ({rel(t.deadline)}){t.repeat ? ' · repeats ' + repeatLabel(t.repeat).toLowerCase() : ''}</span>}
         {flagged && <span class="small" style="display:block;color:var(--bad);margin-top:4px">⚑ {t.flag.text}</span>}
       </button>
       {t.status !== 'done' && (

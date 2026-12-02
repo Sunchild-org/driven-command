@@ -7,12 +7,12 @@ import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, plural, openWA } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, CalendarButton } from './reminders.jsx';
-import { useMyTasks, useMyPrayer } from './director.jsx';
+import { useMyTasks, useMySessions, MySessions } from './director.jsx';
 
 export function Today() {
   const { name, settings, members, full, email } = useApp();
   const mineTasks = useMyTasks().filter((x) => x.assigneeEmail === email && x.status !== 'done').sort(taskSort);
-  const minePrayer = useMyPrayer().slice(0, 2);
+  const mySessions = useMySessions(14);
   const [tasks] = useRecentTasks(3);
   const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
   const [prayers] = usePrayers([['date', '>=', addDays(today(), -1)]]);
@@ -61,15 +61,13 @@ export function Today() {
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
       <OwnerReminders />
       <CalendarButton />
-      {(mineTasks.length > 0 || minePrayer.length > 0) && (
+      {mineTasks.length > 0 && (
         <div>
-          <Sec title="Yours" count={mineTasks.length || null} />
-          <div class="list">
-            {mineTasks.slice(0, 4).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}
-            {minePrayer.map((s) => <a class="row" href="#/rhythms" style="text-decoration:none;color:inherit"><Icon n="rhythm" /><span class="grow"><span class="n">{s.title || 'Prayer'}</span><span class="small mute">{fmtShort(s.date)} · {s.start}</span></span></a>)}
-          </div>
+          <Sec title="Your own tasks" count={mineTasks.length} />
+          <div class="list">{mineTasks.slice(0, 4).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
         </div>
       )}
+      <MySessions list={mySessions} max={3} />
 
       <Sec title="Needs you" count={needs.length || null} />
       {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (

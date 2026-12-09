@@ -1,0 +1,413 @@
+/*
+  Phone alerts: who gets which push, and when.
+
+  Pure functions only (no Google services), so every rule here can be tested.
+  The robot runs this every 5 minutes. Each run it works out every alert that
+  *could* be due, then `dueNow` keeps only the ones whose time has come and that
+  have not been sent yet. glue.js does the sending and remembers what was sent.
+
+  The rules (agreed with Operations, Dec 2026):
+
+  Leads
+    - Sunday 6pm: "Your sessions this week" preview.
+    - Morning of the session (8am), or 8pm the evening before for a morning
+      session: "You're leading. Tap to confirm."
+    - Not confirmed by 3 hours before: one nudge.
+    - 1 hour before: "Check your data and battery."
+    - 10 minutes before their own turn: "You're on in 10 minutes."
+
+  Hosts (Technical)
+    - The same confirm ask, then 15 minutes before they should open the call.
+
+  Owner, co-owner, Technical lead: only when something is wrong
+    - A lead or host has not confirmed 2 hours before (Technical lead: hosts only).
+    - A prayer session has no host 3 hours before.
+    - Someone taps "Can't make it", and when someone covers for them.
+
+  Everyone who can cover
+    - "X can't make it, first to tap leads it" from 1 hour before, matching the
+      cover banner in the app.
+
+  Changes
+    - Added to a session, removed from one, or its time moved.
+
+  Quiet hours (11pm to 6am): anything about a session more than 8 hours away
+  waits until morning. Anything close to its start time always goes.
+*/
+import { sessionsFrom, atTime, minsOf } from '../src/lib/sessions.js';
+import { people } from '../src/lib/people.js';
+import { withPrayerCovers, isMeIn, lower, clean } from '../src/lib/util.js';
+
+export const HOST_EARLY_MIN = 15;
+export const QUIET_FROM_HOUR = 23;
+export const QUIET_TO_HOUR = 6;
+
+const MIN = 60e3;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const CHANGE_WINDOW = 3 * DAY;
+
+/* ---------- wording helpers ---------- */
+
+const pad = (n) => String(n).padStart(2, '0');
+
+/** 22:00 → "10pm", 21:45 → "9:45pm" */
+export function clock(ms) {
+  const d = new Date(ms);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const suffix = h < 12 ? 'am' : 'pm';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return m ? h12 + ':' + pad(m) + suffix : h12 + suffix;
+}
+
+const startOfDay = (ms) => {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+/** "today", "tonight", "tomorrow" or a short weekday like "Tue". */
+export function dayWord(ms, now) {
+  const days = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
+  if (days === 0) return new Date(ms).getHours() >= 18 ? 'tonight' : 'today';
+  if (days === 1) return 'tomorrow';
+  return new Date(ms).toLocaleDateString('en-GB', { weekday: 'short' });
+}
+
+/** "10pm tonight", "9am tomorrow", "Tue 10pm" */
+export function when(ms, now) {
+  const day = dayWord(ms, now);
+  const isNear = day === 'today' || day === 'tonight' || day === 'tomorrow';
+  return isNear ? clock(ms) + ' ' + day : day + ' ' + clock(ms);
+}
+
+/* ---------- reading the data ---------- */
+
+/** When the "please confirm" ask goes out: 8am on the day, or 8pm the evening before a morning session. */
+export function askTime(at) {
+  const d = new Date(at);
+  if (d.getHours() >= 12) {
+    d.setHours(8, 0, 0, 0);
+  } else {
+    d.setDate(d.getDate() - 1);
+    d.setHours(20, 0, 0, 0);
+  }
+  return d.getTime();
+}
+
+function makeContext(data, now) {
+  const settings = data.settings || { teams: [] };
+  const members = (data.members || []).filter((m) => m.active !== false);
+  const everyone = people(settings, members);
+
+  const personFor = (who) =>
+    everyone.find((p) => lower(p.name) === lower(who)) ||
+    everyone.find((p) => p.name && isMeIn(who, p.name)) ||
+    null;
+
+  const emailsOf = (test) => members.filter(test).map((m) => lower(m.email)).filter(Boolean);
+  const managers = emailsOf((m) => m.role === 'owner' || m.role === 'coowner');
+  const techLeads = emailsOf((m) => m.techLead === true);
+  const coverers = emailsOf((m) => m.role === 'director' || m.role === 'leadership');
+
+  const progs = (data.progs || []).filter((p) => p.published === true);
+  const prayers = (data.prayers || []).map(withPrayerCovers);
+  const confirmations = data.confirmations || [];
+
+  const sessions = sessionsFrom(progs, prayers, 8)
+    .filter((s) => s.at.getTime() > now - HOUR)
+    .map((s) => {
+      const person = personFor(s.who);
+      const email = person ? person.email : '';
+      const answer = email
+        ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && c.itemId === s.itemId)
+        : null;
+      return {
+        ...s,
+        at: s.at.getTime(),
+        email,
+        isHost: s.kind === 'prayer' && String(s.itemId).endsWith('host'),
+        status: answer ? answer.status : ''
+      };
+    });
+
+  const covers = [];
+  [...(data.progs || []), ...(data.prayers || [])].forEach((doc) => {
+    Object.entries(doc.covers || {}).forEach(([key, c]) => covers.push({ ...c, key }));
+  });
+
+  return { now, settings, members, managers, techLeads, coverers, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
+}
+
+const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
+
+/* ---------- the alert rules ---------- */
+
+function sessionAlerts(ctx) {
+  const out = [];
+  ctx.sessions.forEach((s) => {
+    if (!s.email || s.status === 'cant' || s.at <= ctx.now - 5 * MIN) return;
+    const base = { to: [s.email], sessionAt: s.at, url: '#/' };
+    const ask = askTime(s.at);
+    const confirmed = s.status === 'ready';
+
+    if (s.isHost) {
+      const join = s.at - HOST_EARLY_MIN * MIN;
+      if (!confirmed) {
+        out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
+          title: s.event + ' · ' + when(s.at, ctx.now),
+          body: "You're hosting. Open the call by " + clock(join) + '. Tap to confirm.' });
+        out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+          title: 'Please confirm: hosting ' + s.event,
+          body: when(s.at, ctx.now) + '. Open the call by ' + clock(join) + '.' });
+      }
+      out.push({ ...base, id: 'join|' + s.key, from: join - 15 * MIN, until: join + 5 * MIN,
+        title: 'Open the call at ' + clock(join),
+        body: "You're hosting " + s.event + ' at ' + clock(s.at) + '.' });
+      return;
+    }
+
+    if (!confirmed) {
+      out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
+        title: s.title + ' · ' + when(s.at, ctx.now),
+        body: "You're leading. Tap to confirm you're ready." });
+      out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+        title: 'Please confirm: ' + s.title,
+        body: "You're leading at " + clock(s.at) + ". Tap I'm ready or Can't make it." });
+    }
+    out.push({ ...base, id: 'h1|' + s.key, from: s.at - HOUR, until: s.at - 10 * MIN,
+      title: s.title + ' in 1 hour',
+      body: "You're leading at " + clock(s.at) + '. Check your data and battery.' });
+    out.push({ ...base, id: 'm10|' + s.key, from: s.at - 10 * MIN, until: s.at + 5 * MIN,
+      title: "You're on in 10 minutes",
+      body: s.title + ' at ' + clock(s.at) + '.' });
+  });
+  return out;
+}
+
+/** Nobody has confirmed 2 hours before: the owner and co-owner hear, and the Technical lead for hosts. */
+function escalations(ctx) {
+  return ctx.sessions
+    .filter((s) => s.status === '' && s.at > ctx.now)
+    .map((s) => {
+      const to = without([...ctx.managers, ...(s.isHost ? ctx.techLeads : [])], s.email);
+      const role = s.isHost ? 'hosting' : 'leading';
+      const reach = s.email ? 'Message them?' : 'They cannot get alerts: add their email in People.';
+      return {
+        id: 'esc|' + s.key, to: [...new Set(to)], sessionAt: s.at, url: '#/reminders',
+        from: s.at - 2 * HOUR, until: s.at,
+        title: 'Not confirmed: ' + s.who,
+        body: s.who + " hasn't confirmed " + role + ' ' + s.event + ' at ' + clock(s.at) + '. ' + reach
+      };
+    });
+}
+
+/** A prayer session with no host 3 hours before. */
+function missingHosts(ctx) {
+  return ctx.rawPrayers.map(withPrayerCovers)
+    .filter((p) => !clean(p.host) && minsOf(p.start) != null)
+    .map((p) => ({ p, at: atTime(p.date, minsOf(p.start)).getTime() }))
+    .filter(({ at }) => at > ctx.now)
+    .map(({ p, at }) => ({
+      id: 'nohost|' + p.id, to: [...new Set([...ctx.techLeads, ...ctx.managers])], sessionAt: at, url: '#/rhythms',
+      from: at - 3 * HOUR, until: at,
+      title: 'No host yet: ' + (clean(p.title) || 'Prayer'),
+      body: 'Starts ' + when(at, ctx.now) + '. Please set a host from Technical.'
+    }));
+}
+
+/** "Can't make it": the owner and co-owner hear at once; everyone who can cover hears 1 hour before, like the banner. */
+function cantMakeIt(ctx) {
+  const out = [];
+  ctx.confirmations.filter((c) => c.status === 'cant').forEach((c) => {
+    const s = ctx.sessions.find((x) => x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+    if (!s || s.at <= ctx.now) return; // already covered (the name changed) or over
+    const who = clean(c.name) || 'A lead';
+    out.push({
+      id: 'cant|' + c.id + '|mgr', to: without(ctx.managers, lower(c.email)), sessionAt: s.at, url: '#/reminders',
+      from: Number(c.at) || ctx.now, until: s.at,
+      title: who + " can't make it",
+      body: s.title + ' · ' + when(s.at, ctx.now) + '. Find cover?'
+    });
+    out.push({
+      id: 'cant|' + c.id + '|all', to: without(ctx.coverers, lower(c.email)), sessionAt: s.at, url: '#/',
+      from: s.at - HOUR, until: s.at,
+      title: who + " can't make it · " + clock(s.at),
+      body: s.title + '. First to tap "I\'ll take it" leads it.'
+    });
+  });
+  return out;
+}
+
+/** When a covered session starts. Without a time on the cover, the end of that day is used. */
+function coverTime(c) {
+  if (!c.date) return 0;
+  const mins = minsOf(c.time);
+  return atTime(c.date, mins == null ? 23 * 60 + 59 : mins).getTime();
+}
+
+/** Someone covered: the person who couldn't make it and the owners are told. */
+function coverAlerts(ctx) {
+  const out = [];
+  ctx.covers.forEach((c) => {
+    const at = coverTime(c);
+    const isRecent = Number(c.at) > ctx.now - 6 * HOUR; // older covers were dealt with before the robot knew about them
+    if (!c.date || at <= ctx.now || !isRecent) return;
+    out.push({
+      id: 'cover|' + c.key + '|from', to: without([lower(c.fromEmail)], lower(c.email)), sessionAt: at, url: '#/',
+      from: Number(c.at), until: at,
+      title: c.name + ' is covering for you',
+      body: (c.item || 'Your session') + ' · ' + when(at, ctx.now) + ". You're free."
+    });
+    out.push({
+      id: 'cover|' + c.key + '|mgr', to: without(ctx.managers, lower(c.email), lower(c.fromEmail)), sessionAt: at, url: '#/reminders',
+      from: Number(c.at), until: at,
+      title: 'Covered: ' + (c.item || 'a session'),
+      body: c.name + ' is taking over from ' + c.from + ' · ' + when(at, ctx.now) + '.'
+    });
+  });
+  return out;
+}
+
+/** Sunday 6pm to 9pm: each person's sessions for Monday to Sunday. */
+function weeklyPreview(ctx) {
+  const d = new Date(ctx.now);
+  if (d.getDay() !== 0) return [];
+  const from = new Date(d).setHours(18, 0, 0, 0);
+  const until = new Date(d).setHours(21, 0, 0, 0);
+  const monday = startOfDay(ctx.now) + DAY;
+  const nextMonday = monday + 7 * DAY;
+  const week = ctx.sessions.filter((s) => s.email && s.at >= monday && s.at < nextMonday);
+  const byEmail = {};
+  week.forEach((s) => { (byEmail[s.email] = byEmail[s.email] || []).push(s); });
+  return Object.entries(byEmail).map(([email, list]) => ({
+    id: 'week|' + email + '|' + monday, to: [email], sessionAt: monday, url: '#/', quietAlways: true,
+    from, until,
+    title: 'Your sessions this week (' + list.length + ')',
+    body: list.slice(0, 5).map((s) => when(s.at, ctx.now) + ' ' + (s.isHost ? s.event + ' (host)' : s.title)).join(', ') +
+      (list.length > 5 ? ' and more' : '') + ". Can't make one? Tap now."
+  }));
+}
+
+/* ---------- changes since the last run ---------- */
+
+/** What each person is down for in the next 3 days. The robot keeps this between runs to spot changes. */
+export function snapshot(ctx) {
+  const snap = { time: ctx.now, people: {} };
+  ctx.sessions
+    .filter((s) => s.email && s.at > ctx.now && s.at <= ctx.now + CHANGE_WINDOW)
+    .forEach((s) => {
+      const mine = (snap.people[s.email] = snap.people[s.email] || {});
+      mine[s.key] = { at: s.at, title: s.isHost ? s.event + ' (host)' : s.title, date: s.date, itemId: s.itemId, ask: askTime(s.at) };
+    });
+  return snap;
+}
+
+function changeAlerts(ctx, oldSnap, newSnap) {
+  if (!oldSnap || !oldSnap.people) return []; // first run: nothing to compare with yet
+  const out = [];
+  const coveredFrom = (email, x) => ctx.covers.some((c) => lower(c.fromEmail) === email && c.date === x.date && c.itemId === x.itemId);
+  const coveredBy = (email, x) => ctx.covers.some((c) => lower(c.email) === email && c.date === x.date && c.itemId === x.itemId);
+  const stillAhead = (at) => at > ctx.now + 10 * MIN;
+  const emails = new Set([...Object.keys(oldSnap.people), ...Object.keys(newSnap.people)]);
+
+  emails.forEach((email) => {
+    const before = oldSnap.people[email] || {};
+    const after = newSnap.people[email] || {};
+
+    Object.entries(after).forEach(([key, x]) => {
+      const old = before[key];
+      if (!old) {
+        const wouldHaveSeen = x.at <= oldSnap.time + CHANGE_WINDOW; // not just a session that came into view
+        if (!wouldHaveSeen || coveredBy(email, x) || !stillAhead(x.at)) return;
+        out.push({
+          id: 'chg|' + email + '|' + key + '|add', to: [email], sessionAt: x.at, url: '#/',
+          from: ctx.now, until: x.at, alsoMark: x.ask <= ctx.now ? ['ask|' + key] : [],
+          title: "You've been added: " + x.title,
+          body: when(x.at, ctx.now) + ". Tap to confirm you're ready."
+        });
+      } else if (old.at !== x.at && stillAhead(x.at)) {
+        out.push({
+          id: 'chg|' + email + '|' + key + '|move|' + x.at, to: [email], sessionAt: x.at, url: '#/',
+          from: ctx.now, until: x.at,
+          title: 'Time changed: ' + x.title,
+          body: 'Now ' + when(x.at, ctx.now) + ' (was ' + when(old.at, ctx.now) + ').'
+        });
+      }
+    });
+
+    Object.entries(before).forEach(([key, x]) => {
+      if (after[key] || !stillAhead(x.at) || coveredFrom(email, x)) return;
+      out.push({
+        id: 'chg|' + email + '|' + key + '|off', to: [email], sessionAt: x.at, url: '#/',
+        from: ctx.now, until: x.at,
+        title: "You're no longer on " + x.title,
+        body: 'It was ' + when(x.at, ctx.now) + '. Check the app for the latest plan.'
+      });
+    });
+  });
+  return out;
+}
+
+/* ---------- putting it together ---------- */
+
+/**
+ * Every alert that could be due now, plus the new snapshot to keep for next time.
+ * `data` is what the robot read from Firebase: settings, members, progs, prayers, confirmations.
+ * `oldSnap` is the snapshot kept from the previous run (or null).
+ */
+export function planAlerts(data, now = Date.now(), oldSnap = null) {
+  const ctx = makeContext(data, now);
+  const snap = snapshot(ctx);
+  const alerts = [
+    ...sessionAlerts(ctx),
+    ...escalations(ctx),
+    ...missingHosts(ctx),
+    ...cantMakeIt(ctx),
+    ...coverAlerts(ctx),
+    ...weeklyPreview(ctx),
+    ...changeAlerts(ctx, oldSnap, snap)
+  ].filter((a) => a.to.length > 0);
+  const unreachable = [...new Set(ctx.sessions.filter((s) => !s.email && s.at > now).map((s) => s.who))];
+  return { alerts, snap, unreachable };
+}
+
+export const isQuiet = (now) => {
+  const h = new Date(now).getHours();
+  return h >= QUIET_FROM_HOUR || h < QUIET_TO_HOUR;
+};
+
+/**
+ * The alerts to send on this run: their time has come, they are not stale,
+ * not sent before, and not held by quiet hours.
+ * `sent` maps an alert id to the time it was sent.
+ */
+export function dueNow(alerts, now, sent = {}) {
+  const due = alerts.filter((a) => {
+    if (sent[a.id]) return false;
+    if (now < a.from || now > a.until) return false;
+    if (isQuiet(now) && (a.quietAlways || a.sessionAt - now > 8 * HOUR)) return false;
+    if (a.afterAsk) {
+      // a nudge only follows an ask that went out at least an hour ago
+      const askedAt = sent[a.afterAsk];
+      if (!askedAt || askedAt > now - HOUR) return false;
+    }
+    return true;
+  });
+  // "You've been added" already asks them to confirm, so the separate ask is dropped
+  const covered = new Set(due.flatMap((a) => a.alsoMark || []));
+  return due.filter((a) => !covered.has(a.id));
+}
+
+/** Test alerts: someone tapped "Send me a test" in the app. One per tap, to that phone only. */
+export function testAlerts(tokens, tested = {}, now = Date.now()) {
+  return (tokens || [])
+    .filter((t) => t.token && Number(t.testAt) > (tested[t.id] || 0) && Number(t.testAt) > now - HOUR)
+    .map((t) => ({
+      id: 'test|' + t.id + '|' + t.testAt, tokens: [t.token], tokenId: t.id, testAt: Number(t.testAt),
+      from: Number(t.testAt), until: Number(t.testAt) + HOUR, url: '#/',
+      title: 'Alerts are working',
+      body: 'This phone will get Driven Command alerts. You can close the app now.'
+    }));
+}

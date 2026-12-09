@@ -1,23 +1,32 @@
-# Calendar robot
+# The robot (calendar invites and phone alerts)
 
-A small free script that runs in Google Apps Script. Every 10 minutes it reads the plan from Driven Command and puts each leader's session on a calendar called "Driven sessions" on the account that runs it, and sends them a Google Calendar invite when their session is 12 hours away. (Leaders who want it earlier use the "Add to calendar" button in the app.) When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
+A small free script that runs in Google Apps Script every 5 minutes. It does two jobs:
 
-It never sends reminder emails. Alerts are whatever each person's calendar app does for an invite.
+1. **Calendar invites.** It puts each leader's session on a calendar called "Driven sessions" on the account that runs it, and sends them a Google Calendar invite when their session is 12 hours away. When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
+2. **Phone alerts.** It sends web push alerts through Firebase Cloud Messaging (free) to every phone where someone tapped "Turn on" on the alerts card. The rules for who gets what, and when, are at the top of `robot/alerts.js`.
+
+It never sends emails.
 
 ## What it reads and writes
-- Reads (read-only key): `settings/main`, `members`, `programmes` (published only), `prayers`.
-- Writes: only Google Calendar events, on a calendar named "Driven sessions" on the account that runs it (tagged `dckey`). Google may add a Meet link to them; turn that off in Google Calendar settings (Event settings). It touches nothing in Firebase.
-- People without an email in Teams, and guest names, are skipped (the test run lists them).
+- Reads: `settings/main`, `members`, `programmes` (published only), `prayers`, `confirmations`, `pushTokens`. Settings, people and events are re-read every 15 minutes; the rota, the "I'm ready" answers and the phones every run.
+- Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `t:`, `x:`, `snap:`).
+- People without an email in People or Teams, and guest names, are skipped; the test run and the People page list them.
 
 ## Setup (once)
-1. **Read-only key.** Google Cloud console (console.cloud.google.com), pick project `driven-command`. IAM & Admin, Service Accounts, Create service account ("calendar-robot"). Give it the role **Cloud Datastore Viewer** only. Open it, Keys tab, Add key, Create new key, JSON. A file downloads. Treat it like a password.
-2. **The script.** Signed in as the Driven Gmail, open script.google.com, New project. Project Settings, tick "Show appsscript.json manifest file in editor". Replace `appsscript.json` with `robot/dist/appsscript.json` and `Code.gs` with `robot/dist/Code.gs`.
-3. **The key.** Project Settings, Script properties, Add: name `SERVICE_ACCOUNT`, value = the whole text of the downloaded JSON file. Then delete the downloaded file.
-4. **Test run.** Pick `testRun`, Run, approve the permissions ("Advanced", "Go to project" is normal for your own script), then read the Execution log. It shows what it would send. Nothing is sent.
-5. **Start.** If the test run looks right, run `startRobot`. Run `stopRobot` to switch it off at any time.
+1. **The key.** Google Cloud console (console.cloud.google.com), project `driven-command`. IAM & Admin, Service Accounts, Create service account ("calendar-robot"). Give it the role **Cloud Datastore Viewer**. Open it, Keys tab, Add key, Create new key, JSON. A file downloads. Treat it like a password.
+2. **Permission to send alerts.** IAM & Admin, IAM, find the robot's email (…@driven-command.iam.gserviceaccount.com), tap the pencil, Add another role: **Firebase Cloud Messaging API Admin**. Save. This role can only send alerts; it cannot read or change any data.
+3. **Cloud Messaging switched on.** Firebase console, Project settings, Cloud Messaging tab: "Firebase Cloud Messaging API (V1)" should say Enabled. If not, use its menu to enable it.
+4. **The script.** Signed in as your own Gmail, open script.google.com, New project. Project Settings, tick "Show appsscript.json manifest file in editor". Replace `appsscript.json` with `robot/dist/appsscript.json` and `Code.gs` with `robot/dist/Code.gs`.
+5. **The key in the script.** Project Settings, Script properties, Add: name `SERVICE_ACCOUNT`, value = the whole text of the downloaded JSON file. Then delete the downloaded file.
+6. **Test run.** Pick `testRun`, Run, approve the permissions, then read the Execution log. It shows what it would send. Nothing is sent.
+7. **Start.** Run `startRobot`. It checks every 5 minutes. Run `stopRobot` to switch it off at any time.
+
+## Updating an existing robot
+Replace the whole `Code.gs` with the new `robot/dist/Code.gs`, Save, then run `startRobot` once (it replaces the old trigger). `resetAlerts` clears its memory of sent alerts if you ever need a fresh start; your key and on/off switch are kept.
 
 ## Changing the code
-Edit `robot/core.js` or `robot/glue.js`, run `node robot/build.mjs`, paste the new `robot/dist/Code.gs`. Tests: `node tests/robot.test.mjs`.
+Edit `robot/core.js`, `robot/alerts.js` or `robot/glue.js`, run `node robot/build.mjs`, paste the new `robot/dist/Code.gs`.
+Tests: `node tests/robot.test.mjs`, `TZ=Africa/Lagos node tests/alerts.test.mjs`, `TZ=Africa/Lagos node tests/robot-push.test.mjs`.
 
 ## Limits (free Gmail)
-Calendar events created: 5,000 a day. The robot makes at most 40 changes per run. Script running time: 90 minutes a day; a run takes seconds.
+Script running time for triggers: 90 minutes a day; a run takes a few seconds (288 runs a day). Web requests: 20,000 a day; a quiet run uses about 6. Calendar events created: 5,000 a day; at most 40 changes per run. Phone alerts: at most 150 per run, and Firebase Cloud Messaging itself is free. Firestore reads stay well inside the free 50,000 a day.

@@ -43,6 +43,7 @@ The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Opera
 
 ## Added since the first version
 
+- **Phone alerts (web push), free**: everyone taps "Turn on" on the alerts card once per phone (iPhone: add to Home Screen first). The robot (`robot/`) sends them through Firebase Cloud Messaging every 5 minutes: leads are asked to confirm on the morning of their session, nudged once if they have not, and alerted 1 hour and 10 minutes before their own turn; hosts are told when to open the call; the owner, co-owner and Technical lead hear only when something is wrong (not confirmed 2 hours before, no host, can't make it); covers, changes and a Sunday weekly preview too. Quiet hours 11pm to 6am. People shows who has alerts on. Rules: `robot/alerts.js`; phone side: `src/lib/push.js`, `src/views/alerts.jsx`, `public/sw.js`. **Calendar backup** (the old Add to calendar) now rings 1 hour and 10 minutes before, even with data off.
 - **Plan for several-day events:** a *usual day*, *special days* (for example a Prayerthon) that replace it on one date only, and a *Leaders* grid with a "same leader on every day" fill. Directors see the day-by-day plan with their own items marked.
 - **Live mode fills the Day log** with real start and end times as you tap, plus a "Led by someone else" button.
 - **Today**: a Live card on event days, a "Then:" line, and a warning when someone on the prayer rota is unavailable. Directors get a "happening today" card.

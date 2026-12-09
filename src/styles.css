@@ -430,6 +430,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 18px 16px calc(var(--nav) + 4
 }
 .fab svg { width: 26px; height: 26px; }
 .lnk { border: 0; background: none; color: var(--gold); font-weight: 600; font-size: 0.88rem; cursor: pointer; padding: 6px 0; text-decoration: none; }
+.lnk.mute { color: var(--mute); font-weight: 500; }
 
 /* ---------- forms ---------- */
 label.f { display: block; font-size: 0.8rem; color: var(--mute); font-weight: 500; margin: 0 0 12px; }

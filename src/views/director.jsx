@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui.jsx';
 import { CalendarButton } from './reminders.jsx';
+import { AlertsCard } from './alerts.jsx';
 import { useCol, usePrayers, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
 import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
@@ -118,6 +119,7 @@ export function MyTasks() {
       )}
 
       <MySessions list={mySessions} unav={myUnav} />
+      <AlertsCard />
       <CalendarButton />
 
       {next.length > 0 && (<>

@@ -6,8 +6,11 @@
     there is signal; with no signal the saved copy opens instead.
   - Files in /assets/ have a version in their name and never change, so the saved copy is used first.
   - Anything that is not from this site (Firebase, Google sign-in, fonts) is left alone.
+
+  It also shows phone alerts (web push) sent by the robot, even when the app is closed,
+  and opens the right page when one is tapped.
 */
-const CACHE = 'dc-app-v3';
+const CACHE = 'dc-app-v4';
 const PAGE = './index.html';
 
 self.addEventListener('install', (event) => {
@@ -62,5 +65,50 @@ self.addEventListener('fetch', (event) => {
     } catch (e) {
       return Response.error();
     }
+  })());
+});
+
+/* ---------- phone alerts ---------- */
+
+/* The robot sends data-only messages through Firebase Cloud Messaging. They arrive wrapped as { data: { ... } }. */
+function readAlert(event) {
+  let raw = {};
+  try {
+    raw = event.data ? event.data.json() : {};
+  } catch (e) {
+    raw = { title: 'Driven Command', body: event.data ? event.data.text() : '' };
+  }
+  const d = raw.data || raw.notification || raw;
+  return {
+    title: d.title || 'Driven Command',
+    body: d.body || '',
+    url: d.url || '#/',
+    tag: d.tag || undefined
+  };
+}
+
+self.addEventListener('push', (event) => {
+  const alert = readAlert(event);
+  event.waitUntil(self.registration.showNotification(alert.title, {
+    body: alert.body,
+    icon: './icon-192.png',
+    badge: './anchor.png',
+    tag: alert.tag,
+    renotify: !!alert.tag,
+    data: { url: alert.url }
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || '#/', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = open.find((c) => c.url.startsWith(self.registration.scope));
+    if (app) {
+      await app.focus();
+      return app.navigate ? app.navigate(target) : null;
+    }
+    return self.clients.openWindow(target);
   })());
 });

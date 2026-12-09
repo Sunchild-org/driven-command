@@ -9,6 +9,7 @@ import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, CalendarButton } from './reminders.jsx';
+import { AlertsCard } from './alerts.jsx';
 import { useMyTasks, useMySessions, MySessions } from './director.jsx';
 
 export function Today() {
@@ -79,6 +80,7 @@ export function Today() {
       )}
       <MySessions list={mySessions} max={3} />
 
+      <AlertsCard />
       <CalendarButton />
 
       {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}

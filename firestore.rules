@@ -136,6 +136,16 @@ service cloud.firestore {
       allow delete: if full();
     }
 
+    // Phone alerts: one document per phone holding its alert address. A person saves and removes only their own phones;
+    // owners and co-owners can see who has alerts on. The robot reads these with its own key.
+    match /pushTokens/{deviceId} {
+      allow read: if full() || (isMember() && resource.data.email == myEmail());
+      allow create, update: if isMember() && request.resource.data.email == myEmail()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'token', 'platform', 'at', 'seen', 'testAt'])
+        && request.resource.data.token is string;
+      allow delete: if full() || (isMember() && resource.data.email == myEmail());
+    }
+
     // Dates a prayer lead cannot serve. Directors add and remove their own; owners and the Technical lead see everyone's.
     match /unavailable/{uid} {
       allow read: if full() || techLead() || (doer() && resource.data.email == myEmail());

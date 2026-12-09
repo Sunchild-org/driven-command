@@ -11,3 +11,7 @@ export const FIREBASE_CONFIG = {
 };
 
 export const DEMO = /PASTE_/.test(FIREBASE_CONFIG.apiKey) || new URLSearchParams(location.search).has('demo');
+
+// Phone alerts: leave empty to use Firebase's built-in key. To use your own, paste the
+// "Web Push certificate" key pair from Firebase console > Project settings > Cloud Messaging.
+export const VAPID_KEY = '';

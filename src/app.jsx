@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
+import { refreshAlerts } from './lib/push.js';
 import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
@@ -164,6 +165,9 @@ function Shell({ user, member }) {
     ((settings && settings.teams) || []).forEach((t) => teamPeople(t).forEach((p) => { if (p.name && lower(p.email) === mail && !out.includes(p.name)) out.push(p.name); }));
     return out;
   }, [myName, user.email, settings]);
+
+  /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
+  useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
 
   const ctx = useMemo(() => ({
     user, member, settings: settings || null, role, full, isOwner, director, doer, leader, leaderOn, techLead: !!member.techLead,

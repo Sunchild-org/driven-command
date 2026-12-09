@@ -10,7 +10,8 @@ import { isMeIn } from './during.jsx';
 import { people } from '../lib/people.js';
 
 const confId = (s, email) => (s.progId || 'x') + '_' + s.date + '_' + s.itemId + '_' + lower(email);
-const LEVELS = [[10 * 60e3, '10m', 'in 10 minutes or less'], [60 * 60e3, '1h', 'within the hour'], [6 * 3600e3, '6h', 'in a few hours'], [24 * 3600e3, '24h', 'in the next 24 hours']];
+/* The banner shows again at the same moments as the phone alerts: the day before or morning of, 1 hour before, and 10 minutes before. */
+const LEVELS = [[10 * 60e3, '10m', 'in 10 minutes or less'], [60 * 60e3, '1h', 'within the hour'], [24 * 3600e3, 'day', 'in the next 24 hours']];
 const levelOf = (ms) => { for (const [lim, k] of LEVELS) if (ms <= lim) return k; return null; };
 const until = (ms) => { const m = Math.round(ms / 60e3); if (m < 1) return 'now'; if (m < 60) return 'in ' + m + ' min'; const h = Math.floor(m / 60); return 'in ' + h + ' hour' + (h > 1 ? 's' : '') + (m % 60 >= 10 && h < 6 ? ' ' + (m % 60) + ' min' : ''); };
 
@@ -25,7 +26,7 @@ function useWorld() {
 }
 const useNow = (every = 30000) => { const [n, setN] = useState(Date.now()); useEffect(() => { const h = setInterval(() => setN(Date.now()), every); return () => clearInterval(h); }, []); return n; };
 
-/** A banner for the person who leads something soon: 24 hours, 6 hours, 1 hour and 10 minutes before. They can answer "I'm ready" or "Can't make it". */
+/** A banner for the person who leads something soon: within the day, 1 hour and 10 minutes before. They can answer "I'm ready" or "Can't make it". */
 export function SessionNotice() {
   const { name, names, email } = useApp();
   const { progs, prayers, conf } = useWorld();
@@ -154,7 +155,7 @@ export function OwnerReminders({ part = 'all' }) {
   );
 }
 
-/** One calendar file with all of a person's coming sessions and four alarms each (24 hours, 6 hours, 1 hour, 10 minutes before). */
+/** One calendar file with all of a person's coming sessions. Its alarms (1 hour and 10 minutes before) ring even with data off, so it backs up the phone alerts. */
 export function CalendarButton() {
   const { names } = useApp();
   const { progs, prayers } = useWorld();
@@ -166,7 +167,7 @@ export function CalendarButton() {
   const make = () => {
     const ev = mine.map((s) => {
       const end = endOf(s);
-      return 'BEGIN:VEVENT\r\nUID:' + s.key.replace(/[^\w|-]/g, '') + '@driven-command\r\nDTSTAMP:' + f(new Date()) + '\r\nDTSTART:' + f(s.at) + '\r\nDTEND:' + f(end) + '\r\nSUMMARY:' + esc('You lead: ' + s.title) + '\r\nDESCRIPTION:' + esc('Planned in Driven Command. Times can change, so check the app.') + '\r\n' + alarm(1440, 'You lead ' + s.title + ' tomorrow') + alarm(360, 'You lead ' + s.title + ' in 6 hours') + alarm(60, 'You lead ' + s.title + ' in 1 hour') + alarm(10, 'You lead ' + s.title + ' in 10 minutes') + 'END:VEVENT\r\n';
+      return 'BEGIN:VEVENT\r\nUID:' + s.key.replace(/[^\w|-]/g, '') + '@driven-command\r\nDTSTAMP:' + f(new Date()) + '\r\nDTSTART:' + f(s.at) + '\r\nDTEND:' + f(end) + '\r\nSUMMARY:' + esc('You lead: ' + s.title) + '\r\nDESCRIPTION:' + esc('Planned in Driven Command. Times can change, so check the app.') + '\r\n' + alarm(60, 'You lead ' + s.title + ' in 1 hour') + alarm(10, 'You lead ' + s.title + ' in 10 minutes') + 'END:VEVENT\r\n';
     }).join('');
     download('my-sessions.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Driven Command//EN\r\nCALSCALE:GREGORIAN\r\n' + ev + 'END:VCALENDAR\r\n');
     toast('Open the file to add ' + mine.length + ' session' + (mine.length > 1 ? 's' : '') + ' to your calendar.');
@@ -174,7 +175,7 @@ export function CalendarButton() {
   return (
     <div class="card" style="margin:12px 0;padding:12px 14px;display:flex;align-items:center;gap:12px">
       <span style="color:var(--gold)"><Icon n="bell" /></span>
-      <span class="grow"><b>Phone alerts</b><div class="small mute">Alerts before your {mine.length} session{mine.length > 1 ? 's' : ''}. Plan changed? Tap again.</div></span>
+      <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Its alarms ring even with data off. Plan changed? Tap again.</div></span>
       <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>
   );

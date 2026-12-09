@@ -27,7 +27,7 @@ async def main():
         # 1. director: tasks before sessions
         await as_(pg,*ADA,'/')
         chk(await y(pg,'Open tasks') < await y(pg,'Your sessions'),'director: Open tasks come before Your sessions')
-        chk(await y(pg,'Your sessions') < await y(pg,'Phone alerts'),'director: Phone alerts sits after the sessions')
+        chk(await y(pg,'Your sessions') < await y(pg,'Calendar backup'),'director: Calendar backup sits after the sessions')
         # 2. owner: Needs you before Not confirmed yet
         await as_(pg,*OW,'/')
         nc=pg.get_by_text('Not confirmed yet',exact=False)

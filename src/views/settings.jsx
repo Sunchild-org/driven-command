@@ -8,6 +8,7 @@ import { DEMO } from '../config.js';
 import { uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
+import { AlertStatus } from './alerts.jsx';
 
 const SECTIONS = [
   ['general', 'General', 'Name, currency, prayer time, attendance rule'],
@@ -91,6 +92,7 @@ function People() {
           <span class="chev"><Icon n="chev" /></span>
         </button>
       ))}</div>
+      {!DEMO && <AlertStatus />}
       {edit && <MemberSheet m={edit} myRole={myRole} me={me} onClose={() => setEdit(null)} />}
       {bulk && (
         <Sheet title="Give access to team contacts" onClose={() => setBulk(false)}>

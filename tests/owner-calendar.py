@@ -1,4 +1,4 @@
-"""The owner leads a session too: Today shows the Phone alerts card and a Yours section; the file has real end times."""
+"""The owner leads a session too: Today shows the Calendar backup card and a Yours section; the file has real end times."""
 import asyncio, datetime, json
 from playwright.async_api import async_playwright
 D=datetime.date.today().isoformat()
@@ -16,8 +16,8 @@ async def main():
                 await pg.evaluate("localStorage.setItem('driven-command-demo-v1', localStorage.getItem('driven-command-demo-v1').split('Secretariat, Ada').join('Secretariat, Ada, Demo Owner'))")
             await pg.goto('http://localhost:4173/?demo#/'); await pg.reload(); await pg.wait_for_timeout(1500)
             if role=='owner':
-                ok=await pg.get_by_text('Phone alerts').count()==1
-                print(('PASS' if ok else 'FAIL')+' owner sees Phone alerts on Today'); bad+=not ok
+                ok=await pg.get_by_text('Calendar backup').count()==1
+                print(('PASS' if ok else 'FAIL')+' owner sees Calendar backup on Today'); bad+=not ok
                 async with pg.expect_download() as d:
                     await pg.get_by_role('button',name='Add to calendar').click()
                 dl=await d.value; path=await dl.path(); txt=open(path).read()

@@ -9,6 +9,7 @@ import { useCol, usePrayers } from '../lib/hooks.js';
 import { alertState, turnOnAlerts, turnOffAlerts, requestTest, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
+import { DEMO } from '../config.js';
 import { people } from '../lib/people.js';
 import { today, addDays, lower, isMeIn, plural } from '../lib/util.js';
 
@@ -177,15 +178,22 @@ function InstallHint() {
 
 const WEEK = 7 * 24 * 3600e3;
 
+/** Who has alerts on, who does not, and whose phones have not opened the app for a week. Used on Today and on People. */
+function alertCounts(members, tokens) {
+  const active = members.filter((m) => m.active !== false);
+  const phonesOf = (email) => tokens.filter((x) => lower(x.email) === lower(email));
+  const withAlerts = active.filter((m) => phonesOf(m.email).length > 0);
+  const without = active.filter((m) => phonesOf(m.email).length === 0);
+  const quiet = withAlerts.filter((m) => phonesOf(m.email).every((x) => Date.now() - (x.seen || 0) > WEEK));
+  return { active, withAlerts, without, quiet };
+}
+
 /** For owners on Today: how many people can be reached by phone alerts. Details are on People. */
 export function AlertHealth() {
   const { members, isOwner } = useApp();
-  const [tokens, ok] = useCol('pushTokens');
-  if (!ok) return null;
-  const active = members.filter((m) => m.active !== false);
-  const phonesOf = (email) => tokens.filter((x) => lower(x.email) === lower(email));
-  const on = active.filter((m) => phonesOf(m.email).length > 0);
-  const quiet = on.filter((m) => phonesOf(m.email).every((x) => Date.now() - (x.seen || 0) > WEEK));
+  const [tokens, ok] = useCol(DEMO ? null : 'pushTokens');
+  if (DEMO || !ok) return null; // demo mode has no real phones
+  const { active, withAlerts: on, quiet } = alertCounts(members, tokens);
   const all = on.length === active.length && !quiet.length;
   const text = (
     <>
@@ -208,11 +216,7 @@ export function AlertStatus() {
   const [progs] = useCol('programmes', [['published', '==', true]]);
   const [prayers] = usePrayers([['date', '>=', addDays(t, -1)]]);
 
-  const active = members.filter((m) => m.active !== false);
-  const phonesOf = (email) => tokens.filter((x) => lower(x.email) === lower(email));
-  const withAlerts = active.filter((m) => phonesOf(m.email).length > 0);
-  const without = active.filter((m) => phonesOf(m.email).length === 0);
-  const quiet = withAlerts.filter((m) => phonesOf(m.email).every((x) => Date.now() - (x.seen || 0) > WEEK));
+  const { active, withAlerts, without, quiet } = alertCounts(members, tokens);
 
   const everyone = people(settings, members);
   const findPerson = (who) =>

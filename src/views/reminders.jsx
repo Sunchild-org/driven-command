@@ -4,7 +4,7 @@ import { useCol, usePrayers } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { getDoc, patchDoc, DELETE } from '../lib/db.js';
-import { today, addDays, hm, span, openWA, lower, clean, fmtDay, download, splitNames, stageOf, coverKey } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey } from '../lib/util.js';
 import { sessionsFrom, endOf } from '../lib/sessions.js';
 import { isMeIn } from './during.jsx';
 import { people } from '../lib/people.js';

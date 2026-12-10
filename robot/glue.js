@@ -87,6 +87,18 @@ function queryCol(col, field, from) {
   return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
 }
 
+/** Tasks that are not done yet (the only ones that can need an alert). */
+function openTasks() {
+  const body = {
+    structuredQuery: {
+      from: [{ collectionId: 'tasks' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'NOT_EQUAL', value: { stringValue: 'done' } } }
+    }
+  };
+  const res = call(firestore() + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body) });
+  return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
+}
+
 /* Big values are split over several cache or property entries (each one has a size limit). */
 const PART = 8000;
 function putBig(set, name, value) {
@@ -139,6 +151,7 @@ function readData() {
   return Object.assign({}, slow, {
     prayers: queryCol('prayers', 'date', daysAgo(1)),
     confirmations: queryCol('confirmations', 'date', daysAgo(1)),
+    tasks: openTasks(),
     tokens: listCol('pushTokens')
   });
 }

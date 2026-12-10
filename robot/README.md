@@ -22,6 +22,16 @@ Only events whose status is **Approved or later**. For those:
 - Otherwise everyone is reminded 30 minutes before the first timed item.
 - Owners get a 9am reminder two days before if checklist items are still open.
 
+## Task alerts
+
+To the person on the task, or everyone with access in its team:
+
+- A new task, straight away (a task made late at night waits until 6am).
+- Not opened after 24 hours: one reminder.
+- 8am on the due day, and 9am the day after if it is still not done.
+
+Owners hear straight away when someone raises a problem on a task.
+
 ## Setup (once)
 1. **The key.** Google Cloud console (console.cloud.google.com), project `driven-command`. IAM & Admin, Service Accounts, Create service account ("calendar-robot"). Give it the role **Cloud Datastore Viewer**. Open it, Keys tab, Add key, Create new key, JSON. A file downloads. Treat it like a password.
 2. **Permission to send alerts.** IAM & Admin, IAM, find the robot's email (…@driven-command.iam.gserviceaccount.com), tap the pencil, Add another role: **Firebase Cloud Messaging API Admin**. Save. This role can only send alerts; it cannot read or change any data.

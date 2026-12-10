@@ -37,6 +37,13 @@
     - 30 minutes before it starts (skipped when a call time is set).
     - Owners: 9am two days before, if checklist items are still open.
 
+  Tasks, to the person (or the team members) it is assigned to
+    - A new task, straight away (held overnight).
+    - Still not opened 24 hours later: one reminder.
+    - 8am on the day it is due, if not done.
+    - 9am the day after, if still not done: one overdue notice.
+  Owners: a problem raised on a task, straight away.
+
   Quiet hours (11pm to 6am): anything about a session more than 8 hours away
   waits until morning. Anything close to its start time always goes.
 */
@@ -68,6 +75,7 @@ export function clock(ms) {
   return h12 + ':' + pad(m) + ' ' + suffix;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const startOfDay = (ms) => {
@@ -147,7 +155,8 @@ function makeContext(data, now) {
     Object.entries(doc.covers || {}).forEach(([key, c]) => covers.push({ ...c, key }));
   });
 
-  return { now, settings, members, managers, techLeads, coverers, all, progs, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
+  const tasks = data.tasks || [];
+  return { now, settings, members, managers, techLeads, coverers, all, progs, tasks, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
 }
 
 const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
@@ -375,6 +384,71 @@ function eventAlerts(ctx) {
   return out;
 }
 
+/* ---------- tasks ---------- */
+
+/** Who a task is for: the person named on it, or everyone with access in its team. */
+function taskPeople(t, members) {
+  if (t.assigneeEmail) return [lower(t.assigneeEmail)];
+  if (!t.teamId) return [];
+  return members.filter((m) => (m.teamIds || []).includes(t.teamId)).map((m) => lower(m.email)).filter(Boolean);
+}
+
+/** "due Friday", "due tomorrow", "due today", or '' with no deadline. */
+function dueWords(deadline, now) {
+  if (!deadline) return '';
+  const noon = atTime(deadline, 12 * 60).getTime();
+  const days = Math.round((startOfDay(noon) - startOfDay(now)) / DAY);
+  if (days < 0) return 'overdue';
+  if (days > 6) return 'due ' + new Date(noon).getDate() + ' ' + MONTHS[new Date(noon).getMonth()];
+  return 'due ' + (days === 0 ? 'today' : dayWord(noon, now));
+}
+
+function taskAlerts(ctx) {
+  const out = [];
+  ctx.tasks.forEach((t) => {
+    if (t.status === 'done') return;
+    const title = clean(t.title) || 'A task';
+    const event = clean(t.programmeName) ? ' for ' + clean(t.programmeName) : '';
+    const to = taskPeople(t, ctx.members);
+    const created = Number(t.createdAt) || 0;
+    const opened = Number(t.seenAt) >= created;
+    const base = { to, url: '#/tasks' };
+    const due = dueWords(t.deadline, ctx.now);
+
+    if (to.length && !opened && created) {
+      out.push({ ...base, id: 'task|new|' + t.id + '|' + created, sessionAt: created + DAY,
+        from: created, until: created + DAY,
+        title: 'New task: ' + title,
+        body: 'You have been assigned a task' + event + (due ? ', ' + due : '') + '. Please open Driven Command to view the details.' });
+      out.push({ ...base, id: 'task|unseen|' + t.id + '|' + created, sessionAt: created + 2 * DAY,
+        from: created + DAY, until: created + 2 * DAY,
+        title: 'Reminder: ' + title,
+        body: 'This task' + event + ' has not been opened yet. Please take a look when you can.' });
+    }
+
+    if (to.length && t.deadline) {
+      const dueDay = atTime(t.deadline, 0).getTime();
+      out.push({ ...base, id: 'task|due|' + t.id + '|' + t.deadline, sessionAt: dueDay + 12 * HOUR,
+        from: dueDay + 8 * HOUR, until: dueDay + 22 * HOUR,
+        title: 'Due today: ' + title,
+        body: 'This task' + event + ' is due today. Please mark it done in Driven Command once complete.' });
+      out.push({ ...base, id: 'task|late|' + t.id + '|' + t.deadline, sessionAt: dueDay + DAY + 12 * HOUR,
+        from: dueDay + DAY + 9 * HOUR, until: dueDay + DAY + 22 * HOUR,
+        title: 'Overdue: ' + title,
+        body: 'This task' + event + ' was due yesterday. Please update it, or raise a problem if you are stuck.' });
+    }
+
+    const flag = t.flag;
+    if (flag && flag.open && Number(flag.at) > ctx.now - 6 * HOUR) {
+      out.push({ id: 'task|flag|' + t.id + '|' + flag.at, to: without(ctx.managers, lower(flag.by)), url: '#/tasks', sessionAt: ctx.now,
+        from: Number(flag.at), until: Number(flag.at) + 6 * HOUR,
+        title: 'Problem raised: ' + title,
+        body: clean(flag.text).slice(0, 140) || 'A problem was raised on this task. Please take a look.' });
+    }
+  });
+  return out;
+}
+
 /* ---------- changes since the last run ---------- */
 
 /** What each person is down for in the next 3 days. The robot keeps this between runs to spot changes. */
@@ -453,6 +527,7 @@ export function planAlerts(data, now = Date.now(), oldSnap = null) {
     ...coverAlerts(ctx),
     ...weeklyPreview(ctx),
     ...eventAlerts(ctx),
+    ...taskAlerts(ctx),
     ...changeAlerts(ctx, oldSnap, snap)
   ].filter((a) => a.to.length > 0);
   const unreachable = [...new Set(ctx.sessions.filter((s) => !s.email && s.at > now).map((s) => s.who))];

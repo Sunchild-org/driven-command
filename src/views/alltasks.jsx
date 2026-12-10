@@ -54,8 +54,8 @@ export function AllTasks() {
   const sheetProgs = (progs || []).filter((p) => !p.end || p.end >= addDays(t, -30)).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   return (
     <div>
-      <a class="lnk" href="#/more">← More</a>
-      <h1 style="margin-top:6px">All tasks</h1>
+      {!full && <a class="lnk" href="#/more">← More</a>}
+      <h1 style={full ? '' : 'margin-top:6px'}>{full ? 'Tasks' : 'All tasks'}</h1>
       <p class="mute" style="margin:0">{full ? 'Every task you have given, in one place.' : 'Every task, read only.'}</p>
       <div class="stats">
         <div class="stat"><b>{counts.open}</b><span>Open</span></div>

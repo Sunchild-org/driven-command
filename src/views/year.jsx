@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
-import { useApp, Icon, Sheet, Select, Empty, YearBadge, toast } from '../ui.jsx';
+import { useApp, Icon, Sheet, Select, Empty, YearBadge, Seg, toast } from '../ui.jsx';
 import { useCol, useGroup, go } from '../lib/hooks.js';
 import { P, duplicateProgramme } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
 import { monthName, range, today, plural, pad, daysBetween, lower } from '../lib/util.js';
-import { NewProgramme, typeName } from './programmes.jsx';
+import { NewProgramme, typeName, EVENT_VIEWS, openEventView } from './programmes.jsx';
 
 export function YearPlan() {
   const { full, director, settings } = useApp();
@@ -26,10 +26,13 @@ export function YearPlan() {
   const t = today();
   return (
     <div>
-      <div class="row"><h1 class="grow">Year plan</h1>
+      <div class="row"><h1 class="grow">Events</h1></div>
+      <p class="mute small" style="margin:0 0 12px">{director ? 'Approved events you may be serving in.' : 'Every programme, from first idea to final report.'}</p>
+      <Seg value="year" onChange={openEventView} options={EVENT_VIEWS} />
+      <div class="row" style="margin:12px 0 4px;align-items:center">
+        <p class="mute small grow" style="margin:0">{director ? 'Approved events for the year, so your team can plan ahead.' : `${plural(inYear.length, 'event')} in ${year}. Directors see everything except ideas.`}</p>
         <select style="width:auto;min-height:40px" value={year} onChange={(e) => setYear(+e.target.value)} aria-label="Year">{years.map((y) => <option value={y}>{y}</option>)}</select>
       </div>
-      <p class="mute small" style="margin:0 0 10px">{director ? 'Approved events for the year, so your team can plan ahead.' : `${plural(inYear.length, 'event')} in ${year}. Directors see everything except ideas.`}</p>
       {!director && (
         <div class="chips">
           <button class={'chip' + (st === 'all' ? ' on' : '')} onClick={() => setSt('all')}>All {inYear.length}</button>

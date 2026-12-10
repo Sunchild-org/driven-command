@@ -13,11 +13,15 @@ import { Live } from './live.jsx';
 export const typeName = (settings, id) => (settings.types.find((t) => t.id === id) || {}).name || '';
 
 /* ---------------- list ---------------- */
-export function ProgrammeList() {
+/* Events has four views in one row: the lists here, and the Year plan (its own page, #/year). */
+export const EVENT_VIEWS = [['upcoming', 'Upcoming'], ['year', 'Year plan'], ['past', 'Past'], ['all', 'All']];
+export const openEventView = (v) => { location.hash = v === 'year' ? '#/year' : v === 'upcoming' ? '#/programmes' : '#/programmes?f=' + v; };
+
+export function ProgrammeList({ q: query = {} }) {
   const { full, director, leader, settings } = useApp();
   const [progs, ok] = useCol('programmes', director ? [['published', '==', true]] : []);
   const [privs] = useGroup(full || leader ? 'private' : null);
-  const [filter, setFilter] = useState('upcoming');
+  const filter = ['past', 'all'].includes(query.f) ? query.f : 'upcoming';
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const t = today();
@@ -30,10 +34,10 @@ export function ProgrammeList() {
     <div>
       <div class="row"><h1 class="grow">Events</h1></div>
       <p class="mute small" style="margin:0 0 12px">{director ? 'Approved events you may be serving in.' : 'Every programme, from first idea to final report.'}</p>
-      <Seg value={filter} onChange={setFilter} options={[['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All']]} />
+      <Seg value={filter} onChange={openEventView} options={EVENT_VIEWS} />
       <div style="margin:10px 0"><input placeholder="Search events" value={q} onInput={(e) => setQ(e.target.value)} /></div>
       {!ok ? <p class="mute">Loading…</p> : !list.length ? (
-        <Empty title={filter === 'upcoming' ? 'No upcoming events' : 'Nothing here'}>{full ? 'Tap + to add one, or plan the whole year in Year.' : ''}</Empty>
+        <Empty title={filter === 'upcoming' ? 'No upcoming events' : 'Nothing here'}>{full ? 'Tap + to add one, or plan the whole year in Year plan.' : ''}</Empty>
       ) : (
         <div class="stack">
           {list.map((p) => {

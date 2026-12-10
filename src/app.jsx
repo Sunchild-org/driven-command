@@ -94,10 +94,10 @@ function Claim({ user }) {
 }
 
 const NAV = {
-  full: [['today', 'Today', 'today'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
-  director: [['today', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
+  full: [['today', 'Today', 'today'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['tasks', 'Tasks', 'tasks'], ['more', 'More', 'more']],
+  director: [['today', 'Home', 'today'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']],
   // The stored role key stays 'leadership' (existing people keep working); it is shown as Setman. Their Overview lives in More, like the owner's.
-  leadership: [['today', 'My tasks', 'tasks'], ['year', 'Year', 'year'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
+  leadership: [['today', 'Home', 'today'], ['programmes', 'Events', 'prog'], ['rhythms', 'Prayer', 'rhythm'], ['more', 'More', 'more']]
 };
 
 /* The suggestions every "who leads it" box offers: people in Teams and People. Typing any other name still works. */
@@ -167,6 +167,19 @@ function Shell({ user, member }) {
     return out;
   }, [myName, user.email, settings]);
 
+  /* the + button hides while scrolling down and comes back on the way up */
+  useEffect(() => {
+    let last = scrollY;
+    const onScroll = () => {
+      const y = scrollY;
+      if (Math.abs(y - last) < 8) return;
+      document.body.classList.toggle('scroll-down', y > last && y > 120);
+      last = y;
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => removeEventListener('scroll', onScroll);
+  }, []);
+
   /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
   useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
 
@@ -184,7 +197,7 @@ function Shell({ user, member }) {
   else if (page === 'overview' && (full || leader)) view = <Overview />;
   else if (page === 'tasks' && (full || leader)) view = <AllTasks />;
   else if (page === 'year') view = <YearPlan />;
-  else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList />;
+  else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList q={route.q} />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;
   else if (page === 'teams') view = a ? <TeamDetail id={a} /> : <Teams />;
   else if (page === 'library') view = <Library />;
@@ -195,7 +208,7 @@ function Shell({ user, member }) {
   else view = <NoAccess />;
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];
-  const navKey = ['teams', 'library', 'settings', 'account', 'overview', 'tasks', 'alerts'].includes(page) ? 'more' : page;
+  const navKey = page === 'year' ? 'programmes' : page === 'tasks' && full ? 'tasks' : ['teams', 'library', 'settings', 'account', 'overview', 'tasks', 'alerts'].includes(page) ? 'more' : page;
   const syncState = !st.online ? 'off' : st.pending ? 'busy' : 'on';
   const syncText = !st.online ? (st.pending ? 'Offline · saved on phone' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
 

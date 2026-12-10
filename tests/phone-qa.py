@@ -243,7 +243,7 @@ async def main():
         await pg.goto(BASE+'#/programmes'); await pg.wait_for_timeout(700)
         rec('Leadership: can read events', await pg.locator('.card.tap').count()>=1)
         rec('Leadership: no Live tab', await pg.get_by_text('Live',exact=True).count()==0)
-        rec('Setman: My tasks tab, no Overview tab (it is in More)', await pg.locator('nav.nav a',has_text='My tasks').count()==1 and await pg.locator('nav.nav a',has_text='Overview').count()==0)
+        rec('Setman: Home tab, no Overview tab (it is in More)', await pg.locator('nav.nav a',has_text='Home').count()==1 and await pg.locator('nav.nav a',has_text='Overview').count()==0)
         await pg.goto(BASE+'#/today'); await pg.wait_for_timeout(800)
         rec('Setman: first page opens like a director', await pg.get_by_text('Hello,').count()==1 and await pg.get_by_text('No access').count()==0)
         await pg.goto(BASE+'#/more'); await pg.wait_for_timeout(600)

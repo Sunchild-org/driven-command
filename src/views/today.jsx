@@ -67,6 +67,8 @@ export function Today() {
       <AlertsCard />
       <AlertHealth />
 
+      {/* ---- Act now: what needs you before anything else ---- */}
+      <div class="month group">Act now</div>
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
       <OwnerReminders part="top" />
       <Sec title="Needs you" count={needs.length || null} />
@@ -75,16 +77,10 @@ export function Today() {
       )}
       {needs.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + needs.length}</button>}
       <OwnerReminders part="later" />
-      {mineTasks.length > 0 && (
-        <div>
-          <Sec title="Your own tasks" count={mineTasks.length} />
-          <div class="list">{mineTasks.slice(0, 4).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
-        </div>
-      )}
-      <MySessions list={mySessions} max={3} />
+      {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
 
-      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}
-
+      {/* ---- Today: prayer, your own sessions and tasks ---- */}
+      <div class="month group">Today</div>
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
         <a class="card tap" href={'#/rhythms?d=' + s.date} style="text-decoration:none;color:inherit">
@@ -99,12 +95,20 @@ export function Today() {
           {clashes.slice(0, 8).map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} is leading but unavailable · {c.kind === 'prayer' ? c.title : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
         </div>
       )}
+      <MySessions list={mySessions} max={3} />
+      {mineTasks.length > 0 && (
+        <div>
+          <Sec title="Your own tasks" count={mineTasks.length} />
+          <div class="list">{mineTasks.slice(0, 4).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
+        </div>
+      )}
 
-      {blocked.length > 0 && (<><Sec title="Blocked" count={blocked.length} /><TaskList tasks={blocked} onOpen={setOpen} /></>)}
-      <Sec title="This week" count={week.length} />
+      {/* ---- This week: tasks due and the events ahead ---- */}
+      <div class="month group">This week</div>
+      <Sec title="Tasks due" count={week.length} />
       <TaskList tasks={week} onOpen={setOpen} empty={<Empty title="Nothing due in the next 7 days" />} />
       <a class="btn sm block ghost" href="#/tasks" style="margin-top:8px">All {plural(live.length, 'open task')}, by person, team or event</a>
-
+      {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}
       {later.length > 2 && (<>
         <Sec title="Coming up"><a class="lnk" href="#/year">Year plan</a></Sec>
         <div class="list">{later.slice(2, 6).map((p) => {
@@ -118,17 +122,25 @@ export function Today() {
         })}</div>
       </>)}
 
-      {doneRecent.length > 0 && (<><Sec title="Recently done" count={doneRecent.length} /><TaskList tasks={doneRecent.slice(0, 8)} onOpen={setOpen} /></>)}
-
-      {fixes.length > 0 && (<>
-        <Sec title="Open fixes from past reviews" count={fixes.length}><a class="lnk" href="#/library">All fixes</a></Sec>
-        <div class="list">{fixes.slice(0, 8).map((x) => (
-          <a class="li" href={'#/programmes/' + x.prog.id + '?s=during&t=issues'}>
-            <span class="grow"><span class="t">{x.fix}</span><div class="s">{x.prog.name}{x.owner ? ' · ' + x.owner : ''}{x.deadline ? ' · by ' + fmtShort(x.deadline) : ''}</div></span>
-            {x.repeat && <span class="badge bad">Repeat</span>}
-          </a>
-        ))}</div>
-      </>)}
+      {/* ---- folded away: worth a look now and then, not every morning ---- */}
+      {doneRecent.length > 0 && (
+        <details class="fold">
+          <summary>Recently done ({doneRecent.length})</summary>
+          <TaskList tasks={doneRecent.slice(0, 8)} onOpen={setOpen} />
+        </details>
+      )}
+      {fixes.length > 0 && (
+        <details class="fold">
+          <summary>Open fixes from past reviews ({fixes.length})</summary>
+          <div class="list">{fixes.slice(0, 8).map((x) => (
+            <a class="li" href={'#/programmes/' + x.prog.id + '?s=during&t=issues'}>
+              <span class="grow"><span class="t">{x.fix}</span><div class="s">{x.prog.name}{x.owner ? ' · ' + x.owner : ''}{x.deadline ? ' · by ' + fmtShort(x.deadline) : ''}</div></span>
+              {x.repeat && <span class="badge bad">Repeat</span>}
+            </a>
+          ))}</div>
+          <a class="lnk" href="#/library">All fixes</a>
+        </details>
+      )}
 
       <button class="fab" aria-label="New task" onClick={() => setOpen('new')}><Icon n="plus" /></button>
       {open && <TaskSheet task={open === 'new' ? null : tasks.find((x) => x.id === open.id) || open} programmes={progs.filter((p) => !p.end || p.end >= addDays(t, -30)).sort((a, b) => (a.start || '').localeCompare(b.start || ''))} onClose={() => setOpen(null)} />}

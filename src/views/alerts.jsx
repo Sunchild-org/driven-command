@@ -177,6 +177,26 @@ function InstallHint() {
 
 const WEEK = 7 * 24 * 3600e3;
 
+/** For owners on Today: how many people can be reached by phone alerts. Details are on People. */
+export function AlertHealth() {
+  const { members, isOwner } = useApp();
+  const [tokens, ok] = useCol('pushTokens');
+  if (!ok) return null;
+  const active = members.filter((m) => m.active !== false);
+  const phonesOf = (email) => tokens.filter((x) => lower(x.email) === lower(email));
+  const on = active.filter((m) => phonesOf(m.email).length > 0);
+  const quiet = on.filter((m) => phonesOf(m.email).every((x) => Date.now() - (x.seen || 0) > WEEK));
+  const all = on.length === active.length && !quiet.length;
+  const text = (
+    <>
+      <span class="grow"><b>Phone alerts:</b> {on.length} of {active.length} people on{quiet.length ? ' · ' + plural(quiet.length, 'phone') + ' quiet' : ''}</span>
+      {isOwner && <span class="small">Who?</span>}
+    </>
+  );
+  const cls = 'healthline' + (all ? ' good' : '');
+  return isOwner ? <a class={cls} href="#/settings/people">{text}</a> : <div class={cls}>{text}</div>;
+}
+
 /**
  * For the owner, on People: who has alerts on, whose phone has gone quiet,
  * and who is on the plan but cannot get alerts at all (no email in People or Teams).

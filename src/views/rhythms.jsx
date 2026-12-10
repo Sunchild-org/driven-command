@@ -63,7 +63,13 @@ export function Rhythms({ q }) {
       <p class="mute small" style="margin:0 0 12px">{full ? 'The daily rota: one host from Technical, an optional moderator, and as many leads as the session needs.' : techLead ? 'You can set the host for each session.' : 'Who hosts and leads each prayer session.'}</p>
       <Seg value={view} onChange={setView} options={[['rota', 'Rota'], ['series', 'Series'], ...(full ? [['past', 'Past']] : [])]} />
       {view !== 'series' && (<>
-        {full && !pick && <div class="btns"><button class="btn pri" onClick={() => setPlan(true)}><Icon n="plus" />Plan sessions</button><button class="btn" onClick={() => setOpen({ new: true, date: sel })}>One session</button><button class="btn" onClick={() => setPick({ from: t, to: addDays(t, 30) })}><Icon n="check" />Select</button></div>}
+        {full && !pick && (
+          <div class="row" style="gap:14px;align-items:center;margin:4px 0 8px">
+            <button class="btn pri" onClick={() => setPlan(true)}><Icon n="plus" />Plan sessions</button>
+            <button class="lnk" onClick={() => setOpen({ new: true, date: sel })}>One session</button>
+            <button class="lnk" onClick={() => setPick({ from: t, to: addDays(t, 30) })}>Select</button>
+          </div>
+        )}
         {pick && <PickSessions sessions={sessions} ok={ok} range={pick} setRange={setPick} onDone={() => setPick(null)} />}
         {!pick && (<>
         {full && gaps.length > 0 && <div class="warn">{plural(gaps.length, 'session')} in the next {days} days {gaps.length === 1 ? 'needs' : 'need'} attention: a missing host, no leads, or a time nobody covers.</div>}

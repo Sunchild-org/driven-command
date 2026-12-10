@@ -182,7 +182,7 @@ async def main():
         ctx,pg,errs=await newpage(b,'owner','midnight')
         await pg.goto(BASE+'#/today'); await pg.wait_for_timeout(900)
         rec('Today: Live card shows on an event day', await pg.locator('a.evcard').filter(has_text='Sola Scriptura').count()==1)
-        rec('Today: warns when a rota person is unavailable', await pg.locator('.warn').filter(has_text='is unavailable').count()==1)
+        rec('Today: warns when a rota person is unavailable', await pg.locator('.warn').filter(has_text='but unavailable').count()==1)
         rec('Today: "Then:" line shows the event after', await pg.get_by_text('Then:').count()==1)
         await pg.locator('a.evcard').filter(has_text='Sola Scriptura').click(); await pg.wait_for_timeout(700)
         rec('Today: Live card opens Live mode', await pg.locator('.now').count()==1)

@@ -37,15 +37,15 @@ async def main():
         # 3/4. Ada unavailable today: she leads Closing in the live event -> warning lists it and links to its Plan
         await put(pg,'unavailable/t1',{'email':'music@demo.local','name':'Ada','date':D,'note':'','by':'x','createdAt':1})
         await as_(pg,*OW,'/')
-        w=pg.locator('.warn',has_text='Unavailable but leading')
-        chk(await w.count()==1,'owner sees "Unavailable but leading"')
+        w=pg.locator('.warn',has_text='leading but unavailable')
+        chk(await w.count()==1,'owner sees "leading but unavailable"')
         chk(await w.get_by_text('Closing and announcements',exact=False).count()==1,'an event session is caught, not only prayer')
         chk(await w.get_by_text('Daily prayer',exact=False).count()>=1,'the prayer slot 3 days ahead is caught too')
         chk(await w.get_by_text('Opening prayer',exact=False).count()==0,'a session already over today is not flagged')
         await w.get_by_text('Daily prayer',exact=False).first.click(); await pg.wait_for_timeout(900)
         chk('#/rhythms?d=' in pg.url and await pg.locator('.wk-cell.sel').count()==1,'tapping a prayer warning opens the rota on that day')
         await as_(pg,*OW,'/')
-        await pg.locator('.warn',has_text='Unavailable but leading').get_by_text('Closing and announcements',exact=False).click(); await pg.wait_for_timeout(900)
+        await pg.locator('.warn',has_text='leading but unavailable').get_by_text('Closing and announcements',exact=False).click(); await pg.wait_for_timeout(900)
         chk('t=run' in pg.url,'tapping an event warning opens its Plan')
         # 5a. delete an event: its linked prayer stays on the rota, unlinked
         d=await db(pg)

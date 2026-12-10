@@ -9,7 +9,7 @@ import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders } from './reminders.jsx';
-import { AlertsCard } from './alerts.jsx';
+import { AlertsCard, AlertHealth } from './alerts.jsx';
 import { useMyTasks, useMySessions, MySessions } from './director.jsx';
 
 export function Today() {
@@ -65,6 +65,7 @@ export function Today() {
       </div>
 
       <AlertsCard />
+      <AlertHealth />
 
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
       <OwnerReminders part="top" />
@@ -92,14 +93,10 @@ export function Today() {
           <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
         </a>
       ))}
-      {clashes.length > 0 && (
-        <div class="warn"><b>Unavailable but leading</b> (next 14 days). Tap one to change who leads.
-          {clashes.slice(0, 8).map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} · {c.kind === 'prayer' ? c.title : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
-        </div>
-      )}
-      {noHostLater.length > 0 && (
-        <div class="warn">{plural(noHostLater.length, 'session')} in the next 3 days {noHostLater.length === 1 ? 'has' : 'have'} no host yet. Technical decides hosts.
-          {noHostLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">{x.title || 'Prayer'} · {fmtDay(x.date)} →</a>)}
+      {(clashes.length > 0 || noHostLater.length > 0) && (
+        <div class="warn"><b>Rota needs attention</b> (tap one to fix it)
+          {noHostLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">No host yet · {x.title || 'Prayer'} · {x.date === t ? 'today' : fmtDay(x.date)} →</a>)}
+          {clashes.slice(0, 8).map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} is leading but unavailable · {c.kind === 'prayer' ? c.title : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
         </div>
       )}
 

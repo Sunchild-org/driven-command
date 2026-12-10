@@ -200,6 +200,7 @@ function Details({ prog, priv, tasks, readOnly }) {
   }
   return (
     <div>
+      <div class="month" style="margin-top:4px">Basics</div>
       <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => s({ name: v })} />
       <div class="g2">
         <Text label="Starts" type="date" value={prog.start} onSave={(v) => s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) })} />
@@ -209,11 +210,14 @@ function Details({ prog, priv, tasks, readOnly }) {
         <Select label="Status" value={prog.status} onSave={(v) => s({ status: v })} options={YEAR_STATUS} />
         <Select label="Format" value={prog.format} onSave={(v) => s({ format: v })} options={settings.formats} />
       </div>
+      <p class="tiny mute" style="margin:-4px 0 10px">Approved or later: directors see this event, and everyone gets its phone alerts (the evening before, and before it starts).</p>
       <Select label="Type" value={prog.typeId} onSave={(v) => s({ typeId: v })} options={[['', 'No type'], ...settings.types.map((t) => [t.id, t.name])]} />
       <Text label="Theme" value={prog.theme} onSave={(v) => s({ theme: v })} />
+      <div class="month">People and goals</div>
       <Text label="Programme lead" value={prog.lead} onSave={(v) => s({ lead: v })} placeholder="Usually from Programmes" />
       <Text label="Objective: what success looks like" multiline value={prog.objective} onSave={(v) => s({ objective: v })} />
       <Text label="Expected attendance" inputMode="numeric" value={prog.expected} onSave={(v) => s({ expected: v })} />
+      {physical && <div class="month">Venue and timing</div>}
       {physical && (
         <div class="g2">
           <Text label="Venue" value={prog.venueName} onSave={(v) => s({ venueName: v })} />
@@ -224,6 +228,7 @@ function Details({ prog, priv, tasks, readOnly }) {
         <Text label="Team call time (when the team should arrive)" type="time" value={prog.callTime} onSave={(v) => s({ callTime: v })} />
       )}
       {physical && <VenueDetails prog={prog} priv={priv} />}
+      <div class="month">Private</div>
       <Text label="Private notes (only owners see these)" multiline value={priv.notes} onSave={(v) => savePriv(prog.id, { notes: v })} />
       <div class="note">Directors see this event's name, dates, venue, theme and run order once its status is Approved or later. They never see notes, finance or the review.</div>
       <div class="btns">

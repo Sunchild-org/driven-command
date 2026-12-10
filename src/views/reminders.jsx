@@ -127,8 +127,11 @@ const dismiss = (s, lv) => { try { localStorage.setItem(dkey(s, lv), '1'); } cat
 export function OwnerReminders({ part = 'all' }) {
   const { settings, members, email } = useApp();
   const { progs, prayers, conf } = useWorld();
+  const [tokens] = useCol('pushTokens');
   const now = useNow(60000);
   const ppl = people(settings, members);
+  /* someone whose phone has alerts on (and was seen this week) is reminded by the robot, so no WhatsApp is needed */
+  const hasAlerts = (p) => !!p && !!p.email && tokens.some((x) => lower(x.email) === lower(p.email) && now - (x.seen || x.at || 0) < 7 * 864e5);
   const all = sessionsFrom(progs, prayers, 2).filter((s) => s.at - now > -3 * 60e3);
   const person = (s) => ppl.find((x) => lower(x.name) === lower(s.who)) || ppl.find((x) => x.name && isMeIn(s.who, x.name));
   const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && c.itemId === s.itemId && c.progId === (s.progId || 'x'));
@@ -138,13 +141,14 @@ export function OwnerReminders({ part = 'all' }) {
   const prog = (s) => progs.find((p) => p.id === s.progId);
   const sentStage = (s) => { const info = (prog(s) && prog(s).dayInfo && prog(s).dayInfo[s.date]) || {}; const v = info.sent && info.sent[lower(s.who)]; return v === true ? 12 : v || (info.reminded ? 12 : null); };
   const dueStage = (s) => stageOf(s.at - now);
-  const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone; });
+  const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone && !hasAlerts(person(s)); });
+  const notReadyOnly = notReady.filter((s) => !unsent.includes(s));
   const covered = [];
   [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k }); }));
   covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const undo = (c) => patchDoc(c.ref, { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
   const top = part !== 'later', later = part !== 'top';
-  if (!(top && (cant.length || unsent.length || covered.length)) && !(later && notReady.length)) return null;
+  if (!(top && (cant.length || unsent.length || covered.length)) && !(later && notReadyOnly.length)) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
@@ -161,8 +165,8 @@ export function OwnerReminders({ part = 'all' }) {
     <div style="margin-top:14px">
       {top && covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is leading {c.item}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
       {top && cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
-      {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
-      {later && notReady.length > 0 && <><h2>Not confirmed yet ({notReady.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReady.slice(0, 6).map((s) => row(s))}</div></>}
+      {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><p class="small mute" style="margin:-6px 0 8px">These people do not have phone alerts on, so a WhatsApp reminder is still needed.</p><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
+      {later && notReadyOnly.length > 0 && <><h2>Not confirmed yet ({notReadyOnly.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the leader has not tapped "I'm ready".</p><div class="list">{notReadyOnly.slice(0, 6).map((s) => row(s))}</div></>}
     </div>
   );
 }

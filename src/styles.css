@@ -800,3 +800,8 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 /* one quiet line on the home screen once alerts are on */
 .okline { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 8px 12px; border-radius: 12px; background: var(--goodbg); color: var(--good); text-decoration: none; font-size: 14px; font-weight: 600; }
 .okline .small { color: var(--good); opacity: .85; font-weight: 500; }
+
+/* owners: how many people phone alerts can reach */
+.healthline { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 9px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; font-size: 14px; }
+.healthline.good { border-color: var(--good); }
+.healthline .small { color: var(--gold); font-weight: 600; }

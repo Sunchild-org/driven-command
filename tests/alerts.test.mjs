@@ -40,8 +40,8 @@ const run = (d, now, sent = {}, snap = null) => {
 const find = (list, prefix, who) => list.find((a) => a.id.startsWith(prefix) && (!who || a.to.includes(who)));
 
 /* ---- wording ---- */
-t('clock words', clock(at(D1, 22)) === '10pm' && clock(at(D1, 21, 45)) === '9:45pm' && clock(at(D1, 0)) === '12am');
-t('"tonight" and "tomorrow"', when(at(D1, 22), at(D1, 8)) === '10pm tonight' && when(at(D2, 9), at(D1, 8)) === '9am tomorrow');
+t('clock words', clock(at(D1, 22)) === '10:00 pm' && clock(at(D1, 21, 45)) === '9:45 pm' && clock(at(D1, 0)) === '12:00 am');
+t('"tonight" and "tomorrow"', when(at(D1, 22), at(D1, 8)) === '10:00 pm tonight' && when(at(D2, 9), at(D1, 8)) === '9:00 am tomorrow');
 t('the confirm ask is 8am on the day for an evening session', askTime(at(D1, 22)) === at(D1, 8));
 t('and 8pm the evening before for a morning session', askTime(at(D2, 7)) === at(D1, 20));
 
@@ -50,7 +50,7 @@ let r = run(data(), at(D1, 7, 55));
 t('nothing for the 10pm lead before 8am', !find(r.due, 'ask|', 'ada@x.com'), ids(r.due));
 r = run(data(), at(D1, 8, 2));
 t('8am: Ada and Bisi are asked to confirm', !!find(r.due, 'ask|', 'ada@x.com') && !!find(r.due, 'ask|', 'bisi@x.com'), ids(r.due));
-t('the ask says what and when', /Daily prayer · 10pm tonight/.test(find(r.due, 'ask|', 'ada@x.com').title));
+t('the ask says what and when', /Please confirm: Daily prayer/.test(find(r.due, 'ask|', 'ada@x.com').title) && /10:00 pm tonight/.test(find(r.due, 'ask|', 'ada@x.com').body));
 const confirmed = [{ id: 'c1', email: 'ada@x.com', name: 'Ada', date: D1, itemId: 'p1l0', status: 'ready', at: at(D1, 7) }];
 r = run(data({ confirmations: confirmed }), at(D1, 8, 2));
 t('someone who already confirmed is not asked', !find(r.due, 'ask|', 'ada@x.com') && !!find(r.due, 'ask|', 'bisi@x.com'));
@@ -76,9 +76,9 @@ t('a late alert is dropped, not sent stale', !find(r.due, 'm10|', 'ada@x.com'));
 /* ---- host ---- */
 r = run(data(), at(D1, 8, 2));
 const hostAsk = find(r.due, 'ask|', 'tolu@x.com');
-t('the host is asked too, with the time to open the call', !!hostAsk && /Open the call by 9:45pm/.test(hostAsk.body), JSON.stringify(hostAsk));
+t('the host is asked too, with the time to open the call', !!hostAsk && /open the call by 9:45 pm/.test(hostAsk.body), JSON.stringify(hostAsk));
 r = run(data(), at(D1, 21, 31));
-t('host: "Open the call at 9:45pm" 15 minutes before', /9:45pm/.test((find(r.due, 'join|', 'tolu@x.com') || {}).title || ''), ids(r.due));
+t('host: "Open the call at 9:45pm" 15 minutes before', /9:45 pm/.test((find(r.due, 'join|', 'tolu@x.com') || {}).title || ''), ids(r.due));
 t('host does not get the lead-style 1-hour alert', !find(run(data(), at(D1, 21, 2)).due, 'h1|', 'tolu@x.com'));
 
 /* ---- something wrong: owner, co-owner, tech lead ---- */
@@ -125,19 +125,19 @@ const sunday = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); while (d.
 const monday = new Date(sunday); monday.setDate(monday.getDate() + 1);
 const week = data({ prayers: [prayer({ date: iso(monday) })] });
 r = run(week, at(iso(sunday), 18, 2));
-t('Sunday 6pm: each person gets their week', !!find(r.due, 'week|', 'ada@x.com') && /Your sessions this week \(1\)/.test(find(r.due, 'week|', 'ada@x.com').title), ids(r.due));
+t('Sunday 6pm: each person gets their week', !!find(r.due, 'week|', 'ada@x.com') && /Your schedule this week \(1\)/.test(find(r.due, 'week|', 'ada@x.com').title), ids(r.due));
 t('not on Sunday morning', !find(run(week, at(iso(sunday), 10)).due, 'week|'));
 
 /* ---- changes ---- */
 const first = run(data(), at(D1, 10));
 t('first run: no change alerts, only a snapshot', !first.due.some((a) => a.id.startsWith('chg|')) && !!first.snap.people['ada@x.com']);
 const moved = run(data({ prayers: [prayer({ start: '21:00', leads: [{ name: 'Ada', start: '21:00', end: '22:30' }, { name: 'Bisi', start: '22:30', end: '23:00' }] })] }), at(D1, 10, 5), {}, first.snap);
-t('time moved: Ada is told the new time', /Now 9pm tonight \(was 10pm tonight\)/.test((find(moved.due, 'chg|', 'ada@x.com') || {}).body || ''), ids(moved.due));
+t('time moved: Ada is told the new time', /Now at 9:00 pm tonight \(previously 10:00 pm tonight\)/.test((find(moved.due, 'chg|', 'ada@x.com') || {}).body || ''), ids(moved.due));
 const removed = run(data({ prayers: [prayer({ leads: [{ name: 'Bisi', start: '22:00', end: '23:00' }] })] }), at(D1, 10, 5), {}, first.snap);
-t('taken off: Ada is told', /no longer on/.test((find(removed.due, 'chg|', 'ada@x.com') || {}).title || ''), ids(removed.due));
+t('taken off: Ada is told', /Schedule update/.test((find(removed.due, 'chg|', 'ada@x.com') || {}).title || ''), ids(removed.due));
 const added = run(data({ prayers: [prayer({ leads: [{ name: 'Ada', start: '22:00', end: '22:30' }, { name: 'Bisi', start: '22:30', end: '23:00' }, { name: 'Setman', start: '23:00', end: '23:30' }] })] }), at(D1, 10, 5), {}, first.snap);
 const addAlert = find(added.due, 'chg|', 'set@x.com');
-t('added: Setman is told and asked to confirm', !!addAlert && /added/.test(addAlert.title));
+t('added: Setman is told and asked to confirm', !!addAlert && /New assignment/.test(addAlert.title));
 t('and does not also get a separate ask', !find(added.due, 'ask|', 'set@x.com'), ids(added.due));
 const later = run(data({ prayers: [prayer({ date: iso(dayFromToday(4)) })] }), at(D1, 10, 5), {}, run(data({ prayers: [prayer({ date: iso(dayFromToday(4)) })] }), at(D1, 9)).snap);
 t('a session that just comes into view is not called "added"', !later.due.some((a) => a.id.startsWith('chg|')));

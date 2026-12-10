@@ -11,10 +11,10 @@
   Leads
     - Sunday 6pm: "Your sessions this week" preview.
     - Morning of the session (8am), or 8pm the evening before for a morning
-      session: "You're leading. Tap to confirm."
+      session: "Please confirm: <session>."
     - Not confirmed by 3 hours before: one nudge.
     - 1 hour before: "Check your data and battery."
-    - 10 minutes before their own turn: "You're on in 10 minutes."
+    - 10 minutes before their own turn: "You are on in 10 minutes."
 
   Hosts (Technical)
     - The same confirm ask, then 15 minutes before they should open the call.
@@ -51,15 +51,17 @@ const CHANGE_WINDOW = 3 * DAY;
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** 22:00 → "10pm", 21:45 → "9:45pm" */
+/** 22:00 → "10:00 pm", 21:45 → "9:45 pm" */
 export function clock(ms) {
   const d = new Date(ms);
   const h = d.getHours();
   const m = d.getMinutes();
   const suffix = h < 12 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return m ? h12 + ':' + pad(m) + suffix : h12 + suffix;
+  return h12 + ':' + pad(m) + ' ' + suffix;
 }
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const startOfDay = (ms) => {
   const d = new Date(ms);
@@ -67,19 +69,19 @@ const startOfDay = (ms) => {
   return d.getTime();
 };
 
-/** "today", "tonight", "tomorrow" or a short weekday like "Tue". */
+/** "today", "tonight", "tomorrow" or a weekday like "Tuesday". */
 export function dayWord(ms, now) {
   const days = Math.round((startOfDay(ms) - startOfDay(now)) / DAY);
   if (days === 0) return new Date(ms).getHours() >= 18 ? 'tonight' : 'today';
   if (days === 1) return 'tomorrow';
-  return new Date(ms).toLocaleDateString('en-GB', { weekday: 'short' });
+  return WEEKDAYS[new Date(ms).getDay()];
 }
 
-/** "10pm tonight", "9am tomorrow", "Tue 10pm" */
+/** "10:00 pm tonight", "9:00 am tomorrow", "Tuesday at 10:00 pm" */
 export function when(ms, now) {
   const day = dayWord(ms, now);
   const isNear = day === 'today' || day === 'tonight' || day === 'tomorrow';
-  return isNear ? clock(ms) + ' ' + day : day + ' ' + clock(ms);
+  return isNear ? clock(ms) + ' ' + day : day + ' at ' + clock(ms);
 }
 
 /* ---------- reading the data ---------- */
@@ -156,32 +158,35 @@ function sessionAlerts(ctx) {
       const join = s.at - HOST_EARLY_MIN * MIN;
       if (!confirmed) {
         out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
-          title: s.event + ' · ' + when(s.at, ctx.now),
-          body: "You're hosting. Open the call by " + clock(join) + '. Tap to confirm.' });
-        out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
           title: 'Please confirm: hosting ' + s.event,
-          body: when(s.at, ctx.now) + '. Open the call by ' + clock(join) + '.' });
+          body: 'You are hosting at ' + when(s.at, ctx.now) + '. Please open the call by ' + clock(join) +
+            ' and confirm your availability in Driven Command.' });
+        out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+          title: 'Reminder: hosting ' + s.event,
+          body: 'You have not yet confirmed. The session is at ' + when(s.at, ctx.now) +
+            '. Please confirm, or let us know if you cannot make it.' });
       }
       out.push({ ...base, id: 'join|' + s.key, from: join - 15 * MIN, until: join + 5 * MIN,
-        title: 'Open the call at ' + clock(join),
-        body: "You're hosting " + s.event + ' at ' + clock(s.at) + '.' });
+        title: 'Please open the call at ' + clock(join),
+        body: 'You are hosting ' + s.event + ' at ' + clock(s.at) + '. Please have the call ready before the leads arrive.' });
       return;
     }
 
     if (!confirmed) {
       out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
-        title: s.title + ' · ' + when(s.at, ctx.now),
-        body: "You're leading. Tap to confirm you're ready." });
-      out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
         title: 'Please confirm: ' + s.title,
-        body: "You're leading at " + clock(s.at) + ". Tap I'm ready or Can't make it." });
+        body: 'You are leading at ' + when(s.at, ctx.now) + '. Please confirm your availability in Driven Command.' });
+      out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+        title: 'Reminder: ' + s.title,
+        body: 'You have not yet confirmed. You are leading at ' + clock(s.at) +
+          '. Please confirm, or let us know if you cannot make it.' });
     }
     out.push({ ...base, id: 'h1|' + s.key, from: s.at - HOUR, until: s.at - 10 * MIN,
-      title: s.title + ' in 1 hour',
-      body: "You're leading at " + clock(s.at) + '. Check your data and battery.' });
+      title: s.title + ' begins in 1 hour',
+      body: 'You are leading at ' + clock(s.at) + '. Please make sure your data and battery are sufficient.' });
     out.push({ ...base, id: 'm10|' + s.key, from: s.at - 10 * MIN, until: s.at + 5 * MIN,
-      title: "You're on in 10 minutes",
-      body: s.title + ' at ' + clock(s.at) + '.' });
+      title: 'You are on in 10 minutes',
+      body: s.title + ' at ' + clock(s.at) + '. Please be ready to begin.' });
   });
   return out;
 }
@@ -193,12 +198,14 @@ function escalations(ctx) {
     .map((s) => {
       const to = without([...ctx.managers, ...(s.isHost ? ctx.techLeads : [])], s.email);
       const role = s.isHost ? 'hosting' : 'leading';
-      const reach = s.email ? 'Message them?' : 'They cannot get alerts: add their email in People.';
+      const reach = s.email
+        ? 'You may wish to follow up.'
+        : 'They cannot receive alerts. Please add their email under People.';
       return {
         id: 'esc|' + s.key, to: [...new Set(to)], sessionAt: s.at, url: '#/reminders',
         from: s.at - 2 * HOUR, until: s.at,
-        title: 'Not confirmed: ' + s.who,
-        body: s.who + " hasn't confirmed " + role + ' ' + s.event + ' at ' + clock(s.at) + '. ' + reach
+        title: 'Awaiting confirmation: ' + s.who,
+        body: s.who + ' has not yet confirmed ' + role + ' ' + s.event + ' at ' + clock(s.at) + '. ' + reach
       };
     });
 }
@@ -212,8 +219,8 @@ function missingHosts(ctx) {
     .map(({ p, at }) => ({
       id: 'nohost|' + p.id, to: [...new Set([...ctx.techLeads, ...ctx.managers])], sessionAt: at, url: '#/rhythms',
       from: at - 3 * HOUR, until: at,
-      title: 'No host yet: ' + (clean(p.title) || 'Prayer'),
-      body: 'Starts ' + when(at, ctx.now) + '. Please set a host from Technical.'
+      title: 'Host needed: ' + (clean(p.title) || 'Prayer'),
+      body: 'The session at ' + when(at, ctx.now) + ' has no host assigned. Please assign one under Technical.'
     }));
 }
 
@@ -227,14 +234,14 @@ function cantMakeIt(ctx) {
     out.push({
       id: 'cant|' + c.id + '|mgr', to: without(ctx.managers, lower(c.email)), sessionAt: s.at, url: '#/reminders',
       from: Number(c.at) || ctx.now, until: s.at,
-      title: who + " can't make it",
-      body: s.title + ' · ' + when(s.at, ctx.now) + '. Find cover?'
+      title: 'Cover needed: ' + s.title,
+      body: who + ' is unable to lead at ' + when(s.at, ctx.now) + '. Please arrange cover.'
     });
     out.push({
       id: 'cant|' + c.id + '|all', to: without(ctx.coverers, lower(c.email)), sessionAt: s.at, url: '#/',
       from: s.at - HOUR, until: s.at,
-      title: who + " can't make it · " + clock(s.at),
-      body: s.title + '. First to tap "I\'ll take it" leads it.'
+      title: 'Cover needed: ' + s.title + ' at ' + clock(s.at),
+      body: who + ' is unable to lead. If you are available, tap "I\'ll take it" in Driven Command. The first to accept will lead.'
     });
   });
   return out;
@@ -258,13 +265,14 @@ function coverAlerts(ctx) {
       id: 'cover|' + c.key + '|from', to: without([lower(c.fromEmail)], lower(c.email)), sessionAt: at, url: '#/',
       from: Number(c.at), until: at,
       title: c.name + ' is covering for you',
-      body: (c.item || 'Your session') + ' · ' + when(at, ctx.now) + ". You're free."
+      body: c.name + ' will lead ' + (c.item || 'your session') + ' at ' + when(at, ctx.now) +
+        '. You are no longer needed for this session.'
     });
     out.push({
       id: 'cover|' + c.key + '|mgr', to: without(ctx.managers, lower(c.email), lower(c.fromEmail)), sessionAt: at, url: '#/reminders',
       from: Number(c.at), until: at,
-      title: 'Covered: ' + (c.item || 'a session'),
-      body: c.name + ' is taking over from ' + c.from + ' · ' + when(at, ctx.now) + '.'
+      title: 'Cover confirmed: ' + (c.item || 'a session'),
+      body: c.name + ' will lead in place of ' + c.from + ' at ' + when(at, ctx.now) + '.'
     });
   });
   return out;
@@ -284,9 +292,9 @@ function weeklyPreview(ctx) {
   return Object.entries(byEmail).map(([email, list]) => ({
     id: 'week|' + email + '|' + monday, to: [email], sessionAt: monday, url: '#/', quietAlways: true,
     from, until,
-    title: 'Your sessions this week (' + list.length + ')',
-    body: list.slice(0, 5).map((s) => when(s.at, ctx.now) + ' ' + (s.isHost ? s.event + ' (host)' : s.title)).join(', ') +
-      (list.length > 5 ? ' and more' : '') + ". Can't make one? Tap now."
+    title: 'Your schedule this week (' + list.length + ')',
+    body: list.slice(0, 5).map((s) => (s.isHost ? s.event + ' (host)' : s.title) + ', ' + when(s.at, ctx.now)).join('; ') +
+      (list.length > 5 ? '; and more' : '') + '. If you cannot make any of these, please let us know in Driven Command.'
   }));
 }
 
@@ -324,15 +332,15 @@ function changeAlerts(ctx, oldSnap, newSnap) {
         out.push({
           id: 'chg|' + email + '|' + key + '|add', to: [email], sessionAt: x.at, url: '#/',
           from: ctx.now, until: x.at, alsoMark: x.ask <= ctx.now ? ['ask|' + key] : [],
-          title: "You've been added: " + x.title,
-          body: when(x.at, ctx.now) + ". Tap to confirm you're ready."
+          title: 'New assignment: ' + x.title,
+          body: 'You are scheduled for ' + when(x.at, ctx.now) + '. Please confirm your availability in Driven Command.'
         });
       } else if (old.at !== x.at && stillAhead(x.at)) {
         out.push({
           id: 'chg|' + email + '|' + key + '|move|' + x.at, to: [email], sessionAt: x.at, url: '#/',
           from: ctx.now, until: x.at,
           title: 'Time changed: ' + x.title,
-          body: 'Now ' + when(x.at, ctx.now) + ' (was ' + when(old.at, ctx.now) + ').'
+          body: 'Now at ' + when(x.at, ctx.now) + ' (previously ' + when(old.at, ctx.now) + ').'
         });
       }
     });
@@ -342,8 +350,8 @@ function changeAlerts(ctx, oldSnap, newSnap) {
       out.push({
         id: 'chg|' + email + '|' + key + '|off', to: [email], sessionAt: x.at, url: '#/',
         from: ctx.now, until: x.at,
-        title: "You're no longer on " + x.title,
-        body: 'It was ' + when(x.at, ctx.now) + '. Check the app for the latest plan.'
+        title: 'Schedule update: ' + x.title,
+        body: 'You are no longer scheduled for ' + when(x.at, ctx.now) + '. Please check Driven Command for the latest plan.'
       });
     });
   });
@@ -407,7 +415,7 @@ export function testAlerts(tokens, tested = {}, now = Date.now()) {
     .map((t) => ({
       id: 'test|' + t.id + '|' + t.testAt, tokens: [t.token], tokenId: t.id, testAt: Number(t.testAt),
       from: Number(t.testAt), until: Number(t.testAt) + HOUR, url: '#/',
-      title: 'Alerts are working',
-      body: 'This phone will get Driven Command alerts. You can close the app now.'
+      title: 'Alerts are on',
+      body: 'This phone will now receive Driven Command alerts. You may close the app.'
     }));
 }

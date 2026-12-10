@@ -32,6 +32,12 @@ To the person on the task, or everyone with access in its team:
 
 Owners hear straight away when someone raises a problem on a task.
 
+## Digests
+
+- 7am daily brief. Owners: the whole day (sessions, people not yet confirmed, missing hosts, events, tasks, open problems) plus their own sessions. Everyone else: only their own sessions and tasks. Nobody gets an empty brief.
+- Monday 8am: Setman gets the week ahead.
+- Saturday 5pm: everyone who led or hosted a session this week gets a thank-you.
+
 ## Setup (once)
 1. **The key.** Google Cloud console (console.cloud.google.com), project `driven-command`. IAM & Admin, Service Accounts, Create service account ("calendar-robot"). Give it the role **Cloud Datastore Viewer**. Open it, Keys tab, Add key, Create new key, JSON. A file downloads. Treat it like a password.
 2. **Permission to send alerts.** IAM & Admin, IAM, find the robot's email (…@driven-command.iam.gserviceaccount.com), tap the pencil, Add another role: **Firebase Cloud Messaging API Admin**. Save. This role can only send alerts; it cannot read or change any data.

@@ -149,7 +149,7 @@ function readData() {
     putBig((entries) => cache.putAll(entries, SLOW_DATA_MINUTES * 60), 'slow', slow);
   }
   return Object.assign({}, slow, {
-    prayers: queryCol('prayers', 'date', daysAgo(1)),
+    prayers: queryCol('prayers', 'date', daysAgo(6)), // the past week too, for Saturday's thank-you
     confirmations: queryCol('confirmations', 'date', daysAgo(1)),
     tasks: openTasks(),
     tokens: listCol('pushTokens')

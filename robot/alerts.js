@@ -44,13 +44,19 @@
     - 9am the day after, if still not done: one overdue notice.
   Owners: a problem raised on a task, straight away.
 
+  Digests
+    - 7am daily brief: owners get the whole day; everyone else gets their own
+      sessions and tasks (nothing is sent on an empty day).
+    - Monday 8am: Setman gets the week ahead.
+    - Saturday 5pm: a thank-you to everyone who led or hosted this week.
+
   Quiet hours (11pm to 6am): anything about a session more than 8 hours away
   waits until morning. Anything close to its start time always goes.
 */
 import { sessionsFrom, atTime, minsOf } from '../src/lib/sessions.js';
 import { todayItems, clockMins, eventDates } from '../src/lib/plan.js';
 import { people } from '../src/lib/people.js';
-import { withPrayerCovers, isMeIn, lower, clean } from '../src/lib/util.js';
+import { withPrayerCovers, isMeIn, lower, clean, iso, addDays } from '../src/lib/util.js';
 
 export const HOST_EARLY_MIN = 15;
 export const QUIET_FROM_HOUR = 23;
@@ -156,7 +162,8 @@ function makeContext(data, now) {
   });
 
   const tasks = data.tasks || [];
-  return { now, settings, members, managers, techLeads, coverers, all, progs, tasks, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
+  const setmen = emailsOf((m) => m.role === 'leadership');
+  return { now, settings, members, managers, techLeads, coverers, setmen, all, progs, tasks, personFor, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
 }
 
 const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
@@ -449,6 +456,121 @@ function taskAlerts(ctx) {
   return out;
 }
 
+/* ---------- digests ---------- */
+
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const dayIso = (ms) => iso(new Date(ms));
+const sessionName = (s) => (s.isHost ? 'hosting ' + s.event : 'leading ' + s.title);
+
+/** The 7am brief. Owners: the whole day. Everyone else: their own sessions and tasks. Nothing on an empty day. */
+function dailyBrief(ctx) {
+  const date = dayIso(ctx.now);
+  const sevenAm = startOfDay(ctx.now) + 7 * HOUR;
+  const base = { url: '#/', sessionAt: sevenAm + 3 * HOUR, from: sevenAm, until: sevenAm + 3 * HOUR };
+  const sessions = ctx.sessions.filter((s) => s.date === date && s.at > ctx.now);
+  const openTasks = ctx.tasks.filter((t) => t.status !== 'done');
+  const out = [];
+
+  const mine = (email) => {
+    const parts = [];
+    const own = sessions.filter((s) => s.email === email && s.status !== 'cant');
+    if (own.length) parts.push('You are ' + own.map((s) => sessionName(s) + ' at ' + clock(s.at)).join(', and '));
+    const myTasks = openTasks.filter((t) => taskPeople(t, ctx.members).includes(email));
+    const dueToday = myTasks.filter((t) => t.deadline === date).length;
+    const overdue = myTasks.filter((t) => t.deadline && t.deadline < date).length;
+    if (dueToday) parts.push(plural(dueToday, 'task') + ' due today');
+    if (overdue) parts.push(plural(overdue, 'task') + ' overdue');
+    return parts;
+  };
+
+  /* owners */
+  const unconfirmed = sessions.filter((s) => s.status === '').length;
+  const noHost = ctx.rawPrayers.filter((p) => p.date === date && !clean(p.host) && minsOf(p.start) != null).length;
+  const events = ctx.progs.filter((p) => eventDates(p).includes(date)).map((p) => clean(p.name)).filter(Boolean);
+  const due = openTasks.filter((t) => t.deadline === date).length;
+  const overdue = openTasks.filter((t) => t.deadline && t.deadline < date).length;
+  const problems = openTasks.filter((t) => t.flag && t.flag.open).length;
+  const whole = [];
+  const led = sessions.filter((s) => !s.isHost).length;
+  if (led) {
+    const notes = [
+      unconfirmed ? plural(unconfirmed, 'person').replace('persons', 'people') + ' not yet confirmed' : '',
+      noHost ? plural(noHost, 'session') + ' without a host' : ''
+    ].filter(Boolean);
+    whole.push(plural(led, 'session') + (notes.length ? ' (' + notes.join(', ') + ')' : ''));
+  }
+  if (events.length) whole.push((events.length === 1 ? 'Event: ' : 'Events: ') + events.join(', '));
+  if (due || overdue) whole.push('Tasks: ' + [due ? due + ' due today' : '', overdue ? overdue + ' overdue' : ''].filter(Boolean).join(', '));
+  if (problems) whole.push(plural(problems, 'open problem'));
+  ctx.managers.forEach((email) => {
+    const parts = [...mine(email), ...whole];
+    if (!parts.length) return;
+    out.push({ ...base, id: 'brief|' + email + '|' + date, to: [email], title: "Good morning. Today's brief", body: parts.join('. ') + '.' });
+  });
+
+  /* everyone else */
+  without(ctx.all, ...ctx.managers).forEach((email) => {
+    const parts = mine(email);
+    if (!parts.length) return;
+    out.push({ ...base, id: 'brief|' + email + '|' + date, to: [email], title: 'Good morning. Your day', body: parts.join('. ') + '.' });
+  });
+  return out;
+}
+
+/** Monday 8am: the week ahead for Setman. */
+function mondaySummary(ctx) {
+  const d = new Date(ctx.now);
+  if (d.getDay() !== 1 || !ctx.setmen.length) return [];
+  const monday = dayIso(ctx.now);
+  const sunday = addDays(monday, 6);
+  const eightAm = startOfDay(ctx.now) + 8 * HOUR;
+  const week = ctx.sessions.filter((s) => s.date >= monday && s.date <= sunday && !s.isHost);
+  const noHost = ctx.rawPrayers.filter((p) => p.date >= monday && p.date <= sunday && !clean(p.host) && minsOf(p.start) != null).length;
+  const events = ctx.progs.filter((p) => p.start && p.start <= sunday && (p.end || p.start) >= monday).map((p) => clean(p.name)).filter(Boolean);
+  const open = ctx.tasks.filter((t) => t.status !== 'done');
+  const overdue = open.filter((t) => t.deadline && t.deadline < monday).length;
+  const parts = [plural(week.length, 'session') + ' planned' + (noHost ? ', ' + noHost + ' still without a host' : '')];
+  if (events.length) parts.push((events.length === 1 ? 'Event: ' : 'Events: ') + events.join(', '));
+  parts.push('Tasks: ' + open.length + ' open' + (overdue ? ', ' + overdue + ' overdue' : ''));
+  return [{
+    id: 'monday|' + monday, to: ctx.setmen, url: '#/', sessionAt: eightAm + 3 * HOUR,
+    from: eightAm, until: eightAm + 3 * HOUR,
+    title: 'The week ahead',
+    body: parts.join('. ') + '.'
+  }];
+}
+
+/** Saturday 5pm: thank everyone who led or hosted a session from Monday to today. */
+function weeklyThanks(ctx) {
+  const d = new Date(ctx.now);
+  if (d.getDay() !== 6) return [];
+  const saturday = dayIso(ctx.now);
+  const monday = addDays(saturday, -5);
+  const fivePm = startOfDay(ctx.now) + 17 * HOUR;
+  const count = {};
+  const served = (who) => {
+    const person = ctx.personFor(who);
+    if (person && person.email) count[person.email] = (count[person.email] || 0) + 1;
+  };
+  ctx.rawPrayers.map(withPrayerCovers)
+    .filter((p) => p.date >= monday && p.date <= saturday)
+    .forEach((p) => {
+      (p.leads || []).forEach((l) => clean(l.name) && served(l.name));
+      if (clean(p.host)) served(p.host);
+    });
+  ctx.progs.forEach((p) => {
+    eventDates(p).filter((date) => date >= monday && date <= saturday).forEach((date) => {
+      todayItems(p, { live: p.board }, date).items.filter((it) => !it.prayer && clean(it.who)).forEach((it) => served(it.who));
+    });
+  });
+  return Object.entries(count).map(([email, n]) => ({
+    id: 'thanks|' + email + '|' + saturday, to: [email], url: '#/', sessionAt: fivePm + HOUR,
+    from: fivePm, until: fivePm + 3 * HOUR,
+    title: 'Thank you for serving this week',
+    body: 'You served in ' + plural(n, 'session') + ' this week. Your faithfulness keeps Driven Ecclesia running. God bless you.'
+  }));
+}
+
 /* ---------- changes since the last run ---------- */
 
 /** What each person is down for in the next 3 days. The robot keeps this between runs to spot changes. */
@@ -528,6 +650,9 @@ export function planAlerts(data, now = Date.now(), oldSnap = null) {
     ...weeklyPreview(ctx),
     ...eventAlerts(ctx),
     ...taskAlerts(ctx),
+    ...dailyBrief(ctx),
+    ...mondaySummary(ctx),
+    ...weeklyThanks(ctx),
     ...changeAlerts(ctx, oldSnap, snap)
   ].filter((a) => a.to.length > 0);
   const unreachable = [...new Set(ctx.sessions.filter((s) => !s.email && s.at > now).map((s) => s.who))];

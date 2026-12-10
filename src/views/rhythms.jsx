@@ -45,14 +45,14 @@ export function Rhythms({ q }) {
     return (
       <button class={'card tap' + (mine ? ' gold' : '')} style="margin-top:8px" onClick={() => onSession(s)}>
         <div class="row"><b class="grow">{s.title || 'Prayer'} · {span(s.start, s.end)}</b>
-          {!clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
+          {canOpen && !clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
         <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
         {(s.leads || []).length ? (
           <div style="margin-top:6px">{s.leads.map((l) => (
             <div class="small" style={isMine(l) ? 'font-weight:700' : ''}><span class="mute nowrap" style="display:inline-block;min-width:120px">{l.start ? span(l.start, l.end) : ''}</span> {l.name}{isMine(l) ? ' (you)' : ''}{isUnavailable(l, s.date, unav) && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</div>
           ))}</div>
-        ) : <div class="small" style="color:var(--bad)">No leads yet</div>}
-        {gp.filter((g) => !g.all).map((g) => <div class="small" style="color:var(--bad);font-weight:600">Nobody leading {span(g.start, g.end)}</div>)}
+        ) : canOpen ? <div class="small" style="color:var(--bad)">No leads yet</div> : <div class="small mute">Leads not set yet</div>}
+        {canOpen && gp.filter((g) => !g.all).map((g) => <div class="small" style="color:var(--bad);font-weight:600">Nobody leading {span(g.start, g.end)}</div>)}
       </button>
     );
   };
@@ -75,8 +75,8 @@ export function Rhythms({ q }) {
         )}
         {view === 'rota' && mode === 'week' ? (
           !ok ? <p class="mute">Loading…</p> : (<>
-            <WeekGrid sessions={sessions} unav={unav} weekStart={weekStart} setWeekStart={setWeekStart} sel={sel} setSel={setSel} minWeek={fetchFrom} needs={needs} />
-            <DayTimeline date={sel} sessions={sessions.filter((s) => s.date === sel).sort((a, b) => a.start.localeCompare(b.start))} unav={unav} isMine={isMine} onOpen={onSession} canOpen={canOpen} full={full} onAdd={() => setOpen({ new: true, date: sel })} />
+            <WeekGrid sessions={sessions} unav={unav} weekStart={weekStart} setWeekStart={setWeekStart} sel={sel} setSel={setSel} minWeek={fetchFrom} needs={needs} manage={canOpen} isMine={isMine} />
+            <DayTimeline date={sel} sessions={sessions.filter((s) => s.date === sel).sort((a, b) => a.start.localeCompare(b.start))} unav={unav} isMine={isMine} onOpen={onSession} canOpen={canOpen} full={full} onAdd={() => setOpen({ new: true, date: sel })} manage={canOpen} />
           </>)
         ) : (
           !ok ? <p class="mute">Loading…</p> : !list.length ? <Empty title={view === 'past' ? 'No past sessions in the last 30 days' : 'Nothing on the rota yet'}>{full && view !== 'past' ? 'Plan a run of sessions at once: pick the dates and times, and paste the prayer team\'s lead schedule.' : ''}</Empty> : dates.map((d) => (
@@ -188,7 +188,8 @@ function ChangeSessions({ chosen, onClose }) {
 }
 
 /* ---------- week grid: seven days, gaps in red ---------- */
-function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWeek, needs }) {
+/* Owners and the Technical lead see what needs fixing. Everyone else sees the days they lead, without other people's gaps. */
+function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWeek, needs, manage, isMine }) {
   const t = today();
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const last = addDays(weekStart, 6);
@@ -202,21 +203,24 @@ function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWee
       <div class="wk-grid">
         {days.map((d, i) => {
           const ss = sessions.filter((s) => s.date === d);
-          const bad = ss.some(needs);
-          const clash = ss.some((s) => (s.leads || []).some((l) => isUnavailable(l, d, unav)));
-          const state = !ss.length ? 'none' : bad ? 'gap' : 'ok';
+          const mineHere = ss.some((s) => (s.leads || []).some(isMine) || isMine({ name: s.host }));
+          const bad = manage && ss.some(needs);
+          const clash = ss.some((s) => (s.leads || []).some((l) => (manage || isMine(l)) && isUnavailable(l, d, unav)));
+          const state = !ss.length ? 'none' : bad ? 'gap' : !manage && mineHere ? 'mine' : 'ok';
           return (
             <button class={'wk-cell ' + state + (d === sel ? ' sel' : '') + (d === t ? ' today' : '') + (d < t ? ' past' : '')} onClick={() => setSel(d)} aria-label={fmtDay(d) + (ss.length ? ', ' + plural(ss.length, 'session') + (bad ? ', needs attention' : '') : ', no sessions')}>
               <span class="wd">{WEEKDAYS[parseDate(d).getDay()]}</span>
               <b>{+d.slice(8)}</b>
-              <span class="mark">{state === 'none' ? '' : state === 'gap' ? '!' : <Icon n="check" size={14} />}</span>
-              {clash && <i class="clash" title="A lead is unavailable" />}
+              <span class="mark">{state === 'none' ? '' : state === 'gap' ? '!' : state === 'mine' ? <Icon n="user" size={14} /> : <Icon n="check" size={14} />}</span>
+              {clash && <i class={'clash' + (manage ? '' : ' me')} title={manage ? 'A lead is unavailable' : 'You are on the rota on a date you said you are unavailable'} />}
             </button>
           );
         })}
       </div>
       <div class="wk-key">
-        <span><i class="k ok" />Covered</span><span><i class="k gap" />Needs attention</span><span><i class="k clash" />Lead unavailable</span>
+        {manage
+          ? <><span><i class="k ok" />Covered</span><span><i class="k gap" />Needs attention</span><span><i class="k clash" />Lead unavailable</span></>
+          : <><span><i class="k mine" />You lead or host</span><span><i class="k ok" />Planned</span><span><i class="k clash me" />On a date you can't make</span></>}
       </div>
     </div>
   );
@@ -234,7 +238,7 @@ function timelineItems(session, leads, gaps) {
 }
 
 /* ---------- one day as a timeline ---------- */
-function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAdd }) {
+function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAdd, manage }) {
   return (
     <div style="margin-top:16px">
       <div class="month">{date === today() ? 'Today · ' : ''}{fmtDay(date)}</div>
@@ -251,11 +255,11 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
           <div class="tl-session">
             <button class="tl-head" onClick={() => onOpen(s)} disabled={!canOpen}>
               <span class="grow"><b>{s.title || 'Prayer'}</b><span class="small mute" style="display:block">{span(s.start, s.end)}</span></span>
-              {!clean(s.host) ? <span class="badge bad">No host</span> : <span class="badge good">Host: {s.host}</span>}
+              {clean(s.host) ? <span class="badge good">Host: {s.host}</span> : manage ? <span class="badge bad">No host</span> : null}
             </button>
             {s.moderator && <div class="small mute" style="margin:0 0 6px 4px">Moderator: {s.moderator}</div>}
             <div class="tl">
-              {timelineItems(s, leads, gp).map((it) => it.gap ? (
+              {timelineItems(s, leads, manage ? gp : []).map((it) => it.gap ? (
                 <div class="tl-item gap">
                   <span class="tl-time">{hm(it.gap.start)}</span>
                   <span class="tl-body"><b>{it.gap.all ? 'No leads yet' : 'Nobody leading'}</b><span class="small"> {it.gap.all ? '' : span(it.gap.start, it.gap.end)}</span></span>

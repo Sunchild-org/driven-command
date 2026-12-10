@@ -191,7 +191,7 @@ async def main():
         ctx,pg,errs=await newpage(b,'music','midnight')
         await pg.goto(BASE+'#/'); await pg.wait_for_timeout(900)
         rec('Director: happening-today card shows', await pg.locator('a.evcard').filter(has_text='Sola Scriptura').count()==1)
-        rec('Director: done label says 3 days', await pg.get_by_text('Done 3d').count()==1)
+        rec('Director: done label says 3 days', await pg.get_by_text('Done, 3 days').count()==1)
         await pg.locator('a.evcard').click(); await pg.wait_for_timeout(800)
         rec('Director: event page has the Live page with a Now item', await pg.locator('.live .now').count()==1 and await pg.locator('.runrow.on').count()==1)
         rec('Director: own run-order items are marked You', await pg.locator('.runrow.mine').count()>=1)

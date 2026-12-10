@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui.jsx';
-import { CalendarButton } from './reminders.jsx';
 import { AlertsCard } from './alerts.jsx';
 import { useCol, usePrayers, useLinkedPrayer } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
@@ -100,15 +99,17 @@ export function MyTasks() {
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>
         <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
-        <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
+        <div><b>{doneRecent.length}</b><span>Done, 3 days</span></div>
       </div>
+
+      <AlertsCard />
 
       {happening.map((e) => <LiveCard p={e} priv={null} me={names} />)}
 
       {techLead && <HostDuty />}
 
       <Sec title="Open tasks" count={live.length} />
-      {!live.length ? <Empty title="Nothing open">New tasks from Operations will appear here, and you'll get a WhatsApp message too.</Empty> : (
+      {!live.length ? <Empty title="Nothing open">New tasks from Operations will appear here, and your phone will alert you.</Empty> : (
         <div class="stack">{live.map((x) => <MyTaskCard t={x} settings={settings} onOpen={(mode) => setOpen({ id: x.id, mode })} />)}</div>
       )}
       {done.length > 0 && (
@@ -119,8 +120,6 @@ export function MyTasks() {
       )}
 
       <MySessions list={mySessions} unav={myUnav} />
-      <AlertsCard />
-      <CalendarButton />
 
       {next.length > 0 && (<>
         <Sec title="Coming up" />

@@ -67,12 +67,12 @@ function Lessons() {
 }
 
 function Procedures() {
-  const { settings, full } = useApp();
+  const { settings, full, isOwner } = useApp();
   const [lib] = useDoc(P.library);
   const pr = (lib && lib.procedures) || {};
   return (
     <div style="margin-top:12px">
-      <p class="small mute">The standard way Driven runs each kind of event. The checklist for each type is in Settings → Event types.</p>
+      <p class="small mute">The standard way Driven runs each kind of event.{isOwner ? ' The checklist for each type is in Settings → Event types.' : ''}</p>
       {settings.types.map((t) => (
         <details class="card">
           <summary class="b6" style="cursor:pointer">{t.name}</summary>

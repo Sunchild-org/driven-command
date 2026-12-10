@@ -27,7 +27,7 @@ function useWorld() {
 const useNow = (every = 30000) => { const [n, setN] = useState(Date.now()); useEffect(() => { const h = setInterval(() => setN(Date.now()), every); return () => clearInterval(h); }, []); return n; };
 
 /** A banner for the person who leads something soon: within the day, 1 hour and 10 minutes before. They can answer "I'm ready" or "Can't make it". */
-export function SessionNotice() {
+export function SessionNotice({ compact = false }) {
   const { name, names, email } = useApp();
   const { progs, prayers, conf } = useWorld();
   const now = useNow();
@@ -42,6 +42,18 @@ export function SessionNotice() {
     toast(status === 'ready' ? 'Thank you. Operations can see you are ready.' : 'Operations has been told you cannot make it.');
   };
   const more = mine.filter((s) => s !== next && s.at - now > 0 && s.at - now <= 24 * 3600e3).length;
+  /* away from the home screen: one slim line that opens home, unless it is 10 minutes away or still needs an answer within the hour */
+  const needsAnswer = !mineConf && lv !== 'day';
+  if (compact && lv !== '10m' && !needsAnswer) {
+    return (
+      <a class={'snotice slim lv-' + lv} href="#/" role="status">
+        <Icon n="bell" />
+        <span class="when">{until(ms).replace(/^in /, 'In ')}</span>
+        <span class="grow">{next.title}</span>
+        <Icon n="chev" />
+      </a>
+    );
+  }
   return (
     <div class={'snotice lv-' + lv} role="status">
       <div class="row" style="align-items:flex-start">
@@ -156,11 +168,11 @@ export function OwnerReminders({ part = 'all' }) {
 }
 
 /** One calendar file with all of a person's coming sessions. Its alarms (1 hour and 10 minutes before) ring even with data off, so it backs up the phone alerts. */
-export function CalendarButton() {
+export function CalendarButton({ always = false }) {
   const { names } = useApp();
   const { progs, prayers } = useWorld();
   const mine = sessionsFrom(progs, prayers, 30).filter((s) => isMeIn(s.who, names) && s.at > Date.now());
-  if (!mine.length) return null;
+  if (!mine.length) return always ? <div class="note">No sessions for you in the next 30 days. When you have some, you can add them to your phone calendar here.</div> : null;
   const f = (d) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '00';
   const esc = (x) => String(x).replace(/[\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
   const alarm = (m, t) => 'BEGIN:VALARM\r\nTRIGGER:-PT' + m + 'M\r\nACTION:DISPLAY\r\nDESCRIPTION:' + esc(t) + '\r\nEND:VALARM\r\n';

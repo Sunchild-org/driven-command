@@ -8,6 +8,7 @@ import { useApp, Icon, Sec, toast } from '../ui.jsx';
 import { useCol, usePrayers } from '../lib/hooks.js';
 import { alertState, turnOnAlerts, turnOffAlerts, requestTest, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
+import { CalendarButton } from './reminders.jsx';
 import { people } from '../lib/people.js';
 import { today, addDays, lower, isMeIn, plural } from '../lib/util.js';
 
@@ -29,21 +30,23 @@ function Steps({ list }) {
   return <ol class="small" style="margin:8px 0 0;padding-left:20px;line-height:1.5">{list.map((x) => <li>{x}</li>)}</ol>;
 }
 
-export function AlertsCard() {
+/* "Send a test" is a request the robot answers on its next run (every 5 minutes), so the app remembers when it was asked. */
+const TEST_KEY = 'dc-test-at';
+const testAskedAt = () => { try { return Number(localStorage.getItem(TEST_KEY)) || 0; } catch (e) { return 0; } };
+const clockOf = (ms) => { const d = new Date(ms); const h = d.getHours(); return ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h >= 12 ? ' pm' : ' am'); };
+
+/** Turning alerts on and off, shared by the home card and the Alerts page. */
+function useAlerts() {
   const { email, name } = useApp();
   const [state, setState] = useState(alertState());
   const [busy, setBusy] = useState(false);
-  const [tips, setTips] = useState(false);
-
-  if (state === 'demo') return null;
-
   const turnOn = async () => {
     setBusy(true);
     try {
       await turnOnAlerts({ email, name });
       setState('on');
-      setTips(!isIphone());
       toast('Alerts are on for this phone.');
+      if (!isIphone()) location.hash = '#/alerts';
     } catch (e) {
       if (e.message === 'blocked') setState('blocked');
       else if (e.message !== 'not-now') toast(e.message || 'Could not turn alerts on. Try again.', true);
@@ -51,7 +54,6 @@ export function AlertsCard() {
       setBusy(false);
     }
   };
-
   const turnOff = async () => {
     setBusy(true);
     try {
@@ -62,69 +64,113 @@ export function AlertsCard() {
       setBusy(false);
     }
   };
+  return { state, setState, busy, turnOn, turnOff };
+}
+
+const card = (children) => <div class="card" style="margin:12px 0;padding:12px 14px">{children}</div>;
+const head = (title, text, button) => (
+  <div style="display:flex;align-items:center;gap:12px">
+    <span style="color:var(--gold)"><Icon n="bell" /></span>
+    <span class="grow"><b>{title}</b><div class="small mute">{text}</div></span>
+    {button}
+  </div>
+);
+
+/** What a phone needs to do before alerts can work, or null when there is nothing to do. */
+function Setup({ state, setState, busy, turnOn }) {
+  if (state === 'add-to-home') {
+    return card(<>
+      {head('Get alerts on this iPhone', 'iPhones only allow alerts for apps on the Home Screen.')}
+      <Steps list={IPHONE_STEPS} />
+    </>);
+  }
+  if (state === 'blocked') {
+    return card(<>
+      {head('Alerts are blocked', 'This phone said no to alerts from Driven Command.')}
+      <Steps list={[
+        'In Chrome: tap the icon to the left of the web address, then Permissions or Notifications, and choose Allow.',
+        'From the Home Screen icon: long-press it, tap App info, then Notifications, and allow them.',
+        'Then reopen the app and tap "Turn on".'
+      ]} />
+      <button class="btn sm" style="margin-top:8px" onClick={() => setState(alertState())}>I've allowed them</button>
+    </>);
+  }
+  if (state === 'unsupported') {
+    return card(head('Alerts need Chrome', 'This browser cannot get alerts. Open the app in Chrome (Android) or Safari (iPhone).'));
+  }
+  if (state === 'off') {
+    return (
+      <div class="card gold" style="margin:12px 0;padding:12px 14px">
+        {head('Turn on phone alerts', 'Know when you lead, when plans change, and when someone needs cover.',
+          <button class="btn sm pri" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>)}
+      </div>
+    );
+  }
+  return null;
+}
+
+/** On the home screen: a clear call to action until alerts are on, then one quiet line. */
+export function AlertsCard() {
+  const a = useAlerts();
+  if (a.state === 'demo') return null;
+  if (a.state === 'on') {
+    return (
+      <a class="okline" href="#/alerts">
+        <Icon n="check" size={16} /><span class="grow">Alerts are on for this phone</span><span class="small">Manage</span>
+      </a>
+    );
+  }
+  return <Setup {...a} />;
+}
+
+/** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
+export function AlertsPage() {
+  const a = useAlerts();
+  const [asked, setAsked] = useState(testAskedAt());
+  const iphone = isIphone();
+  const fresh = asked && Date.now() - asked < 15 * 60e3;
 
   const test = async () => {
     await requestTest();
-    toast('A test alert will arrive within about 5 minutes. You can close the app.');
+    const now = Date.now();
+    try { localStorage.setItem(TEST_KEY, String(now)); } catch (e) { /* private mode */ }
+    setAsked(now);
   };
 
-  const head = (title, text, button) => (
-    <div style="display:flex;align-items:center;gap:12px">
-      <span style="color:var(--gold)"><Icon n="bell" /></span>
-      <span class="grow"><b>{title}</b><div class="small mute">{text}</div></span>
-      {button}
+  return (
+    <div>
+      <a class="lnk" href="#/more">← More</a>
+      <h1 style="margin-top:6px">Alerts</h1>
+      <p class="small mute" style="margin:0 0 10px">Driven Command alerts you about your sessions, tasks, events and changes, even with the app closed.</p>
+
+      {a.state === 'demo' && <div class="note">Alerts are not available in demo mode.</div>}
+      <Setup {...a} />
+
+      {a.state === 'on' && card(<>
+        {head('Alerts are on', 'This phone gets your Driven Command alerts.')}
+        {fresh
+          ? <div class="note" style="margin-top:10px">Test requested at {clockOf(asked)}. It should arrive by {clockOf(asked + 6 * 60e3)}, even if you close the app. Nothing by then? Check the phone settings below.</div>
+          : <div class="btns" style="margin-top:10px"><button class="btn sm" onClick={test}>Send a test</button></div>}
+        <div style="margin-top:10px"><button class="lnk mute" disabled={a.busy} onClick={a.turnOff}>Turn off alerts on this phone</button></div>
+      </>)}
+
+      {a.state !== 'demo' && !iphone && (<>
+        <Sec title="Make sure they arrive" />
+        {card(<><div class="small mute">Some phones, especially Tecno, Infinix and Xiaomi, stop alerts to save battery. Do these once:</div><Steps list={ANDROID_TIPS} /></>)}
+      </>)}
+
+      <div style="margin-top:16px"><CalendarButton always /></div>
+
+      <InstallHint />
     </div>
   );
+}
 
-  if (state === 'on') {
-    return (
-      <div class="card" style="margin:12px 0;padding:12px 14px">
-        {head('Alerts are on', 'For your sessions, changes and covers, even with the app closed.',
-          <button class="btn sm" onClick={test}>Send a test</button>)}
-        <div class="btns" style="margin-top:8px">
-          {!isIphone() && <button class="lnk" onClick={() => setTips(!tips)}>{tips ? 'Hide phone settings' : 'Make sure they arrive'}</button>}
-          <button class="lnk mute" disabled={busy} onClick={turnOff}>Turn off</button>
-        </div>
-        {tips && <Steps list={ANDROID_TIPS} />}
-      </div>
-    );
-  }
-
-  if (state === 'add-to-home') {
-    return (
-      <div class="card" style="margin:12px 0;padding:12px 14px">
-        {head('Get alerts on this iPhone', 'iPhones only allow alerts for apps on the Home Screen.')}
-        <Steps list={IPHONE_STEPS} />
-      </div>
-    );
-  }
-
-  if (state === 'blocked') {
-    return (
-      <div class="card" style="margin:12px 0;padding:12px 14px">
-        {head('Alerts are blocked', 'This phone said no to alerts from Driven Command.')}
-        <Steps list={[
-          'In Chrome: tap the icon to the left of the web address, then Permissions or Notifications, and choose Allow.',
-          'From the Home Screen icon: long-press it, tap App info, then Notifications, and allow them.',
-          'Then reopen the app and tap "Turn on".'
-        ]} />
-        <button class="btn sm" style="margin-top:8px" onClick={() => setState(alertState())}>I've allowed them</button>
-      </div>
-    );
-  }
-
-  if (state === 'unsupported') {
-    return (
-      <div class="card" style="margin:12px 0;padding:12px 14px">
-        {head('Alerts need Chrome', 'This browser cannot get alerts. Open the app in Chrome (Android) or Safari (iPhone).')}
-      </div>
-    );
-  }
-
+function InstallHint() {
+  if (matchMedia('(display-mode: standalone)').matches) return null;
   return (
-    <div class="card" style="margin:12px 0;padding:12px 14px">
-      {head('Turn on phone alerts', 'Know when you lead, when plans change, and when someone needs cover.',
-        <button class="btn sm pri" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>)}
+    <div class="note" style="margin-top:18px">
+      <b>Add Driven Command to your home screen</b> so it opens like an app. On Android Chrome: menu ⋮ → Add to Home screen. On iPhone Safari: Share → Add to Home Screen.
     </div>
   );
 }

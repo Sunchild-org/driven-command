@@ -60,7 +60,7 @@ export const hm = (s) => {
   const m = toMin(s);
   if (m == null) return '';
   const h = Math.floor(m / 60);
-  return ((h % 12) || 12) + ':' + pad(m % 60) + (h >= 12 ? 'pm' : 'am');
+  return ((h % 12) || 12) + ':' + pad(m % 60) + (h >= 12 ? ' pm' : ' am');
 };
 export const span = (a, b) => (a && b ? hm(a) + ' to ' + hm(b) : hm(a) || hm(b));
 /** signed minutes from planned to actual, handling midnight */

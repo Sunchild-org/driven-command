@@ -11,7 +11,10 @@ export function YearPlan() {
   const [progs, ok] = useCol('programmes', director ? [['published', '==', true]] : []);
   const now = new Date().getFullYear();
   const years = [...new Set([now, now + 1, ...progs.map((p) => p.year).filter(Boolean)])].sort();
-  const [year, setYear] = useState(new Date().getMonth() >= 10 ? now + 1 : now);
+  /* Directors stay on this year while it still has events ahead; owners, planning ahead, jump to next year from November. */
+  const [picked, setYear] = useState(null);
+  const ahead = progs.some((p) => p.start && p.start >= today() && +p.start.slice(0, 4) === now);
+  const year = picked || (director ? (ahead || new Date().getMonth() < 10 ? now : now + 1) : new Date().getMonth() >= 10 ? now + 1 : now);
   const [st, setSt] = useState('all');
   const [adding, setAdding] = useState(null);
   const [copying, setCopying] = useState(false);

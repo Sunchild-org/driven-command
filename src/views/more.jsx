@@ -10,6 +10,7 @@ export function More() {
   const items = [
     ...(full || leader ? [['overview', 'Overview', full ? 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them' : 'Progress and reports, read only', 'chart']] : []),
     ...(full || leader ? [['tasks', 'All tasks', full ? 'Every task you have given, by person, team or event' : 'Every task, read only', 'tasks']] : []),
+    ['alerts', 'Alerts', 'Phone alerts, a test, and the calendar backup', 'bell'],
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),
@@ -21,16 +22,6 @@ export function More() {
       <div class="list" style="margin-top:12px">{items.map(([k, l, d, ic]) => (
         <a class="li" href={'#/' + k}><span style="color:var(--gold)"><Icon n={ic} /></span><span class="grow"><span class="t">{l}</span><div class="s">{d}</div></span><span class="chev"><Icon n="chev" /></span></a>
       ))}</div>
-      <InstallHint />
-    </div>
-  );
-}
-
-function InstallHint() {
-  if (matchMedia('(display-mode: standalone)').matches) return null;
-  return (
-    <div class="note" style="margin-top:18px">
-      <b>Add Driven Command to your home screen</b> so it opens like an app. On Android Chrome: menu ⋮ → Add to Home screen. On iPhone Safari: Share → Add to Home Screen.
     </div>
   );
 }

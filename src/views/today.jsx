@@ -8,7 +8,7 @@ import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
-import { OwnerReminders, CalendarButton } from './reminders.jsx';
+import { OwnerReminders } from './reminders.jsx';
 import { AlertsCard } from './alerts.jsx';
 import { useMyTasks, useMySessions, MySessions } from './director.jsx';
 
@@ -61,8 +61,10 @@ export function Today() {
         <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>
         <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
         <div class="hot"><b>{week.length}</b><span>This week</span></div>
-        <div><b>{doneRecent.length}</b><span>Done 3d</span></div>
+        <div><b>{doneRecent.length}</b><span>Done, 3 days</span></div>
       </div>
+
+      <AlertsCard />
 
       {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
       <OwnerReminders part="top" />
@@ -79,9 +81,6 @@ export function Today() {
         </div>
       )}
       <MySessions list={mySessions} max={3} />
-
-      <AlertsCard />
-      <CalendarButton />
 
       {nextEv && <NextEvent p={nextEv} priv={privOf(nextEv.id)} then={later[1]} />}
 

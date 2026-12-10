@@ -12,6 +12,16 @@ It never sends emails.
 - Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `t:`, `x:`, `snap:`).
 - People without an email in People or Teams, and guest names, are skipped; the test run and the People page list them.
 
+## Which events get alerts
+
+Only events whose status is **Approved or later**. For those:
+
+- Leads named on a run-order item that has a time get the same alerts as rota leads.
+- Everyone gets a 7pm alert the evening before the first day (with the team call time for physical events).
+- Physical events with a **Team call time** (event Details): everyone is reminded 1 hour before it.
+- Otherwise everyone is reminded 30 minutes before the first timed item.
+- Owners get a 9am reminder two days before if checklist items are still open.
+
 ## Setup (once)
 1. **The key.** Google Cloud console (console.cloud.google.com), project `driven-command`. IAM & Admin, Service Accounts, Create service account ("calendar-robot"). Give it the role **Cloud Datastore Viewer**. Open it, Keys tab, Add key, Create new key, JSON. A file downloads. Treat it like a password.
 2. **Permission to send alerts.** IAM & Admin, IAM, find the robot's email (…@driven-command.iam.gserviceaccount.com), tap the pencil, Add another role: **Firebase Cloud Messaging API Admin**. Save. This role can only send alerts; it cannot read or change any data.

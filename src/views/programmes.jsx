@@ -192,6 +192,7 @@ function Details({ prog, priv, tasks, readOnly }) {
           <dt>Lead</dt><dd>{prog.lead || '-'}</dd>
           <dt>Objective</dt><dd>{prog.objective || '-'}</dd>
           {physical && <><dt>Venue</dt><dd>{[prog.venueName, prog.venueLoc].filter(Boolean).join(', ') || '-'}</dd></>}
+          {physical && prog.callTime && <><dt>Team call time</dt><dd>{prog.callTime}</dd></>}
           <dt>Expected</dt><dd>{prog.expected || '-'}</dd>
         </dl>
       </div>
@@ -218,6 +219,9 @@ function Details({ prog, priv, tasks, readOnly }) {
           <Text label="Venue" value={prog.venueName} onSave={(v) => s({ venueName: v })} />
           <Text label="Location" value={prog.venueLoc} onSave={(v) => s({ venueLoc: v })} />
         </div>
+      )}
+      {physical && (
+        <Text label="Team call time (when the team should arrive)" type="time" value={prog.callTime} onSave={(v) => s({ callTime: v })} />
       )}
       {physical && <VenueDetails prog={prog} priv={priv} />}
       <Text label="Private notes (only owners see these)" multiline value={priv.notes} onSave={(v) => savePriv(prog.id, { notes: v })} />

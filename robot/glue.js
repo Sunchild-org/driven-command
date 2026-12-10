@@ -108,6 +108,21 @@ function getBig(get, name) {
   return JSON.parse(text);
 }
 
+/** For events starting in the next 3 days: how many checklist items are still open (for the owners' reminder). */
+function countOpenItems(progs) {
+  const soon = isoDay(new Date(Date.now() + 3 * 864e5));
+  progs
+    .filter((p) => p.published === true && p.start >= daysAgo(0) && p.start <= soon)
+    .forEach((p) => {
+      try {
+        const priv = getDoc('programmes/' + p.id + '/private/main');
+        p.openItems = (priv.checklist || []).reduce((n, phase) => n + (phase.items || []).filter((i) => !i.d).length, 0);
+      } catch (e) {
+        p.openItems = 0; // no checklist: nothing to remind about
+      }
+    });
+}
+
 /** Settings, people and events change rarely: read them every 15 minutes. The rota, answers and phones: every run. */
 function readData() {
   const cache = CACHE();
@@ -118,6 +133,7 @@ function readData() {
       members: listCol('members'),
       progs: queryCol('programmes', 'start', daysAgo(60))
     };
+    countOpenItems(slow.progs);
     putBig((entries) => cache.putAll(entries, SLOW_DATA_MINUTES * 60), 'slow', slow);
   }
   return Object.assign({}, slow, {

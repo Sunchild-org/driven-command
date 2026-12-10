@@ -31,10 +31,17 @@
   Changes
     - Added to a session, removed from one, or its time moved.
 
+  Events (Approved or later), for everyone, first day only
+    - 7pm the evening before: what, when, where, and the team call time.
+    - Physical event with a call time: 1 hour before the call time.
+    - 30 minutes before it starts (skipped when a call time is set).
+    - Owners: 9am two days before, if checklist items are still open.
+
   Quiet hours (11pm to 6am): anything about a session more than 8 hours away
   waits until morning. Anything close to its start time always goes.
 */
 import { sessionsFrom, atTime, minsOf } from '../src/lib/sessions.js';
+import { todayItems, clockMins, eventDates } from '../src/lib/plan.js';
 import { people } from '../src/lib/people.js';
 import { withPrayerCovers, isMeIn, lower, clean } from '../src/lib/util.js';
 
@@ -112,6 +119,7 @@ function makeContext(data, now) {
   const managers = emailsOf((m) => m.role === 'owner' || m.role === 'coowner');
   const techLeads = emailsOf((m) => m.techLead === true);
   const coverers = emailsOf((m) => m.role === 'director' || m.role === 'leadership');
+  const all = emailsOf(() => true);
 
   const progs = (data.progs || []).filter((p) => p.published === true);
   const prayers = (data.prayers || []).map(withPrayerCovers);
@@ -139,7 +147,7 @@ function makeContext(data, now) {
     Object.entries(doc.covers || {}).forEach(([key, c]) => covers.push({ ...c, key }));
   });
 
-  return { now, settings, members, managers, techLeads, coverers, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
+  return { now, settings, members, managers, techLeads, coverers, all, progs, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
 }
 
 const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
@@ -298,6 +306,75 @@ function weeklyPreview(ctx) {
   }));
 }
 
+/* ---------- events ---------- */
+
+/** When an event's first day starts: the first timed item of its run order, or null when nothing has a time. */
+function eventStart(p, date) {
+  const mins = clockMins(todayItems(p, { live: p.board }, date).items).find((m) => m != null);
+  return mins == null ? null : atTime(date, mins).getTime();
+}
+
+/** "at Freedom Hall, Ikeja", or '' for an online event or one with no venue yet. */
+function venueOf(p) {
+  if (p.format === 'Online') return '';
+  const place = [clean(p.venueName), clean(p.venueLoc)].filter(Boolean).join(', ');
+  return place ? ' at ' + place : '';
+}
+
+function eventAlerts(ctx) {
+  const out = [];
+  ctx.progs.forEach((p) => {
+    const dates = eventDates(p);
+    const first = dates[0];
+    if (!first || p.status === 'idea') return;
+    const dayStart = atTime(first, 0).getTime();
+    if (dayStart + DAY <= ctx.now) return; // already under way or over
+    const name = clean(p.name) || 'Our event';
+    const start = eventStart(p, first);
+    const physical = p.format !== 'Online';
+    const callMins = physical ? minsOf(p.callTime) : null;
+    const call = callMins == null ? null : atTime(first, callMins).getTime();
+    const url = '#/programmes/' + p.id;
+    const base = { to: ctx.all, url, sessionAt: start || dayStart + 12 * HOUR };
+
+    /* the evening before */
+    const lastDay = dates[dates.length - 1];
+    const parts = [start ? 'Starts at ' + clock(start) + venueOf(p) : 'Takes place tomorrow' + venueOf(p)];
+    if (call) parts.push('Team call time: ' + clock(call));
+    if (lastDay !== first) parts.push('Runs until ' + WEEKDAYS[atTime(lastDay, 0).getDay()]);
+    out.push({ ...base, id: 'ev|eve|' + p.id + '|' + first,
+      from: dayStart - 5 * HOUR, until: dayStart - HOUR,
+      title: 'Tomorrow: ' + name,
+      body: parts.join('. ') + '. Please plan ahead.' });
+
+    /* the team call time */
+    if (call) {
+      out.push({ ...base, id: 'ev|call|' + p.id + '|' + first, sessionAt: call,
+        from: call - HOUR, until: call,
+        title: 'Team call time in 1 hour: ' + name,
+        body: 'Please arrive' + venueOf(p) + ' by ' + clock(call) + '.' });
+    }
+
+    /* starting soon */
+    if (start && !call) {
+      out.push({ ...base, id: 'ev|soon|' + p.id + '|' + first, sessionAt: start,
+        from: start - 30 * MIN, until: start + 5 * MIN,
+        title: name + ' starts in 30 minutes',
+        body: physical ? 'Starts at ' + clock(start) + venueOf(p) + '. Please be in place and ready.' : 'Starts at ' + clock(start) + '. Please join on time.' });
+    }
+
+    /* owners: checklist still open two days before */
+    if (Number(p.openItems) > 0) {
+      const nineAm = dayStart - 2 * DAY + 9 * HOUR;
+      out.push({ id: 'ev|list|' + p.id + '|' + first, to: ctx.managers, url, sessionAt: dayStart,
+        from: nineAm, until: dayStart,
+        title: 'Checklist: ' + name,
+        body: name + ' is in 2 days. ' + p.openItems + (p.openItems === 1 ? ' checklist item is' : ' checklist items are') + ' still open.' });
+    }
+  });
+  return out;
+}
+
 /* ---------- changes since the last run ---------- */
 
 /** What each person is down for in the next 3 days. The robot keeps this between runs to spot changes. */
@@ -375,6 +452,7 @@ export function planAlerts(data, now = Date.now(), oldSnap = null) {
     ...cantMakeIt(ctx),
     ...coverAlerts(ctx),
     ...weeklyPreview(ctx),
+    ...eventAlerts(ctx),
     ...changeAlerts(ctx, oldSnap, snap)
   ].filter((a) => a.to.length > 0);
   const unreachable = [...new Set(ctx.sessions.filter((s) => !s.email && s.at > now).map((s) => s.who))];

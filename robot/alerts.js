@@ -2,7 +2,7 @@
   Phone alerts: who gets which push, and when.
 
   Pure functions only (no Google services), so every rule here can be tested.
-  The robot runs this every 5 minutes. Each run it works out every alert that
+  The robot runs this about every 5 minutes (a full run). Each run it works out every alert that
   *could* be due, then `dueNow` keeps only the ones whose time has come and that
   have not been sent yet. glue.js does the sending and remembers what was sent.
 
@@ -13,8 +13,9 @@
     - Morning of the session (8am), or 8pm the evening before for a morning
       session: "Please confirm: <session>."
     - Not confirmed by 3 hours before: one nudge.
-    - 1 hour before: "Check your data and battery."
-    - 10 minutes before their own turn: "You are on in 10 minutes."
+    - 1 hour before: "<session> begins at <time>. Check your data and battery."
+    - 10 minutes before their own turn: "You are on at <time>."
+    (Wording always gives the clock time, so a slightly late alert is still true.)
 
   Hosts (Technical)
     - The same confirm ask, then 15 minutes before they should open the call.
@@ -206,11 +207,11 @@ function sessionAlerts(ctx) {
           '. Please confirm, or let us know if you cannot make it.' });
     }
     out.push({ ...base, id: 'h1|' + s.key, from: s.at - HOUR, until: s.at - 10 * MIN,
-      title: s.title + ' begins in 1 hour',
-      body: 'You are leading at ' + clock(s.at) + '. Please make sure your data and battery are sufficient.' });
+      title: s.title + ' begins at ' + clock(s.at),
+      body: 'You are leading. Please make sure your data and battery are sufficient.' });
     out.push({ ...base, id: 'm10|' + s.key, from: s.at - 10 * MIN, until: s.at + 5 * MIN,
-      title: 'You are on in 10 minutes',
-      body: s.title + ' at ' + clock(s.at) + '. Please be ready to begin.' });
+      title: 'You are on at ' + clock(s.at),
+      body: s.title + '. Please be ready to begin.' });
   });
   return out;
 }
@@ -367,7 +368,7 @@ function eventAlerts(ctx) {
     if (call) {
       out.push({ ...base, id: 'ev|call|' + p.id + '|' + first, sessionAt: call,
         from: call - HOUR, until: call,
-        title: 'Team call time in 1 hour: ' + name,
+        title: 'Team call at ' + clock(call) + ': ' + name,
         body: 'Please arrive' + venueOf(p) + ' by ' + clock(call) + '.' });
     }
 
@@ -375,8 +376,8 @@ function eventAlerts(ctx) {
     if (start && !call) {
       out.push({ ...base, id: 'ev|soon|' + p.id + '|' + first, sessionAt: start,
         from: start - 30 * MIN, until: start + 5 * MIN,
-        title: name + ' starts in 30 minutes',
-        body: physical ? 'Starts at ' + clock(start) + venueOf(p) + '. Please be in place and ready.' : 'Starts at ' + clock(start) + '. Please join on time.' });
+        title: name + ' starts at ' + clock(start),
+        body: physical ? 'Please be in place and ready' + venueOf(p) + '.' : 'Please join on time.' });
     }
 
     /* owners: checklist still open two days before */

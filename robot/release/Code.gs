@@ -381,16 +381,16 @@
         id: "h1|" + s.key,
         from: s.at - HOUR,
         until: s.at - 10 * MIN,
-        title: s.title + " begins in 1 hour",
-        body: "You are leading at " + clock(s.at) + ". Please make sure your data and battery are sufficient."
+        title: s.title + " begins at " + clock(s.at),
+        body: "You are leading. Please make sure your data and battery are sufficient."
       });
       out.push({
         ...base,
         id: "m10|" + s.key,
         from: s.at - 10 * MIN,
         until: s.at + 5 * MIN,
-        title: "You are on in 10 minutes",
-        body: s.title + " at " + clock(s.at) + ". Please be ready to begin."
+        title: "You are on at " + clock(s.at),
+        body: s.title + ". Please be ready to begin."
       });
     });
     return out;
@@ -554,7 +554,7 @@
           sessionAt: call2,
           from: call2 - HOUR,
           until: call2,
-          title: "Team call time in 1 hour: " + name,
+          title: "Team call at " + clock(call2) + ": " + name,
           body: "Please arrive" + venueOf(p) + " by " + clock(call2) + "."
         });
       }
@@ -565,8 +565,8 @@
           sessionAt: start,
           from: start - 30 * MIN,
           until: start + 5 * MIN,
-          title: name + " starts in 30 minutes",
-          body: physical ? "Starts at " + clock(start) + venueOf(p) + ". Please be in place and ready." : "Starts at " + clock(start) + ". Please join on time."
+          title: name + " starts at " + clock(start),
+          body: physical ? "Please be in place and ready" + venueOf(p) + "." : "Please join on time."
         });
       }
       if (Number(p.openItems) > 0) {
@@ -893,6 +893,11 @@
   var MAX_PUSHES = 150;
   var SLOW_DATA_MINUTES = 15;
   var KEEP_SENT_DAYS = 10;
+  var FULL_EVERY_MS = 4.5 * 6e4;
+  var LOOKAHEAD_MS = 7 * 6e4;
+  var BUSY_MS = 9e4;
+  var IDLE_TICK_MS = 600;
+  var BRAKE_MINUTES = 65;
   var PROPS = () => PropertiesService.getScriptProperties();
   var CACHE = () => CacheService.getScriptCache();
   function serviceAccount() {
@@ -1089,25 +1094,13 @@
       })
     };
   }
-  function sendAlerts(data, dry, log) {
-    const now = Date.now();
-    const props = PROPS();
-    const oldSnap = getBig((k) => props.getProperty(k), "snap");
-    const plan = planAlerts(data, now, oldSnap);
-    const memory = loadMemory(plan.alerts);
-    const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
-    const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
-    log.push("Alerts: " + due.length + " due now \xB7 " + tokens.length + " phones with alerts on");
-    if (plan.unreachable.length) log.push("  on the plan but no email: " + plan.unreachable.join(", "));
-    if (dry) {
-      due.slice(0, 15).forEach((a) => log.push("  would send to " + (a.to || ["test phone"]).join(", ") + ": " + a.title));
-      return;
-    }
+  function jobsFor(due, phonesOf) {
     const jobs = [];
-    due.forEach((alert) => {
-      const phones = alert.tokens ? tokens.filter((t) => alert.tokens.includes(t.token)) : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase()));
-      phones.forEach((phone) => jobs.push({ alert, phone }));
-    });
+    due.forEach((alert) => phonesOf(alert).forEach((phone) => jobs.push({ alert, phone })));
+    return jobs;
+  }
+  function deliver(jobs, due, now, log) {
+    const props = PROPS();
     const results = [];
     for (let i = 0; i < Math.min(jobs.length, MAX_PUSHES); i += 50) {
       const chunk = jobs.slice(i, Math.min(i + 50, MAX_PUSHES));
@@ -1125,7 +1118,7 @@
         updates["x:" + job.phone.id] = job.phone.token;
       } else {
         retry.add(job.alert.id);
-        log.push("  could not send to " + job.phone.email + " (" + code + "): " + text.slice(0, 120));
+        log.push("  could not send to " + (job.phone.email || job.phone.id) + " (" + code + "): " + text.slice(0, 120));
       }
     });
     const notTried = new Set(jobs.slice(MAX_PUSHES).map((j) => j.alert.id));
@@ -1138,9 +1131,45 @@
       });
     });
     props.setProperties(updates);
-    putBig((entries) => props.setProperties(entries), "snap", plan.snap);
     log.push("  sent " + ok + " of " + Math.min(jobs.length, MAX_PUSHES));
+    return updates;
+  }
+  function savedAlert(a, phones) {
+    return {
+      id: a.id,
+      from: a.from,
+      until: a.until,
+      sessionAt: a.sessionAt,
+      quietAlways: a.quietAlways,
+      afterAsk: a.afterAsk,
+      alsoMark: a.alsoMark,
+      url: a.url,
+      title: a.title,
+      body: a.body,
+      ph: phones.map((t) => t.id)
+    };
+  }
+  function sendAlerts(data, dry, log) {
+    const now = Date.now();
+    const props = PROPS();
+    const oldSnap = getBig((k) => props.getProperty(k), "snap");
+    const plan = planAlerts(data, now, oldSnap);
+    const memory = loadMemory(plan.alerts);
+    const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
+    const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
+    const phonesOf = (alert) => alert.tokens ? tokens.filter((t) => alert.tokens.includes(t.token)) : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase()));
+    log.push("Alerts: " + due.length + " due now \xB7 " + tokens.length + " phones with alerts on");
+    if (plan.unreachable.length) log.push("  on the plan but no email: " + plan.unreachable.join(", "));
+    if (dry) {
+      due.slice(0, 15).forEach((a) => log.push("  would send to " + (a.to || ["test phone"]).join(", ") + ": " + a.title));
+      return { upcoming: [] };
+    }
+    const updates = deliver(jobsFor(due, phonesOf), due, now, log);
+    putBig((entries) => props.setProperties(entries), "snap", plan.snap);
     forgetOld(memory.all, now);
+    const done = (id) => !!memory.sent[id] || !!updates["a:" + hash(id)];
+    const upcoming = plan.alerts.filter((a) => a.to && !done(a.id) && a.from <= now + LOOKAHEAD_MS && a.until > now).map((a) => savedAlert(a, phonesOf(a))).filter((a) => a.ph.length > 0);
+    return { upcoming, tokens };
   }
   function forgetOld(all, now) {
     const cut = now - KEEP_SENT_DAYS * 864e5;
@@ -1156,22 +1185,111 @@
     } catch (e) {
       log.push("Calendar failed: " + e.message);
     }
-    sendAlerts(data, dry, log);
+    const result = sendAlerts(data, dry, log);
     Logger.log(log.join("\n"));
+    return result;
   }
-  globalThis.testRun = () => run(true);
+  var readTick = () => {
+    try {
+      return JSON.parse(PROPS().getProperty("tick") || "{}");
+    } catch (e) {
+      return {};
+    }
+  };
+  var writeTick = (tick) => PROPS().setProperty("tick", JSON.stringify(tick));
+  var minutesIntoDay = (ms) => {
+    const d = new Date(ms);
+    return d.getHours() * 60 + d.getMinutes();
+  };
+  var dayOf = (ms) => isoDay(new Date(ms));
+  function saveUpcoming(upcoming, tokens, now) {
+    const wanted = /* @__PURE__ */ new Set();
+    upcoming.forEach((a) => a.ph.forEach((id) => wanted.add(id)));
+    const phones = {};
+    (tokens || []).filter((t) => wanted.has(t.id)).forEach((t) => {
+      phones[t.id] = t.token;
+    });
+    putBig((entries) => PROPS().setProperties(entries), "due", { alerts: upcoming, phones });
+    return nextComing(upcoming, now);
+  }
+  var nextComing = (alerts, now) => alerts.reduce((m, a) => a.from > now && (!m || a.from < m) ? a.from : m, 0);
+  function quickSend(now, log) {
+    const props = PROPS();
+    const saved = getBig((k) => props.getProperty(k), "due") || { alerts: [], phones: {} };
+    const memory = loadMemory(saved.alerts);
+    const due = dueNow(saved.alerts, now, memory.sent);
+    const phonesOf = (alert) => alert.ph.filter((id) => saved.phones[id] && memory.dead[id] !== saved.phones[id]).map((id) => ({ id, token: saved.phones[id] }));
+    log.push("Quick check: " + due.length + " saved alerts due");
+    if (due.length) deliver(jobsFor(due, phonesOf), due, now, log);
+    return nextComing(saved.alerts, now);
+  }
+  function setWakeEvery(minutes) {
+    ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
+    ScriptApp.newTrigger("runRobot").timeBased().everyMinutes(minutes).create();
+  }
   globalThis.runRobot = () => {
-    if (PROPS().getProperty("ENABLED") !== "yes") {
+    const started = Date.now();
+    const props = PROPS();
+    if (props.getProperty("ENABLED") !== "yes") {
       Logger.log('Robot is switched off (ENABLED is not "yes").');
       return;
     }
-    run(false);
+    const tick = readTick();
+    const day = dayOf(started);
+    if (tick.day !== day) {
+      tick.day = day;
+      tick.ms = 0;
+      if (tick.braked) {
+        tick.braked = false;
+        setWakeEvery(1);
+        Logger.log("New day: back to waking every minute.");
+      }
+      tick.dirty = true;
+    }
+    const full = !tick.full || started - tick.full >= FULL_EVERY_MS;
+    const quick = !full && tick.next && started >= tick.next;
+    if (!full && !quick) {
+      if (tick.dirty) {
+        delete tick.dirty;
+        writeTick(tick);
+      }
+      return;
+    }
+    if (tick.busy && started - tick.busy < BUSY_MS) return;
+    tick.busy = started;
+    writeTick(tick);
+    const log = [];
+    try {
+      if (full) {
+        const result = run(false);
+        tick.full = started;
+        tick.next = saveUpcoming(result.upcoming, result.tokens, started);
+      } else {
+        tick.next = quickSend(started, log);
+        if (log.length) Logger.log(log.join("\n"));
+      }
+    } finally {
+      const end = Date.now();
+      delete tick.busy;
+      delete tick.dirty;
+      tick.ms = (tick.ms || 0) + (end - started) + 300;
+      const estimate = (tick.ms + minutesIntoDay(end) * IDLE_TICK_MS) / 6e4;
+      if (!tick.braked && estimate >= BRAKE_MINUTES) {
+        tick.braked = true;
+        setWakeEvery(5);
+        Logger.log("Running-time brake: about " + Math.round(estimate) + " minutes used today. Waking every 5 minutes until tomorrow.");
+      }
+      writeTick(tick);
+    }
+  };
+  globalThis.testRun = () => {
+    run(true);
   };
   globalThis.startRobot = () => {
-    ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
-    ScriptApp.newTrigger("runRobot").timeBased().everyMinutes(5).create();
+    setWakeEvery(1);
     PROPS().setProperty("ENABLED", "yes");
-    Logger.log("Robot started: it checks the plan every 5 minutes.");
+    PROPS().deleteProperty("tick");
+    Logger.log("Robot started: it wakes every minute, does a full check about every 5 minutes, and sends alerts the minute they come due.");
   };
   globalThis.stopRobot = () => {
     ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));

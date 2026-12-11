@@ -50,7 +50,7 @@ t('no times in the run order: "takes place tomorrow"', /Takes place tomorrow/.te
 
 /* ---- starting soon ---- */
 r = due([event()], at(D2, 15, 32));
-t('30 minutes before it starts', /starts in 30 minutes/.test((find(r, 'soon') || {}).title || ''), JSON.stringify(r.map((a) => a.id)));
+t('30 minutes before it starts', /starts at \d/.test((find(r, 'soon') || {}).title || ''), JSON.stringify(r.map((a) => a.id)));
 t('nothing 45 minutes before', !find(due([event()], at(D2, 15, 15)), 'soon'));
 
 /* ---- team call time ---- */
@@ -59,7 +59,7 @@ const eveCall = find(due([called], at(D1, 19, 2)), 'eve');
 t('the evening-before alert gives the call time', /Team call time: 2:00 pm/.test(eveCall.body), eveCall.body);
 const call = find(due([called], at(D2, 13, 2)), 'call');
 t('1 hour before the call time', !!call && /Please arrive at Freedom Hall, Ikeja by 2:00 pm/.test(call.body), call && call.body);
-t('with a call time, no separate "starts in 30 minutes"', !find(due([called], at(D2, 15, 32)), 'soon'));
+t('with a call time, no separate "starts at" reminder', !find(due([called], at(D2, 15, 32)), 'soon'));
 t('online events ignore a call time', !find(due([event({ format: 'Online', callTime: '14:00' })], at(D2, 13, 2)), 'call'));
 
 /* ---- checklist ---- */

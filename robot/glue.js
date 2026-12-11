@@ -1,5 +1,9 @@
 /*
-  The robot, the Google side. Runs inside Google Apps Script (free) every 5 minutes.
+  The robot, the Google side. Runs inside Google Apps Script (free), woken every minute.
+  Most minutes it does almost nothing: it looks at one saved note and stops. About every
+  5 minutes it does a full run (reads the plan, sends what is due, saves a note of the alerts
+  due in the next few minutes). In between, a quick check sends those saved alerts the minute
+  their time comes, so nothing waits for the next full run.
   It does two jobs:
     1. Calendar invites for each session (12 hours before), kept in step with the plan.
     2. Phone alerts (web push) through Firebase Cloud Messaging. The rules live in alerts.js.
@@ -12,6 +16,12 @@ const MAX_CAL_CHANGES = 40;   // calendar changes per run, to stay far inside Go
 const MAX_PUSHES = 150;       // phone alerts per run
 const SLOW_DATA_MINUTES = 15; // settings, people and events are re-read every 15 minutes; the rota, answers and phones every run
 const KEEP_SENT_DAYS = 10;
+
+const FULL_EVERY_MS = 4.5 * 60e3;   // a full run about every 5 minutes (the trigger wakes the robot every minute)
+const LOOKAHEAD_MS = 7 * 60e3;      // alerts due before the next full run are saved for the quick checks
+const BUSY_MS = 90e3;               // a run that started less than this ago is treated as still going
+const IDLE_TICK_MS = 600;           // what one do-nothing wake-up is assumed to cost (pessimistic)
+const BRAKE_MINUTES = 65;           // Google allows 90 minutes of trigger time a day; at this estimate the robot slows itself down
 
 const PROPS = () => PropertiesService.getScriptProperties();
 const CACHE = () => CacheService.getScriptCache();
@@ -249,31 +259,16 @@ function pushRequest(token, alert, now) {
   };
 }
 
-function sendAlerts(data, dry, log) {
-  const now = Date.now();
-  const props = PROPS();
-  const oldSnap = getBig((k) => props.getProperty(k), 'snap');
-  const plan = planAlerts(data, now, oldSnap);
-  const memory = loadMemory(plan.alerts);
-  const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
-  const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
-
-  log.push('Alerts: ' + due.length + ' due now · ' + tokens.length + ' phones with alerts on');
-  if (plan.unreachable.length) log.push('  on the plan but no email: ' + plan.unreachable.join(', '));
-  if (dry) {
-    due.slice(0, 15).forEach((a) => log.push('  would send to ' + (a.to || ['test phone']).join(', ') + ': ' + a.title));
-    return;
-  }
-
-  /* one request per alert per phone */
+/** One request per alert per phone. `phonesOf(alert)` answers which phones should get it. */
+function jobsFor(due, phonesOf) {
   const jobs = [];
-  due.forEach((alert) => {
-    const phones = alert.tokens
-      ? tokens.filter((t) => alert.tokens.includes(t.token))
-      : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase()));
-    phones.forEach((phone) => jobs.push({ alert, phone }));
-  });
+  due.forEach((alert) => phonesOf(alert).forEach((phone) => jobs.push({ alert, phone })));
+  return jobs;
+}
 
+/** Sends the jobs, then remembers what went out. A busy or failed Firebase (429, 5xx) is tried again next time. */
+function deliver(jobs, due, now, log) {
+  const props = PROPS();
   const results = [];
   for (let i = 0; i < Math.min(jobs.length, MAX_PUSHES); i += 50) {
     const chunk = jobs.slice(i, Math.min(i + 50, MAX_PUSHES));
@@ -282,7 +277,6 @@ function sendAlerts(data, dry, log) {
   }
   if (jobs.length > MAX_PUSHES) log.push('  more alerts are waiting; they go on the next run');
 
-  /* remember what went out. A busy or failed Firebase (429, 5xx) is tried again next run. */
   const retry = new Set();
   const updates = {};
   let ok = 0;
@@ -293,7 +287,7 @@ function sendAlerts(data, dry, log) {
       updates['x:' + job.phone.id] = job.phone.token; // this phone's address is gone; it renews when they next open the app
     } else {
       retry.add(job.alert.id);
-      log.push('  could not send to ' + job.phone.email + ' (' + code + '): ' + text.slice(0, 120));
+      log.push('  could not send to ' + (job.phone.email || job.phone.id) + ' (' + code + '): ' + text.slice(0, 120));
     }
   });
   const notTried = new Set(jobs.slice(MAX_PUSHES).map((j) => j.alert.id));
@@ -303,11 +297,50 @@ function sendAlerts(data, dry, log) {
     else updates['a:' + hash(alert.id)] = String(now);
     (alert.alsoMark || []).forEach((id) => { updates['a:' + hash(id)] = String(now); });
   });
-
   props.setProperties(updates);
-  putBig((entries) => props.setProperties(entries), 'snap', plan.snap);
   log.push('  sent ' + ok + ' of ' + Math.min(jobs.length, MAX_PUSHES));
+  return updates;
+}
+
+/** The part of an alert the quick checks need, with who gets it (as phone ids). */
+function savedAlert(a, phones) {
+  return {
+    id: a.id, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways, afterAsk: a.afterAsk,
+    alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body,
+    ph: phones.map((t) => t.id)
+  };
+}
+
+function sendAlerts(data, dry, log) {
+  const now = Date.now();
+  const props = PROPS();
+  const oldSnap = getBig((k) => props.getProperty(k), 'snap');
+  const plan = planAlerts(data, now, oldSnap);
+  const memory = loadMemory(plan.alerts);
+  const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
+  const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
+  const phonesOf = (alert) => (alert.tokens
+    ? tokens.filter((t) => alert.tokens.includes(t.token))
+    : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase())));
+
+  log.push('Alerts: ' + due.length + ' due now · ' + tokens.length + ' phones with alerts on');
+  if (plan.unreachable.length) log.push('  on the plan but no email: ' + plan.unreachable.join(', '));
+  if (dry) {
+    due.slice(0, 15).forEach((a) => log.push('  would send to ' + (a.to || ['test phone']).join(', ') + ': ' + a.title));
+    return { upcoming: [] };
+  }
+
+  const updates = deliver(jobsFor(due, phonesOf), due, now, log);
+  putBig((entries) => props.setProperties(entries), 'snap', plan.snap);
   forgetOld(memory.all, now);
+
+  /* the alerts whose time comes before the next full run: the quick checks send them on the dot */
+  const done = (id) => !!memory.sent[id] || !!updates['a:' + hash(id)];
+  const upcoming = plan.alerts
+    .filter((a) => a.to && !done(a.id) && a.from <= now + LOOKAHEAD_MS && a.until > now)
+    .map((a) => savedAlert(a, phonesOf(a)))
+    .filter((a) => a.ph.length > 0);
+  return { upcoming, tokens };
 }
 
 /** Forget sent alerts older than 10 days, so the robot's memory stays small. */
@@ -320,6 +353,7 @@ function forgetOld(all, now) {
 
 /* ---------- one run ---------- */
 
+/** A full run: the calendar, every alert that is due, and a saved note of what comes due in the next few minutes. */
 function run(dry) {
   const log = [];
   const data = readData();
@@ -328,24 +362,117 @@ function run(dry) {
   } catch (e) {
     log.push('Calendar failed: ' + e.message); // a calendar hiccup must not stop the alerts
   }
-  sendAlerts(data, dry, log);
+  const result = sendAlerts(data, dry, log);
   Logger.log(log.join('\n'));
+  return result;
 }
 
-// The functions you run from the Apps Script editor:
-globalThis.testRun = () => run(true); // shows what it WOULD do. Sends nothing.
+/* ---------- the every-minute wake-up ----------
+   One small note, 'tick', says when the last full run was, when the next saved alert comes due,
+   and how much running time today has used. Most wake-ups read it and stop. */
+
+const readTick = () => {
+  try { return JSON.parse(PROPS().getProperty('tick') || '{}'); } catch (e) { return {}; }
+};
+const writeTick = (tick) => PROPS().setProperty('tick', JSON.stringify(tick));
+const minutesIntoDay = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
+const dayOf = (ms) => isoDay(new Date(ms));
+
+/** Saves the alerts that come due before the next full run, and when the first of them does. */
+function saveUpcoming(upcoming, tokens, now) {
+  const wanted = new Set();
+  upcoming.forEach((a) => a.ph.forEach((id) => wanted.add(id)));
+  const phones = {};
+  (tokens || []).filter((t) => wanted.has(t.id)).forEach((t) => { phones[t.id] = t.token; });
+  putBig((entries) => PROPS().setProperties(entries), 'due', { alerts: upcoming, phones });
+  return nextComing(upcoming, now);
+}
+
+const nextComing = (alerts, now) => alerts.reduce((m, a) => (a.from > now && (!m || a.from < m) ? a.from : m), 0);
+
+/** A quick check: send the saved alerts whose time has come. Returns the time of the next one. */
+function quickSend(now, log) {
+  const props = PROPS();
+  const saved = getBig((k) => props.getProperty(k), 'due') || { alerts: [], phones: {} };
+  const memory = loadMemory(saved.alerts);
+  const due = dueNow(saved.alerts, now, memory.sent);
+  const phonesOf = (alert) => alert.ph.filter((id) => saved.phones[id] && memory.dead[id] !== saved.phones[id])
+    .map((id) => ({ id, token: saved.phones[id] }));
+  log.push('Quick check: ' + due.length + ' saved alerts due');
+  if (due.length) deliver(jobsFor(due, phonesOf), due, now, log);
+  return nextComing(saved.alerts, now);
+}
+
+/** Google gives 90 minutes of trigger time a day. Past BRAKE_MINUTES (estimated) the robot goes back to waking every 5 minutes. */
+function setWakeEvery(minutes) {
+  ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('runRobot').timeBased().everyMinutes(minutes).create();
+}
+
 globalThis.runRobot = () => {
-  if (PROPS().getProperty('ENABLED') !== 'yes') {
+  const started = Date.now();
+  const props = PROPS();
+  if (props.getProperty('ENABLED') !== 'yes') {
     Logger.log('Robot is switched off (ENABLED is not "yes").');
     return;
   }
-  run(false);
+  const tick = readTick();
+  const day = dayOf(started);
+
+  /* a new day: the running-time count starts again, and a braked robot goes back to every minute */
+  if (tick.day !== day) {
+    tick.day = day;
+    tick.ms = 0;
+    if (tick.braked) {
+      tick.braked = false;
+      setWakeEvery(1);
+      Logger.log('New day: back to waking every minute.');
+    }
+    tick.dirty = true;
+  }
+
+  const full = !tick.full || started - tick.full >= FULL_EVERY_MS;
+  const quick = !full && tick.next && started >= tick.next;
+  if (!full && !quick) {
+    if (tick.dirty) { delete tick.dirty; writeTick(tick); }
+    return; // nothing to do this minute
+  }
+  if (tick.busy && started - tick.busy < BUSY_MS) return; // the last run is still going
+  tick.busy = started;
+  writeTick(tick);
+
+  const log = [];
+  try {
+    if (full) {
+      const result = run(false);
+      tick.full = started;
+      tick.next = saveUpcoming(result.upcoming, result.tokens, started);
+    } else {
+      tick.next = quickSend(started, log);
+      if (log.length) Logger.log(log.join('\n'));
+    }
+  } finally {
+    const end = Date.now();
+    delete tick.busy;
+    delete tick.dirty;
+    tick.ms = (tick.ms || 0) + (end - started) + 300;
+    const estimate = (tick.ms + minutesIntoDay(end) * IDLE_TICK_MS) / 60e3;
+    if (!tick.braked && estimate >= BRAKE_MINUTES) {
+      tick.braked = true;
+      setWakeEvery(5);
+      Logger.log('Running-time brake: about ' + Math.round(estimate) + ' minutes used today. Waking every 5 minutes until tomorrow.');
+    }
+    writeTick(tick);
+  }
 };
+
+// The functions you run from the Apps Script editor:
+globalThis.testRun = () => { run(true); }; // shows what it WOULD do. Sends nothing.
 globalThis.startRobot = () => {
-  ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('runRobot').timeBased().everyMinutes(5).create();
+  setWakeEvery(1);
   PROPS().setProperty('ENABLED', 'yes');
-  Logger.log('Robot started: it checks the plan every 5 minutes.');
+  PROPS().deleteProperty('tick');
+  Logger.log('Robot started: it wakes every minute, does a full check about every 5 minutes, and sends alerts the minute they come due.');
 };
 globalThis.stopRobot = () => {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));

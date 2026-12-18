@@ -38,7 +38,7 @@ async def main():
         chk(await pg.get_by_text('Fixed').count()>=1,'finishing the task marks the fix in place')
         # checklist item -> task -> done by the owner
         await go_as(pg,*OW,'/programmes/%s?s=before&t=checklist'%pid)
-        txt='Speakers, ministers and MC confirmed'
+        txt='Slides, scriptures and graphics requested'
         await pg.locator('.ck',has_text=txt).get_by_label('Turn into a task').click(); await pg.wait_for_timeout(400)
         await pg.locator('.sheet select, [role=dialog] select').first.select_option(index=1)
         await pg.get_by_role('button',name='Create task').click(); await pg.wait_for_timeout(700)

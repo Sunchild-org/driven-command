@@ -3,7 +3,8 @@ import { useApp, Icon, Text, Select, Toggle, Sheet, Sec, Confirm, toast, arr, Ro
 import { go } from '../lib/hooks.js';
 import { P, saveMember, removeMember, inviteMessage, detachTeam } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { ROLES, roleLabel, roleName, defaultTypes } from '../lib/defaults.js';
+import { ROLES, roleLabel, roleName, defaultTypes, upgradeTypes, upgradableTypes, CHECKLIST_VERSION } from '../lib/defaults.js';
+import { FOR, itemFor } from '../lib/checklists.js';
 import { DEMO } from '../config.js';
 import { uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
@@ -254,6 +255,37 @@ function StructureEdit() {
 }
 
 /* ---------------- event types and checklists ---------------- */
+
+/**
+ * Offers the owner the new standard checklists (one list that adapts to online, physical and hybrid).
+ * Nothing changes until they choose. Their own types, and events already created, are never touched.
+ */
+export function ChecklistUpgrade() {
+  const { settings, isOwner } = useApp();
+  if (!isOwner || !settings || (settings.checklistVersion || 1) >= CHECKLIST_VERSION) return null;
+  const n = upgradableTypes(settings.types);
+  const done = (msg) => toast(msg);
+  return (
+    <div class="card upgrade">
+      <div class="n">New checklists for online, physical and hybrid events</div>
+      <p class="small mute" style="margin:6px 0 10px">
+        One standard list that changes with the format: venue, safety, setup and close-out for physical events; platform, roles, tech
+        rehearsal and replay for online events; both for hybrid. Replaces the checklists of the {plural(n, 'built-in type')}.
+        Types you made yourself and events already created stay as they are.
+      </p>
+      <div class="btns" style="margin-top:0">
+        <Confirm
+          className="btn pri"
+          confirmText="Tap again: use the new checklists"
+          onYes={async () => { await ss({ types: upgradeTypes(settings.types), checklistVersion: CHECKLIST_VERSION }); done('New checklists in use'); }}
+        >
+          Use the new checklists
+        </Confirm>
+        <button class="btn" onClick={async () => { await ss({ checklistVersion: CHECKLIST_VERSION }); done('Kept your checklists'); }}>Keep mine</button>
+      </div>
+    </div>
+  );
+}
 function TypesEdit() {
   const { settings } = useApp();
   const types = settings.types;
@@ -261,7 +293,8 @@ function TypesEdit() {
   const save = (v) => ss({ types: v });
   return (
     <div>
-      <p class="small mute">Each event copies its type's checklist when it's created, so changes here apply to new events. Items marked "physical only" are left out of online events.</p>
+      <ChecklistUpgrade />
+      <p class="small mute">Each event copies its type's checklist when it's created, so changes here apply to new events. Every item says which formats it is for: an online event leaves out venue work, a physical event leaves out platform work, and a hybrid event gets both.</p>
       <div class="list">{types.map((t, i) => (
         <div class="li static">
           <button class="grow" style="text-align:left;background:none;border:0;padding:0;cursor:pointer;color:inherit" onClick={() => setOpen(t.id)}>
@@ -303,11 +336,21 @@ function TypeSheet({ t, types, save, onClose }) {
           {ph.items.map((it, ii) => (
             <div class="ck">
               <span class="grow"><input value={it.t} style="min-height:40px;padding:6px 8px" onChange={(e) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} aria-label="Item" />
-                <label class="tiny mute row" style="gap:6px;margin-top:4px;cursor:pointer"><input type="checkbox" style="width:18px;height:18px" checked={!!it.p} onChange={() => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { p: !it.p }) })))} />Physical or hybrid only</label></span>
+                <label class="tiny mute row" style="gap:6px;margin-top:4px">
+                  For
+                  <select
+                    class="for-sel"
+                    value={itemFor(it)}
+                    onChange={(e) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { f: e.target.value, p: undefined }) })))}
+                    aria-label="Which formats this item is for"
+                  >
+                    {Object.entries(FOR).map(([k, label]) => <option value={k}>{label}</option>)}
+                  </select>
+                </label></span>
               <button class="icon" aria-label="Remove item" onClick={() => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.del(p2.items, ii) })))}><Icon n="trash" /></button>
             </div>
           ))}
-          <button class="lnk" onClick={() => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: [...p2.items, { t: 'New item', p: false }] })))}>+ Add item</button>
+          <button class="lnk" onClick={() => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: [...p2.items, { t: 'New item', f: 'all' }] })))}>+ Add item</button>
         </div>
       ))}
       <div class="btns"><button class="btn" onClick={() => setCl([...cl, { id: uid(), name: 'New phase', offset: 0, anchor: 'start', items: [] }])}>+ Add phase</button></div>
@@ -324,7 +367,7 @@ function Lists() {
   return (
     <div>
       <Sec title="Formats" />
-      <p class="small mute" style="margin-top:-4px">Keep "Online" and "Physical": the app uses them to hide venue items and Meet roles.</p>
+      <p class="small mute" style="margin-top:-4px">Keep "Online", "Physical" and "Hybrid": the app uses them to choose each event's checklist, venue fields and Meet roles. Any other format is treated as physical.</p>
       <div class="card" style="padding:2px 12px">{f.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
           <input value={x} onChange={(e) => ss({ formats: f.map((y, j) => (j === i ? e.target.value : y)) })} aria-label="Format" />

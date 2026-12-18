@@ -9,6 +9,8 @@ import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.js
 import { Review, Finance, Report } from './after.jsx';
 import { DirectorEvent } from './director.jsx';
 import { Live } from './live.jsx';
+import { ChecklistUpgrade } from './settings.jsx';
+import { switchChecklist, sameItems } from '../lib/checklists.js';
 
 export const typeName = (settings, id) => (settings.types.find((t) => t.id === id) || {}).name || '';
 
@@ -34,6 +36,7 @@ export function ProgrammeList({ q: query = {} }) {
     <div>
       <div class="row"><h1 class="grow">Events</h1></div>
       <p class="mute small" style="margin:0 0 12px">{director ? 'Approved events you may be serving in.' : 'Every programme, from first idea to final report.'}</p>
+      {full && <ChecklistUpgrade />}
       <Seg value={filter} onChange={openEventView} options={EVENT_VIEWS} />
       <div style="margin:10px 0"><input placeholder="Search events" value={q} onInput={(e) => setQ(e.target.value)} /></div>
       {!ok ? <p class="mute">Loading…</p> : !list.length ? (
@@ -186,8 +189,20 @@ function Hero({ prog, priv, onLive }) {
 function Details({ prog, priv, tasks, readOnly }) {
   const { settings, isOwner } = useApp();
   const [dup, setDup] = useState(false);
+  const [swap, setSwap] = useState(null);
+  const [formatKey, setFormatKey] = useState(0);
   const s = (v) => saveProg(prog.id, v);
   const physical = prog.format !== 'Online';
+
+  /* A new format can mean a different checklist: ask before changing it. */
+  const changeFormat = (format) => {
+    const type = settings.types.find((t) => t.id === prog.typeId);
+    const current = priv.checklist || [];
+    if (!type || !current.length) return s({ format });
+    const next = switchChecklist(current, type, format);
+    if (sameItems(next.checklist, current)) return s({ format });
+    setSwap({ format, ...next });
+  };
   if (readOnly) {
     return (
       <div class="card">
@@ -212,7 +227,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       </div>
       <div class="g2">
         <Select label="Status" value={prog.status} onSave={(v) => s({ status: v })} options={YEAR_STATUS} />
-        <Select label="Format" value={prog.format} onSave={(v) => s({ format: v })} options={settings.formats} />
+        <Select key={formatKey} label="Format" value={prog.format} onSave={changeFormat} options={settings.formats} />
       </div>
       <p class="tiny mute" style="margin:-4px 0 10px">Approved or later: directors see this event, and everyone gets its phone alerts (the evening before, and before it starts).</p>
       <Select label="Type" value={prog.typeId} onSave={(v) => s({ typeId: v })} options={[['', 'No type'], ...settings.types.map((t) => [t.id, t.name])]} />
@@ -241,7 +256,50 @@ function Details({ prog, priv, tasks, readOnly }) {
         {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
       </div>
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
+      {swap && (
+        <FormatSwitchSheet
+          prog={prog}
+          priv={priv}
+          swap={swap}
+          onClose={() => { setSwap(null); setFormatKey(formatKey + 1); }}
+        />
+      )}
     </div>
+  );
+}
+
+const countItems = (checklist) => (checklist || []).reduce((n, ph) => n + ph.items.length, 0);
+
+/** Asked when an event's format changes: switch to that format's checklist, or keep the current one. */
+function FormatSwitchSheet({ prog, priv, swap, onClose }) {
+  const { format, checklist, lost } = swap;
+  const ticked = checklist.reduce((n, ph) => n + ph.items.filter((i) => i.d).length, 0);
+  const keep = async () => { await saveProg(prog.id, { format }); toast('Format changed; checklist kept'); onClose(); };
+  const change = async () => {
+    await saveProg(prog.id, { format });
+    await savePriv(prog.id, { checklist });
+    toast('Format and checklist changed');
+    onClose();
+  };
+  return (
+    <Sheet title={'Switch to the ' + format + ' checklist?'} onClose={onClose}>
+      <p class="small">
+        This event becomes <b>{format}</b>. Its checklist would go from {plural(countItems(priv.checklist), 'item')} to {plural(countItems(checklist), 'item')}.
+      </p>
+      <ul class="small mute" style="margin:8px 0 12px;padding-left:18px">
+        <li>{ticked ? plural(ticked, 'ticked item') + ' in both lists stay ticked.' : 'Items in both lists keep their ticks.'}</li>
+        <li>Items your team added by hand stay.</li>
+      </ul>
+      {lost.length > 0 && (
+        <div class="note warn" style="margin-bottom:12px">
+          These ticked items are not part of the {format} list and would be removed:
+          <ul style="margin:6px 0 0;padding-left:18px">{lost.map((t) => <li>{t}</li>)}</ul>
+        </div>
+      )}
+      <button class="btn pri block" onClick={change}>Switch checklist</button>
+      <button class="btn block" style="margin-top:8px" onClick={keep}>Change format, keep this checklist</button>
+      <button class="lnk" style="margin-top:10px" onClick={onClose}>Cancel</button>
+    </Sheet>
   );
 }
 

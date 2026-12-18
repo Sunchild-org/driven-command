@@ -1,5 +1,8 @@
 // Default settings. Everything here is only a starting point: the owner edits all of it in Settings.
 import { uid } from './util.js';
+import { standardChecklist, buildChecklist, CHECKLIST_VERSION } from './checklists.js';
+
+export { buildChecklist };
 
 const TEAMS = [
   'Technical', 'Secretariat', 'Welfare', 'Venue Management and Sanitation', "Labourers' Directorate",
@@ -7,91 +10,33 @@ const TEAMS = [
   'Counselling', 'Operations', 'Finance'
 ];
 
-// Phase offsets are in days from the programme's start date (anchor "start") or end date (anchor "end").
-// Items marked p:true are for physical or hybrid events only.
-const BASE = [
-  ['4 weeks before', -28, 'start', [
-    'Programme approved and objective agreed with Programmes',
-    'Date, time and platform or venue confirmed',
-    'Programme lead and team contacts named',
-    'Budget estimated and approved (skip if no cost)',
-    'Task list created and owners assigned'
-  ]],
-  ['2 weeks before', -14, 'start', [
-    'Run order drafted and shared with every team',
-    'Speakers, ministers and MC confirmed',
-    'Announcement sent to members with registration or link details',
-    'Materials requested (slides, scriptures, flyers, documents)',
-    ['Venue, transport, accommodation and feeding arranged', true],
-    ['Venue confirmed in writing and inspected, with a backup venue identified', true]
-  ]],
-  ['1 week before', -7, 'start', [
-    'Every team has had its briefing and has what it needs',
-    'Host from Technical and session leads confirmed',
-    'Reminder sent to members',
-    'Backup plan written (backup host, backup speaker, power or data issue)',
-    'Team budgets released; every team knows to keep receipts'
-  ]],
-  ['3 days before', -3, 'start', [
-    'Test run or rehearsal done',
-    'Final run order sent to every team and speaker',
-    'Every task owner confirms they are on track'
-  ]],
-  ['Day before', -1, 'start', [
-    'Final reminder sent',
-    'Materials, display slides and equipment checked',
-    'Quick confirmation from each team contact'
-  ]],
-  ['Day of programme', 0, 'start', [
-    'Team joins or arrives at least 30 minutes early',
-    'Setup finished at least 15 minutes before the first session',
-    'Programme starts on time',
-    'Attendance captured',
-    'Issues noted live in the issues log',
-    'Programme ends on time and closing logistics done'
-  ]],
-  ['Within 48 hours after', 2, 'end', [
-    'Thank-you message sent to ministers, volunteers and attendees',
-    'Recording, notes and documents filed',
-    'Spending reports and unspent funds returned to Finance',
-    'Team notes collected for the review',
-    'Overall review written and shared'
-  ]]
-];
-
-const EXTRA = {
-  series: { '1 week before': ['Lead assigned for every day of the series', 'Daily reminder messages drafted', 'Quiz or discussion questions ready for every day'] },
-  marathon: { '1 week before': ['Every prayer slot has a lead', 'Host relief rota agreed for the long session'] },
-  camp: {
-    '4 weeks before': [['Registration opened and capacity agreed', true]],
-    '2 weeks before': [['Accommodation, feeding and health cover planned for every day', true], ['Transport plan shared', true]],
-    'Day before': [['Arrival, check-in and room allocation ready', true]]
-  }
-};
-
-const phases = (kind) =>
-  BASE.map(([name, offset, anchor, items]) => ({
-    id: uid(),
-    name,
-    offset,
-    anchor,
-    items: [...items, ...((EXTRA[kind] || {})[name] || [])].map((x) =>
-      Array.isArray(x) ? { t: x[0], p: !!x[1] } : { t: x, p: false }
-    )
-  }));
-
 export const defaultTypes = () => [
-  { id: 'series', name: 'Online series', format: 'Online', series: true, checklist: phases('series') },
-  { id: 'online-day', name: 'One-day online', format: 'Online', series: false, checklist: phases('') },
-  { id: 'physical-day', name: 'One-day physical', format: 'Physical', series: false, checklist: phases('') },
-  { id: 'camp', name: 'Multi-day camp', format: 'Physical', series: false, checklist: phases('camp') },
-  { id: 'marathon', name: 'Prayer marathon', format: 'Online', series: false, checklist: phases('marathon') },
+  { id: 'series', name: 'Online series', format: 'Online', series: true, checklist: standardChecklist('series') },
+  { id: 'online-day', name: 'One-day online', format: 'Online', series: false, checklist: standardChecklist('') },
+  { id: 'physical-day', name: 'One-day physical', format: 'Physical', series: false, checklist: standardChecklist('') },
+  hybridType(),
+  { id: 'camp', name: 'Multi-day camp', format: 'Physical', series: false, checklist: standardChecklist('camp') },
+  { id: 'marathon', name: 'Prayer marathon', format: 'Online', series: false, checklist: standardChecklist('marathon') },
   quickType()
 ];
 /** A small event with no checklist: a meeting, a hangout, a one-off. */
 function quickType() { return { id: 'quick', name: 'Quick event', format: 'Physical', series: false, checklist: [] }; }
+/** A one-day event in a venue that is also streamed online. */
+function hybridType() { return { id: 'hybrid-day', name: 'One-day hybrid', format: 'Hybrid', series: false, checklist: standardChecklist('') }; }
 /** Event types added after the first version. Owners get any they do not have yet. */
-export const NEWER_TYPES = () => [quickType()];
+export const NEWER_TYPES = () => [quickType(), hybridType()];
+
+/* The checklist kind behind each built-in type. Types the owner made are left alone. */
+const BUILT_IN_KIND = { series: 'series', 'online-day': '', 'physical-day': '', 'hybrid-day': '', camp: 'camp', marathon: 'marathon' };
+
+/** The owner's types with every built-in type moved to the new standard checklists. Their own types are kept as they are. */
+export const upgradeTypes = (types) =>
+  (types || []).map((t) => (t.id in BUILT_IN_KIND ? { ...t, checklist: standardChecklist(BUILT_IN_KIND[t.id]) } : t));
+
+/** How many of the owner's types the upgrade would change. */
+export const upgradableTypes = (types) => (types || []).filter((t) => t.id in BUILT_IN_KIND).length;
+
+export { CHECKLIST_VERSION };
 
 export const defaultSettings = () => ({
   org: 'Driven Ecclesia',
@@ -99,6 +44,7 @@ export const defaultSettings = () => ({
   formats: ['Online', 'Physical', 'Hybrid'],
   teams: TEAMS.map((n) => ({ id: uid(), name: n, people: [], group: '' })),
   types: defaultTypes(),
+  checklistVersion: CHECKLIST_VERSION,
   structure: [
     { id: uid(), name: 'Setman', note: 'Head of the community', reportsTo: '' },
     { id: uid(), name: 'CEC', note: 'Central executive council (about six directors)', reportsTo: 'Setman' },
@@ -150,16 +96,6 @@ const ROLE_NOTE = { owner: 'everything', coowner: 'full access except people, se
 /** The name shown for a role. The owner can rename these in Settings → General; the stored role never changes. */
 export const roleName = (r, settings) => { const c = settings && settings.roleNames && settings.roleNames[r]; return (c && c.trim()) || (ROLES.find((x) => x[0] === r) || ['', r])[1]; };
 export const roleLabel = (r, settings) => roleName(r, settings) + (ROLE_NOTE[r] ? ' (' + ROLE_NOTE[r] + ')' : '');
-
-/** Build a programme's checklist from its type's template, dropping physical items for online events. */
-export const buildChecklist = (type, format) =>
-  (type ? type.checklist : []).map((ph) => ({
-    id: ph.id || uid(),
-    name: ph.name,
-    offset: ph.offset,
-    anchor: ph.anchor,
-    items: ph.items.filter((i) => !(i.p && format === 'Online')).map((i) => ({ id: uid(), t: i.t, d: false }))
-  }));
 
 /** Standard messages added after the first version. The Library offers them to owners whose settings do not have them yet. */
 export const NEWER_TEMPLATES = [

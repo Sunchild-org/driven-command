@@ -260,6 +260,21 @@ main { max-width: 1000px; margin: 0 auto; padding: 18px 16px calc(var(--nav) + 1
 .card.tap:active { transform: scale(0.995); }
 .card.tap:hover { border-color: var(--gold); }
 .card h3 { margin-top: 0; }
+
+/* the offer of the new format checklists (owner, Settings and Events) */
+.card.upgrade {
+  border-color: var(--gold);
+  border-left-width: 3px;
+  margin-bottom: 14px;
+}
+
+/* "For: All formats" under each checklist item in Settings */
+.for-sel {
+  width: auto;
+  min-height: 32px;
+  padding: 2px 8px;
+  font-size: 13px;
+}
 .card .n { font: var(--hw) 1.05rem/1.3 var(--display); display: block; }
 .card.flat { box-shadow: none; }
 .card.alert { border-left: 4px solid var(--bad); }

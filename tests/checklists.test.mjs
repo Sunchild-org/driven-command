@@ -54,6 +54,20 @@ t('switching back keeps the ticks that survived', tickedIn(back.checklist).some(
 t('the same format changes nothing', sameItems(switchChecklist(physical, type, 'Physical').checklist, physical));
 t('a custom format name gets the physical list', sameItems(switchChecklist(physical, type, 'Outdoor').checklist, physical));
 
+/* events made from the first version of the lists */
+{
+  const old = [
+    { id: 'a', name: '4 weeks before', offset: -28, anchor: 'start', items: [{ id: 'i1', t: 'Date, time and platform or venue confirmed', d: true }, { id: 'i2', t: 'Speakers, ministers and MC confirmed', d: false }] },
+    { id: 'b', name: '2 weeks before', offset: -14, anchor: 'start', items: [{ id: 'i3', t: 'Choir uniforms collected', d: true }] }
+  ];
+  const r = switchChecklist(old, type, 'Hybrid');
+  const total = r.checklist.reduce((n, ph) => n + ph.items.length, 0);
+  t('an old event switches to exactly the new list plus its own items (no doubling)', total === texts(hybrid).length + 1, total + ' vs ' + (texts(hybrid).length + 1));
+  t('old template items are replaced, not kept', !has(r.checklist, /^Date, time and platform or venue confirmed$|^Speakers, ministers and MC confirmed$/));
+  t('an item the team added by hand still stays', has(r.checklist, /Choir uniforms/));
+  t('a ticked old template item is listed before it goes', r.lost.includes('Date, time and platform or venue confirmed'), JSON.stringify(r.lost));
+}
+
 /* the upgrade for owners with older settings */
 const mine = { id: 'my-type', name: 'Youth hangout', format: 'Physical', checklist: [{ id: 'a', name: 'Week before', offset: -7, anchor: 'start', items: [{ t: 'Buy snacks' }] }] };
 const oldBuiltIn = { id: 'physical-day', name: 'Sunday special', format: 'Physical', checklist: [{ id: 'b', name: 'Old', offset: -7, anchor: 'start', items: [{ t: 'Old item', p: true }] }] };

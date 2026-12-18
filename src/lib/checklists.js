@@ -168,13 +168,61 @@ export const buildChecklist = (type, format) =>
     }))
     .filter((ph) => ph.items.length > 0);
 
+/** Item texts from the first version of the standard checklists. Event checklists made before the format lists still hold these,
+ * so switching an old event's checklist treats them as template items (replaced), not as items the team added by hand. */
+export const LEGACY_ITEMS = [
+  "Programme approved and objective agreed with Programmes",
+  "Date, time and platform or venue confirmed",
+  "Programme lead and team contacts named",
+  "Budget estimated and approved (skip if no cost)",
+  "Task list created and owners assigned",
+  "Run order drafted and shared with every team",
+  "Speakers, ministers and MC confirmed",
+  "Announcement sent to members with registration or link details",
+  "Materials requested (slides, scriptures, flyers, documents)",
+  "Venue, transport, accommodation and feeding arranged",
+  "Venue confirmed in writing and inspected, with a backup venue identified",
+  "Every team has had its briefing and has what it needs",
+  "Host from Technical and session leads confirmed",
+  "Reminder sent to members",
+  "Backup plan written (backup host, backup speaker, power or data issue)",
+  "Team budgets released; every team knows to keep receipts",
+  "Lead assigned for every day of the series",
+  "Daily reminder messages drafted",
+  "Quiz or discussion questions ready for every day",
+  "Test run or rehearsal done",
+  "Final run order sent to every team and speaker",
+  "Every task owner confirms they are on track",
+  "Final reminder sent",
+  "Materials, display slides and equipment checked",
+  "Quick confirmation from each team contact",
+  "Team joins or arrives at least 30 minutes early",
+  "Setup finished at least 15 minutes before the first session",
+  "Programme starts on time",
+  "Attendance captured",
+  "Issues noted live in the issues log",
+  "Programme ends on time and closing logistics done",
+  "Thank-you message sent to ministers, volunteers and attendees",
+  "Recording, notes and documents filed",
+  "Spending reports and unspent funds returned to Finance",
+  "Team notes collected for the review",
+  "Overall review written and shared",
+  "Registration opened and capacity agreed",
+  "Accommodation, feeding and health cover planned for every day",
+  "Transport plan shared",
+  "Arrival, check-in and room allocation ready",
+  "Every prayer slot has a lead",
+  "Host relief rota agreed for the long session"
+];
+
 const key = (text) => String(text || '').trim().toLowerCase();
+const LEGACY = new Set(LEGACY_ITEMS.map((t) => t.trim().toLowerCase()));
 
 /**
  * The event's checklist after its format changes.
  * - Items in both lists keep their ticks.
- * - Items the team added by hand (not from the type) stay, in their phase.
- * - Items from the type that do not fit the new format are removed.
+ * - Items the team added by hand (not from the type or the first version of the lists) stay, in their phase.
+ * - Items from the type that do not fit the new format are removed, as are items from the first version of the lists.
  * Returns { checklist, lost } where lost lists ticked items that would go.
  */
 export function switchChecklist(current, type, format) {
@@ -196,7 +244,7 @@ export function switchChecklist(current, type, format) {
   (current || []).forEach((ph) => {
     ph.items.forEach((it) => {
       if (inNew.has(key(it.t))) return;
-      if (!fromType.has(key(it.t))) {
+      if (!fromType.has(key(it.t)) && !LEGACY.has(key(it.t))) {
         /* added by hand: keep it in the phase with the same name, or a new phase like the old one */
         let home = checklist.find((p) => p.name === ph.name);
         if (!home) {

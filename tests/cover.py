@@ -18,7 +18,7 @@ async def main():
         await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(D+'T12:00:00'))
         await pg.goto('http://localhost:4173/?demo'); await pg.wait_for_timeout(800)
         await as_(pg,'ada','12:00')   # the closing session is at 13:10 (70 minutes away)
-        await pg.get_by_role('button',name="Can't make it").click(); await pg.wait_for_timeout(500)
+        await pg.locator('.snotice').get_by_role('button',name="Can't make it").click(); await pg.wait_for_timeout(500)
         await as_(pg,'tolu','12:00')
         chk('70 minutes before: other directors do not see the banner', await pg.locator('.snotice.cover').count()==0)
         await as_(pg,'owner','12:00')

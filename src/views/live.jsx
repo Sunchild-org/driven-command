@@ -4,6 +4,8 @@ import { savePriv, saveBoard } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
+import { PersonText } from './person.jsx';
+import { settleNames } from '../lib/people.js';
 import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom, finishState } from '../lib/plan.js';
 
 /*
@@ -304,7 +306,7 @@ function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose
   };
   return (
     <Sheet title="Adjust today" onClose={onClose}>
-      <p class="small mute">This changes today only. The usual plan and what directors see are not touched. Items that have already started are locked.</p>
+      <p class="small mute">This changes today only, and directors see the new order at once. The usual plan is not touched. Items that have already started are locked.</p>
       <b class="small">Push everything not started yet</b>
       <div class="btns" style="margin:6px 0 12px">{[-5, 5, 10, 15].map((m) => <button class="btn sm" onClick={() => shift(m)}>{m > 0 ? '+' + m : m} min</button>)}</div>
       {items.map((r, i) => (
@@ -322,7 +324,7 @@ function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose
             <div style="margin-top:8px">
               <div class="row"><div style="width:146px;flex:none"><Text type="time" value={r.time} onSave={(v) => patch(i, { time: v })} /></div><span class="small mute">to</span><div style="width:146px;flex:none"><Text type="time" value={r.end} onSave={(v) => patch(i, { end: v })} /></div></div>
               <div style="margin-top:6px"><Text value={r.item} onSave={(v) => patch(i, { item: v })} /></div>
-              <div style="margin-top:6px"><Text list="people-list" value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
+              <div style="margin-top:6px"><PersonText value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
             </div>
           )}
         </div>
@@ -350,12 +352,13 @@ function TimesSheet({ r, started, ended, onSave, onClose }) {
 }
 
 function WhoSheet({ item, current, onSave, onClose }) {
+  const { everyone } = useApp();
   const [v, setV] = useState(current || '');
   return (
     <Sheet title={'Who is leading "' + item.item + '"?'} onClose={onClose}>
       <p class="small mute">This changes the leader for today only. It is saved in the Day log.</p>
-      <input autoFocus value={v} onInput={(e) => setV(e.target.value)} placeholder="Name" />
-      <button class="btn pri block" style="margin-top:12px" onClick={() => onSave(clean(v))}>Save</button>
+      <input autoFocus list="people-list" value={v} onInput={(e) => setV(e.target.value)} placeholder="Name" />
+      <button class="btn pri block" style="margin-top:12px" onClick={() => onSave(settleNames(v, everyone).text)}>Save</button>
     </Sheet>
   );
 }

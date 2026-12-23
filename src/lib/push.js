@@ -9,7 +9,7 @@
   One document per phone, so a person with two phones gets alerts on both.
 */
 import { DEMO, VAPID_KEY } from '../config.js';
-import { setDoc, patchDoc, delDoc } from './db.js';
+import { setDoc, patchDoc, delDoc, getEngine } from './db.js';
 import { lower } from './util.js';
 
 const DEVICE_KEY = 'dc-device-id';
@@ -95,6 +95,8 @@ async function saveToken(token, user) {
   store.set(ON_KEY, token);
   store.set(ON_KEY + '-seen', String(now));
   store.set(ON_KEY + '-email', lower(user.email));
+  store.set(ON_KEY + '-renewed', String(now));
+  store.del(ON_KEY + '-ask');
 }
 
 /** Must be called from a tap: phones only show the permission question after a tap. */
@@ -137,15 +139,68 @@ export function testResult(askedAt, arrivedAt, now = Date.now()) {
   return now - askedAt < TEST_WAIT ? 'waiting' : 'missing';
 }
 
-/** Give this phone a new alert address. For when alerts say "on" but nothing arrives. */
+/** Give this phone a new alert address. If the connection drops halfway, refreshAlerts finishes it the next time the app opens. */
 export async function resetAlerts(user) {
-  await turnOffAlerts();
-  await turnOnAlerts(user);
+  const { m, messaging: msg } = await messaging();
+  await m.deleteToken(msg);
+  const token = await currentToken();
+  if (!token) throw new Error('No alert address came back.');
+  await saveToken(token, user);
+}
+
+const QUIET_DAYS = 3;
+
+/**
+ * Does this phone's address need renewing? Yes when an alert that was due (`expectedAt`) never came,
+ * or when nothing at all has come for a few days. A renewal is not repeated for the same reason.
+ */
+export function needsRepair({ now, arrivedAt, renewedAt, expectedAt = 0 }) {
+  const lastGood = Math.max(arrivedAt, renewedAt);
+  return expectedAt > lastGood || now - lastGood > QUIET_DAYS * 24 * 3600e3;
+}
+
+let repairing = false;
+
+/** True when this phone looks dead but needs a tap to repair (see repairIfNeeded). */
+export const needsTap = () => store.get(ON_KEY + '-ask') === '1';
+
+/**
+ * Run when the app opens: renews the address by itself when it looks dead.
+ * `expectedAt`: when this person's last session alert was due.
+ * An iPhone may refuse a new address without a tap, so there it asks on the home screen instead of risking a working one.
+ */
+export async function repairIfNeeded(user, expectedAt) {
+  if (repairing || alertState() !== 'on' || !navigator.onLine) return false;
+  const arrivedAt = await lastAlertAt();
+  const renewedAt = Number(store.get(ON_KEY + '-renewed')) || 0;
+  if (isIphone()) {
+    if (expectedAt > Math.max(arrivedAt, renewedAt)) store.set(ON_KEY + '-ask', '1');
+    return false;
+  }
+  if (!needsRepair({ now: Date.now(), arrivedAt, renewedAt, expectedAt })) return false;
+  repairing = true;
+  try {
+    await resetAlerts(user);
+    return true;
+  } catch (e) {
+    return false; // tried again the next time the app opens
+  } finally {
+    repairing = false;
+  }
+}
+
+/** Tells the owner's People page when this phone last got an alert. */
+async function shareLastAlert() {
+  const got = await lastAlertAt();
+  if (!got || got <= (Number(store.get(ON_KEY + '-got')) || 0)) return;
+  await getEngine().patch(tokenPath(deviceId()), { got });
+  store.set(ON_KEY + '-got', String(got));
 }
 
 /** Ask the robot to send this phone a test alert. */
 export async function requestTest() {
-  await patchDoc(tokenPath(deviceId()), { testAt: Date.now() });
+  const now = Date.now();
+  await patchDoc(tokenPath(deviceId()), { testAt: now, at: now });
 }
 
 /**
@@ -168,6 +223,7 @@ export async function refreshAlerts(user) {
       await patchDoc(tokenPath(deviceId()), { seen: Date.now(), name: user.name || '' });
       store.set(ON_KEY + '-seen', String(Date.now()));
     }
+    await shareLastAlert();
   } catch (e) {
     /* no signal or a browser hiccup: try again next time the app opens */
   }

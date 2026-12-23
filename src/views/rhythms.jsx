@@ -4,21 +4,21 @@ import { useCol, usePrayers, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, isMeIn } from '../lib/util.js';
-import { people } from '../lib/people.js';
+import { personFor, isMySession, settleNames } from '../lib/people.js';
+import { sessionsOn } from '../lib/sessions.js';
+import { PersonText } from './person.jsx';
 import { parseByDate, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function Rhythms({ q }) {
-  const { full, techLead, director, doer, email, names, settings } = useApp();
+  const { full, techLead, director, doer, email, names, settings, everyone } = useApp();
   const canUnav = full || doer; // directors and Setman mark their own unavailable dates
   const [view, setView] = useState(q.v || 'rota');
   const [mode, setMode] = useState('week');
   const [days, setDays] = useState(14);
   const t = today();
   const [pick, setPick] = useState(null); // select mode: { from, to }
-  const fetchFrom = pick && pick.from < addDays(t, -14) ? pick.from : view === 'past' ? addDays(t, -30) : addDays(t, -14);
-  const [sessions, ok] = usePrayers([['date', '>=', fetchFrom]]);
   const [progs] = useCol('programmes', director ? [['published', '==', true]] : []);
   const seeAll = full || techLead;
   const [unav] = useCol(canUnav ? 'unavailable' : null, seeAll ? [['date', '>=', addDays(t, -1)]] : [['email', '==', email]]);
@@ -29,10 +29,15 @@ export function Rhythms({ q }) {
   const goDay = q.d && /^\d{4}-\d{2}-\d{2}$/.test(q.d) && q.d >= t ? q.d : t; // a warning on Today can open a given day
   const [weekStart, setWeekStart] = useState(goDay > addDays(t, 6) ? goDay : t);
   const [sel, setSel] = useState(goDay);
+  /* only the days on screen are read: the free plan counts every session loaded on every phone */
+  const later = (a, b) => (a > b ? a : b);
+  const fetchFrom = pick ? pick.from : view === 'past' ? addDays(t, -30) : weekStart < t ? weekStart : addDays(t, -1);
+  const fetchTo = pick ? pick.to : view === 'past' ? t : later(addDays(t, days), addDays(weekStart, 6));
+  const [sessions, ok] = usePrayers([['date', '>=', fetchFrom], ['date', '<=', fetchTo]]);
   const end = view === 'past' ? t : addDays(t, days);
   const list = sessions.filter((s) => (view === 'past' ? s.date < t : s.date >= t && s.date <= end)).sort((a, b) => (view === 'past' ? (b.date + b.start).localeCompare(a.date + a.start) : (a.date + a.start).localeCompare(b.date + b.start)));
   const dates = [...new Set(list.map((s) => s.date))];
-  const isMine = (l) => (l.email && lower(l.email) === email) || isMeIn(l.name, names);
+  const isMine = (l) => isMySession({ who: l.name, email: l.email }, email, names, everyone);
   const series = progs.filter((p) => { const ty = settings.types.find((x) => x.id === p.typeId); return ty && ty.series && (p.end || p.start) >= addDays(t, -7); }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   const needs = (s) => !clean(s.host) || !(s.leads || []).length || leadGaps(s).length > 0;
   const gaps = list.filter((s) => view !== 'past' && needs(s));
@@ -81,8 +86,8 @@ export function Rhythms({ q }) {
         )}
         {view === 'rota' && mode === 'week' ? (
           !ok ? <p class="mute">Loading…</p> : (<>
-            <WeekGrid sessions={sessions} unav={unav} weekStart={weekStart} setWeekStart={setWeekStart} sel={sel} setSel={setSel} minWeek={fetchFrom} needs={needs} manage={canOpen} isMine={isMine} />
-            <DayTimeline date={sel} sessions={sessions.filter((s) => s.date === sel).sort((a, b) => a.start.localeCompare(b.start))} unav={unav} isMine={isMine} onOpen={onSession} canOpen={canOpen} full={full} onAdd={() => setOpen({ new: true, date: sel })} manage={canOpen} />
+            <WeekGrid sessions={sessions} unav={unav} weekStart={weekStart} setWeekStart={setWeekStart} sel={sel} setSel={setSel} minWeek={addDays(t, -14)} needs={needs} manage={canOpen} isMine={isMine} />
+            <DayTimeline date={sel} sessions={sessionsOn(sel, sessions).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))} unav={unav} isMine={isMine} onOpen={onSession} canOpen={canOpen} full={full} onAdd={() => setOpen({ new: true, date: sel })} manage={canOpen} />
           </>)
         ) : (
           !ok ? <p class="mute">Loading…</p> : !list.length ? <Empty title={view === 'past' ? 'No past sessions in the last 30 days' : 'Nothing on the rota yet'}>{full && view !== 'past' ? 'Plan a run of sessions at once: pick the dates and times, and paste the prayer team\'s lead schedule.' : ''}</Empty> : dates.map((d) => (
@@ -110,7 +115,7 @@ export function Rhythms({ q }) {
         })}
       </>)}
       {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} newDate={open.date} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
-      {plan && <PlanSessions existing={sessions} progs={progs} onClose={() => setPlan(false)} />}
+      {plan && <PlanSessions progs={progs} onClose={() => setPlan(false)} />}
       {mark && <MarkUnavailable full={full} onClose={() => setMark(false)} />}
     </div>
   );
@@ -183,8 +188,8 @@ function ChangeSessions({ chosen, onClose }) {
         <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
       </div>
       <div class="g2">
-        <Text list="people-list" label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
-        <Text list="people-list" label="Moderator" value={f.moderator} onSave={(v) => up({ moderator: v })} />
+        <PersonText label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
+        <PersonText label="Moderator" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Toggle label="Remove the host from these sessions" on={f.clearHost} onChange={(v) => up({ clearHost: v })} />
       <Text label="Note (e.g. prayer focus)" value={f.note} onSave={(v) => up({ note: v })} />
@@ -313,8 +318,7 @@ function Unavailable({ unav, seeAll, full, email, onMark }) {
 }
 
 function MarkUnavailable({ full, onClose }) {
-  const { email, name, settings, members } = useApp();
-  const ppl = people(settings, members);
+  const { email, name, everyone: ppl } = useApp();
   const t = today();
   const [f, setF] = useState({ who: email, from: addDays(t, 1), to: '', note: '' });
   const up = (v) => setF({ ...f, ...v });
@@ -346,7 +350,7 @@ function MarkUnavailable({ full, onClose }) {
 /** Edit one session. Owners edit everything; the Technical lead only host and headcount. */
 function SessionSheet({ s, newDate, all, progs, onClose }) {
   const app = useApp();
-  const { full, settings, members, email } = app;
+  const { full, settings, everyone, email } = app;
   const isNew = !s;
   const [d, setD] = useState(s || newSession(settings, newDate ? { date: newDate } : {}));
   const [paste, setPaste] = useState(false);
@@ -354,13 +358,17 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const up = (v) => { const n = { ...d, ...v }; setD(n); if (!isNew) saveSession(d.id, full ? v : { ...v, updatedBy: email }); };
   const leads = d.leads || [];
   const setLeads = (l) => up({ leads: l });
-  const ppl = people(settings, members);
-  const phoneOf = (l) => { const p = ppl.find((x) => (l.email && x.email === lower(l.email)) || lower(x.name) === lower(l.name)); return p && p.phone; };
+  const phoneOf = (l) => (personFor(l.name, l.email, everyone) || {}).phone;
+  /* a new name on a slot brings that person's own email, never the last one's */
+  const setName = (i, name) => {
+    const p = personFor(name, '', everyone);
+    setLeads(arr.set(leads, i, { name, email: p ? p.email : '' }));
+  };
   const create = async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added'); onClose(); };
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
-        <Text list="people-list" label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <PersonText label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
         <Text label="Headcount (optional)" inputMode="numeric" value={d.headcount} onSave={(v) => up({ headcount: v })} hint="One number, if you glanced at the participant count. Never required." />
         <p class="small mute">Leads: {leads.map((l) => l.name).join(', ') || 'none yet'}</p>
       </Sheet>
@@ -375,8 +383,8 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
         <Text label="Ends" type="time" value={d.end} onSave={(v) => up({ end: v })} />
       </div>
       <div class="g2">
-        <Text list="people-list" label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
-        <Text list="people-list" label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
+        <PersonText label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <PersonText label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <div class="row" style="margin-top:4px"><b class="grow">Leads ({leads.length})</b>
         <button class="btn sm" onClick={() => setPaste(true)}>Paste</button>
@@ -388,7 +396,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
           <div class="lead-row">
             <span class="num">{i + 1}</span>
             <div class="grow">
-              <input class="nm" value={l.name} placeholder="Lead's name" list="people-list" onChange={(e) => { const p = ppl.find((x) => x.name === e.target.value); setLeads(arr.set(leads, i, { name: e.target.value, email: p ? p.email : '' })); }} />
+              <PersonText className="nm" value={l.name} known={!!l.email} placeholder="Lead's name" onSave={(v) => clean(v) !== l.name && setName(i, clean(v))} />
               <div class="times" style="margin-top:6px">
                 <input type="time" value={l.start} aria-label="From" onChange={(e) => setLeads(arr.set(leads, i, { start: e.target.value }))} />
                 <input type="time" value={l.end} aria-label="To" onChange={(e) => setLeads(arr.set(leads, i, { end: e.target.value }))} />
@@ -414,21 +422,42 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
           <Confirm onYes={() => { delSession(d.id); onClose(); }}>Delete</Confirm>
         </div>
       )}
-      {paste && <PasteLeads onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} ppl={ppl} />}
+      {paste && <PasteLeads onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} />}
       {swap != null && <SwapSheet s={d} i={swap} all={all} onClose={() => setSwap(null)} onSwapped={(nl) => setD({ ...d, leads: nl })} />}
     </Sheet>
   );
 }
 
-function PasteLeads({ onClose, onAdd, ppl }) {
+function PasteLeads({ onClose, onAdd }) {
+  const { everyone } = useApp();
   const [t, setT] = useState('');
-  const parsed = parseLeads(t).map((l) => { const p = ppl.find((x) => lower(x.name) === lower(l.name)); return p ? { ...l, email: p.email } : l; });
+  const parsed = parseLeads(t).map((l) => ({ ...l, ...named(l.name, everyone) }));
   return (
     <Sheet title="Paste leads" onClose={onClose}>
       <p class="small mute">One lead per line, with times if you have them: <b>05:00-05:20 Sis. Joy</b>. Without times, use Split time afterwards.</p>
       <textarea rows="10" value={t} onInput={(e) => setT(e.target.value)} placeholder={'05:00-05:20 Sis. Joy\n05:20-05:40 Bro. Femi\n05:40-06:00 Pastor Ade'} />
-      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length} onClick={() => onAdd(parsed)}>Add {parsed.length || ''} leads</button>
+      <UnclearNames names={parsed.map((l) => l.name)} />
+      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
     </Sheet>
+  );
+}
+
+/** The full name and email of the one person a typed name fits; otherwise the name as typed. */
+const named = (name, everyone) => {
+  const p = personFor(name, '', everyone);
+  return p ? { name: p.name, email: p.email } : { name, email: '' };
+};
+
+/** Names in a pasted list that fit two people: alerts cannot choose between them. */
+function UnclearNames({ names }) {
+  const { everyone } = useApp();
+  const unclear = [...new Map(names.map((n) => settleNames(n, everyone).unclear).filter(Boolean).map((u) => [lower(u.name), u])).values()];
+  if (!unclear.length) return null;
+  return (
+    <div class="warn">
+      <b>Write these names in full</b>, so the alerts reach the right person:
+      {unclear.map((u) => <div class="small">{u.name}: {u.fits.map((p) => p.name).join(' or ')}</div>)}
+    </div>
   );
 }
 
@@ -460,13 +489,13 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
 }
 
 /** Create a run of sessions at once: the same lead(s) every day, leads taking turns, or a schedule written by date. */
-function PlanSessions({ existing, progs, onClose }) {
-  const { settings, members } = useApp();
-  const ppl = people(settings, members);
+function PlanSessions({ progs, onClose }) {
+  const { settings, everyone } = useApp();
   const t = today();
   const [f, setF] = useState({ from: t, to: addDays(t, 6), days: [0, 1, 2, 3, 4, 5, 6], start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', host: '', moderator: '', note: '', leads: '', programmeId: '', split: true, mode: '' });
   const [busy, setBusy] = useState(false);
   const up = (v) => setF({ ...f, ...v });
+  const [existing, known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to)); // to leave days that already have this session
   const byDate = parseByDate(f.leads, f.from, f.to);
   const names = byDate ? [] : parseLeads(f.leads);
   const mode = byDate ? 'date' : f.mode === 'turns' && names.length > 1 ? 'turns' : 'all';
@@ -475,7 +504,10 @@ function PlanSessions({ existing, progs, onClose }) {
   const clash = new Set(existing.filter((s) => s.start === f.start && lower(s.title) === lower(f.title)).map((s) => s.date));
   const rows = planRota({ dates, names: names.map((l) => l.name), mode, byDate, existing: clash });
   const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
-  const lead = (name) => { const p = ppl.find((x) => lower(x.name) === lower(name)); const timed = names.find((l) => l.name === name); return { id: uid(), name, email: p ? p.email : '', start: timed ? timed.start : '', end: timed ? timed.end : '' }; };
+  const lead = (name) => {
+    const timed = names.find((l) => l.name === name);
+    return { id: uid(), ...named(name, everyone), start: timed ? timed.start : '', end: timed ? timed.end : '' };
+  };
   const make = async () => {
     setBusy(true);
     const list = rows.map((r) => {
@@ -505,8 +537,8 @@ function PlanSessions({ existing, progs, onClose }) {
         <div class="chips" style="margin-top:-6px">{W.map((w, i) => <button class={'chip' + (f.days.includes(i) ? ' on' : '')} onClick={() => up({ days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i] })}>{w}</button>)}</div>
       </>)}
       <div class="g2">
-        <Text list="people-list" label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
-        <Text list="people-list" label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
+        <PersonText label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
+        <PersonText label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
         hint={'One per line. Written by date ("1 Dec Nifemi", or "1. Nifemi" for the 1st), each date gets its own lead. Times like 05:00-05:20 are read too.'} />
@@ -522,10 +554,11 @@ function PlanSessions({ existing, progs, onClose }) {
           <button class={'chip' + (mode === 'turns' ? ' on' : '')} onClick={() => up({ mode: 'turns' })}>Take turns, one per day</button>
         </div>
       )}
+      <UnclearNames names={byDate ? byDate.rows.flatMap((r) => r.names) : names.map((l) => l.name)} />
       <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Prayer focus" hint="Goes on every session made here. To give each weekday its own focus, use Select afterwards." />
       <Select label="Part of an event (optional)" value={f.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="note">{plural(rows.length, 'session')} will be created.{skipped.length ? ' ' + plural(skipped.length, 'date') + ' already ' + (skipped.length === 1 ? 'has' : 'have') + ' this session and will be left as they are (' + skipped.slice(0, 4).map(fmtShort).join(', ') + (skipped.length > 4 ? ' …' : '') + '). To redo them, delete them first with Select.' : ''}</div>
-      <button class="btn pri block" disabled={!rows.length || busy} onClick={make}>{busy ? 'Creating…' : 'Create ' + rows.length + ' sessions'}</button>
+      <button class="btn pri block" disabled={!rows.length || busy || !known} onClick={make}>{busy ? 'Creating…' : 'Create ' + plural(rows.length, 'session')}</button>
     </Sheet>
   );
 }

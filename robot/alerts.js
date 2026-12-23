@@ -237,8 +237,12 @@ function sessionAlerts(ctx) {
 }
 
 /** One alert per person it goes to, so each person's can be grouped with their others. */
-const forEach = (emails, alert) => [...new Set(emails)].map((email) =>
-  ({ ...alert, id: alert.id + '|' + email, to: [email] }));
+const forEach = (emails, alert) => [...new Set(emails)].map((email) => ({
+  ...alert,
+  id: alert.id + '|' + email,
+  to: [email],
+  ...(alert.afterAsk ? { afterAsk: alert.afterAsk + '|' + email } : {})
+}));
 
 /** Nobody has confirmed: the owner and co-owner hear, and the Technical lead for hosts. Once early, once when it is close. */
 function escalations(ctx) {
@@ -258,7 +262,8 @@ function escalations(ctx) {
         ...forEach(to, { ...base, ...timed('esc', s), kind: 'esc', from: Math.max(chaseTime(s.at - 2 * HOUR, 21, 30), justSet),
           title: 'Awaiting confirmation: ' + s.who,
           body: s.who + ' has not yet confirmed ' + role + ' ' + s.event + ' at ' + when(s.at, ctx.now) + '. ' + advice }),
-        ...forEach(to, { ...base, id: 'late|' + s.key + '|' + s.at, kind: 'late', from: Math.max(s.at - 45 * MIN, justSet),
+        /* `afterAsk`: only when the first notice went out at least an hour ago */
+        ...forEach(to, { ...base, id: 'late|' + s.key + '|' + s.at, kind: 'late', afterAsk: timed('esc', s).id, afterAskOld: timed('esc', s).old, from: Math.max(s.at - 45 * MIN, justSet),
           title: 'Still not confirmed: ' + s.who,
           body: s.who + ' is ' + role + ' ' + s.event + ' at ' + clock(s.at) + '. ' + (s.email ? 'Please call them, or find someone to cover.' : advice) })
       ];
@@ -523,7 +528,7 @@ function dailyBrief(ctx) {
   };
 
   /* owners */
-  const unconfirmed = sessions.filter((s) => s.status === '').length;
+  const unconfirmed = sessions.filter((s) => s.status === '' && askTime(s.at) <= ctx.now).length; // most are only asked at 8am
   const noHost = ctx.rawPrayers.filter((p) => p.date === date && !clean(p.host) && minsOf(p.start) != null).length;
   const events = ctx.progs.filter((p) => eventDates(p).includes(date)).map((p) => clean(p.name)).filter(Boolean);
   const due = openTasks.filter((t) => t.deadline === date).length;
@@ -787,7 +792,7 @@ export function dueNow(alerts, now, sent = {}) {
     if (a.chase && isChaseQuiet(now)) return false;
     if (isQuiet(now) && (a.quietAlways || a.sessionAt - now > 8 * HOUR)) return false;
     if (a.afterAsk) {
-      // a nudge only follows an ask that went out at least an hour ago
+      // a nudge only follows an ask that went out at least an hour ago (and "still not confirmed" the first notice)
       const askedAt = sent[a.afterAsk];
       if (!askedAt || askedAt > now - HOUR) return false;
     }

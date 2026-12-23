@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'preact/hooks';
 import { watchDoc, watchCol, watchGroup } from './db.js';
-import { withPrayerCovers } from './util.js';
+import { withPrayerCovers, addDays, today } from './util.js';
 
 /** Live document. Returns [data, loaded]. */
 export function useDoc(path) {
@@ -78,10 +78,14 @@ export function useDebounced(fn, ms = 500) {
     document.addEventListener('visibilitychange', h);
     return () => { document.removeEventListener('visibilitychange', h); flush(); };
   }, []);
-  return useCallback((...a) => {
-    last.current = a;
-    clearTimeout(t.current);
-    t.current = setTimeout(flush, ms);
+  return useMemo(() => {
+    const later = (...a) => {
+      last.current = a;
+      clearTimeout(t.current);
+      t.current = setTimeout(flush, ms);
+    };
+    later.cancel = () => { clearTimeout(t.current); t.current = null; };
+    return later;
   }, [ms]);
 }
 
@@ -101,6 +105,9 @@ export function useRoute() {
   return r;
 }
 export const go = (path) => { location.hash = '#/' + path; };
+
+/** The days the home screens need: yesterday (a night session may still be on) to two weeks ahead. One shared query, so it is read once. */
+export const homeDays = () => [['date', '>=', addDays(today(), -1)], ['date', '<=', addDays(today(), 14)]];
 
 /** Prayer-rota sessions, with covers applied (see withPrayerCovers). Same shape as useCol: [list, loaded]. */
 export function usePrayers(filters, on = true) {

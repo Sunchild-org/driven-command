@@ -93,7 +93,7 @@ function People() {
           <span class="chev"><Icon n="chev" /></span>
         </button>
       ))}</div>
-      {!DEMO && <AlertStatus />}
+      {(!DEMO || import.meta.env.VITE_SHOW_ALERTS) && <AlertStatus />}
       {edit && <MemberSheet m={edit} myRole={myRole} me={me} onClose={() => setEdit(null)} />}
       {bulk && (
         <Sheet title="Give access to team contacts" onClose={() => setBulk(false)}>
@@ -375,7 +375,7 @@ function Lists() {
         </div>
       ))}<button class="lnk" onClick={() => ss({ formats: [...f, 'New format'] })}>+ Add format</button></div>
       <Sec title="Review areas" />
-      <p class="small mute" style="margin-top:-4px">What each event review rates from 1 to 5.</p>
+      <p class="small mute" style="margin-top:-4px">What each event review rates, on the scale set in General.</p>
       <div class="card" style="padding:2px 12px">{ra.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
           <input value={x.name} onChange={(e) => ss({ reviewAreas: arr.set(ra, i, { name: e.target.value }) })} aria-label="Area" />

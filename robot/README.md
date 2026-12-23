@@ -1,11 +1,13 @@
 # The robot (calendar invites and phone alerts)
 
-A small free script that runs in Google Apps Script. Google wakes it every minute. It does two jobs:
+A small free script that runs in Google Apps Script. Google wakes it every minute. It does three jobs:
 
 1. **Calendar invites.** It puts each leader's session on a calendar called "Driven sessions" on the account that runs it, and sends them a Google Calendar invite when their session is 12 hours away. When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
 2. **Phone alerts.** It sends web push alerts through Firebase Cloud Messaging (free) to every phone where someone tapped "Turn on" on the alerts card. The rules for who gets what, and when, are at the top of `robot/alerts.js`.
 
-It never sends emails.
+3. **Phone checks.** At 6am and 6pm it asks Firebase, silently, whether every phone's alert address still works. If someone's only phone has stopped, they get one email with the way to fix it, and the owners get one alert.
+
+That is the only email it sends.
 
 ## How the timing works
 
@@ -19,13 +21,22 @@ Each minute, in this order:
 - **A failed send** goes again each minute, five times, then on every full run, only to the phones still waiting.
 - **Changes** ("New assignment" and the like) are compared with what each person was last told. Someone who could not be told, or whose change came at night, is told as soon as possible.
 - **Running time.** Google gives free accounts 90 minutes a day. The robot counts its own. At 60 it stops looking for changes every minute; at 75 it wakes every 5 minutes until the next day.
-- **Firebase reads.** The free plan has 50,000 a day, shared with the app. Long lists are read whole every 15 to 30 minutes; in between only what changed is read. A simulated day with 24 directors uses about 21,000.
+- **Firebase reads.** The free plan has 50,000 a day, shared with the app. Long lists are read whole every 15 to 30 minutes; in between only what changed is read. A simulated day with 24 directors uses 15,000 to 25,000, depending on how many separate sessions a day has.
 - **The log** names every alert, who it was for and how many phones took it.
 
 ## What it reads and writes
 - Reads: `settings/main`, `members`, `programmes` (published only), `prayers`, `confirmations`, `pushTokens`. Settings and people are re-read every 15 minutes, tasks and phones every 30 (their changes every run), the rota and the "I'm ready" answers every run.
-- Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `p:`, `t:`, `x:`, `snap:`, `due:`, plus `tick`, `calBusy` and `version`).
+- Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `p:`, `t:`, `x:`, `m:`, `snap:`, `due:`, plus `tick`, `calBusy` and `version`).
 - People without an email in People or Teams, and guest names, are skipped; the test run and the People page list them.
+
+## Fewer, better alerts
+
+- **The right person.** The email saved with a session decides; otherwise the one person the name fits. A name that fits two people reaches neither, and the owners are asked to write it in full. People who are paused or removed get nothing.
+- **Grouped.** Several of one kind for one person go out as one ("Please confirm your 3 sessions", "5 not confirmed yet").
+- **Nights.** Chasing stops from 10pm to 6am; for early sessions it happens the evening before.
+- **The same prayer** in an event's plan and on the rota counts once.
+- **Before 5am** belongs to the night before, in words and in the daily brief.
+- **A stopped phone.** Its alerts wait, and go out once the phone is repaired, if they are still useful.
 
 ## Which events get alerts
 

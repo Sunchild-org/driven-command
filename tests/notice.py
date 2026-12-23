@@ -13,8 +13,8 @@ async def main():
         n=pg.locator('.snotice')
         print(('PASS' if await n.count()==1 else 'FAIL')+' leader sees a session notice', (await n.inner_text()).replace('\n',' | ')[:120] if await n.count() else '')
         if await n.count():
-            await pg.get_by_role('button',name="I'm ready").click(); await pg.wait_for_timeout(500)
-            print(('PASS' if await pg.get_by_text('You said you are ready').count() else 'FAIL')+' ready answer shows')
+            await pg.locator('.snotice').get_by_role('button',name="I'm ready",exact=True).click(); await pg.wait_for_timeout(500)
+            print(('PASS' if await pg.get_by_text('You are ready').count() else 'FAIL')+' ready answer shows')
             before=await n.inner_text(); await pg.locator('.snotice button[aria-label=Dismiss]').click(); await pg.wait_for_timeout(300)
             print(('PASS' if (await n.count()==0 or await n.inner_text()!=before) else 'FAIL')+' dismiss moves on')
         await b.close()

@@ -1,24 +1,24 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
-import { useCol, usePrayers, useRecentTasks, useDocs, go } from '../lib/hooks.js';
+import { useCol, usePrayers, useRecentTasks, useDocs, go, homeDays } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
-import { sessionsFrom } from '../lib/sessions.js';
-import { people } from '../lib/people.js';
+import { sessionsFrom, sessionsOn } from '../lib/sessions.js';
+import { personFor } from '../lib/people.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
-import { OwnerReminders } from './reminders.jsx';
+import { OwnerReminders, useMySessions, MySessions } from './reminders.jsx';
 import { AlertsCard, AlertHealth } from './alerts.jsx';
-import { useMyTasks, useMySessions, MySessions } from './director.jsx';
+import { useMyTasks } from './director.jsx';
 
 export function Today() {
-  const { name, settings, members, full, email } = useApp();
+  const { name, settings, members, everyone, full, email } = useApp();
   const mineTasks = useMyTasks().filter((x) => x.assigneeEmail === email && x.status !== 'done').sort(taskSort);
-  const mySessions = useMySessions(14);
+  const mySessions = useMySessions();
   const [tasks] = useRecentTasks(3);
   const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
-  const [prayers] = usePrayers([['date', '>=', addDays(today(), -1)]]);
+  const [prayers] = usePrayers(homeDays());
   const [unav] = useCol(full ? 'unavailable' : null, [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -36,16 +36,15 @@ export function Today() {
   /* An event that is on today has its own Live card, so "Next event" is the first one after it. */
   const later = upcoming.filter((p) => !happening.some((h) => h.id === p.id));
   const nextEv = later[0];
-  const todayPrayer = prayers.filter((s) => s.date === t).sort((a, b) => a.start.localeCompare(b.start));
+  const todayPrayer = sessionsOn(t, prayers).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)); // last night's too, while it is still on
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
   const needs = [...flagged, ...overdue];
   /* Anyone leading or hosting in the next 14 days, in an event or on the prayer rota, who has marked that date unavailable. */
-  const ppl = people(settings, members);
   const clashes = [];
   sessionsFrom(progs, prayers, 14).filter((x) => x.at.getTime() > Date.now()).forEach((x) => { // only sessions still to come
-    const pe = ppl.find((p) => lower(p.name) === lower(x.who)) || ppl.find((p) => p.name && isMeIn(x.who, p.name));
-    const hit = unav.some((u) => u.date === x.date && ((pe && pe.email && lower(u.email) === pe.email) || (clean(u.name) && (isMeIn(x.who, u.name) || isMeIn(u.name, x.who)))));
+    const pe = personFor(x.who, x.email, everyone);
+    const hit = unav.some((u) => u.date === x.date && (pe && pe.email && u.email ? lower(u.email) === pe.email : clean(u.name) && (isMeIn(x.who, u.name) || isMeIn(u.name, x.who))));
     if (hit && !clashes.some((c) => c.who === x.who && c.date === x.date && c.item === x.item)) clashes.push(x);
   });
   const goTo = (x) => (x.kind === 'prayer' ? '#/rhythms?d=' + x.date : '#/programmes/' + x.progId + '?s=during&t=run');
@@ -84,7 +83,7 @@ export function Today() {
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
       {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
         <a class="card tap" href={'#/rhythms?d=' + s.date} style="text-decoration:none;color:inherit">
-          <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
+          <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}{s.date < t ? ' · since last night' : ''}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
           <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
           <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
         </a>

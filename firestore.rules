@@ -141,7 +141,7 @@ service cloud.firestore {
     match /pushTokens/{deviceId} {
       allow read: if full() || (isMember() && resource.data.email == myEmail());
       allow create, update: if isMember() && request.resource.data.email == myEmail()
-        && request.resource.data.keys().hasOnly(['email', 'name', 'token', 'platform', 'at', 'seen', 'testAt'])
+        && request.resource.data.keys().hasOnly(['email', 'name', 'token', 'platform', 'at', 'seen', 'testAt', 'got'])
         && request.resource.data.token is string;
       allow delete: if full() || (isMember() && resource.data.email == myEmail());
     }

@@ -47,6 +47,9 @@ export async function signIn() {
 
 export async function signOut() {
   if (DEMO) return;
+  // Alerts are for the person signed in, so this phone stops getting theirs.
+  const { turnOffAlerts, alertState } = await import('./push.js');
+  if (alertState() === 'on') await Promise.race([turnOffAlerts(), new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
   // Clear the data saved on this phone, so the next person to sign in here sees nothing of it.
   const eng = getEngine();
   if (eng && eng.wipe) await eng.wipe().catch(() => {});

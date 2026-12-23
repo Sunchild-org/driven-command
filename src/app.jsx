@@ -102,8 +102,8 @@ const NAV = {
 
 /* The suggestions every "who leads it" box offers: people in Teams and People. Typing any other name still works. */
 function PeopleList() {
-  const { settings, members } = useApp();
-  return <datalist id="people-list">{people(settings, members).map((p) => <option value={p.name} />)}</datalist>;
+  const { everyone } = useApp();
+  return <datalist id="people-list">{everyone.map((p) => <option value={p.name} />)}</datalist>;
 }
 
 function Shell({ user, member }) {
@@ -183,10 +183,16 @@ function Shell({ user, member }) {
   /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
   useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
 
+  /* everyone a name on the rota can mean. Directors cannot read the People list, so they know themselves and the Teams contacts. */
+  const everyone = useMemo(
+    () => people(settings || { teams: [] }, members && members.length ? members : [{ ...member, name: myName, email: user.email }]),
+    [settings, members, member, myName, user.email]
+  );
+
   const ctx = useMemo(() => ({
     user, member, settings: settings || null, role, full, isOwner, director, doer, leader, leaderOn, techLead: !!member.techLead,
-    members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: myName, names
-  }), [user, member, settings, members]);
+    members: members || [], myTeams: member.teamIds || [], email: lower(user.email), name: myName, names, everyone
+  }), [user, member, settings, members, everyone, names]);
 
   if (!sOk) return <Splash><p>Loading…</p></Splash>;
   if (!settings) return <Splash><p>Settings could not be loaded. Check your connection and try again.</p><button class="btn" onClick={() => location.reload()}>Retry</button></Splash>;
@@ -204,7 +210,7 @@ function Shell({ user, member }) {
   else if (page === 'settings') view = isOwner ? <Settings section={a} /> : <NoAccess />;
   else if (page === 'account') view = <Account />;
   else if (page === 'more') view = <More />;
-  else if (page === 'alerts') view = <AlertsPage />;
+  else if (page === 'alerts') view = <AlertsPage q={route.q} />;
   else view = <NoAccess />;
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];

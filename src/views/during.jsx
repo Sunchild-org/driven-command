@@ -5,6 +5,8 @@ import { saveProg, savePriv, addTask } from '../lib/model.js';
 import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
+import { PersonText } from './person.jsx';
+import { settleNames } from '../lib/people.js';
 import { usePrayers, useLinkedPrayer, go } from '../lib/hooks.js';
 import { saveSession, sessionMessage } from '../lib/model.js';
 
@@ -26,7 +28,7 @@ function ItemsEditor({ items, onSave }) {
           </div>
           <div style="margin-top:6px"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           <div class="row" style="margin-top:6px">
-            <div class="grow"><Text list="people-list" value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
+            <div class="grow"><PersonText value={r.who} placeholder="Usual leader (optional)" onSave={(v) => onSave(arr.set(items, i, { who: v }))} /></div>
             <RowTools i={i} n={items.length} onMove={(i, d) => onSave(arr.move(items, i, d))} onDel={(i) => onSave(arr.del(items, i))} />
           </div>
         </div>
@@ -105,12 +107,14 @@ function SpecialDays({ prog, readOnly }) {
 
 /** Type a name once and fill it for one session on every normal day. Special days are left alone. */
 function FillAll({ titles, withItems, leaders, onSave }) {
+  const { everyone } = useApp();
   const [title, setTitle] = useState('');
   const [who, setWho] = useState('');
   const pick = title || titles[0] || '';
   const run = (replace) => {
-    const name = clean(who);
+    const { text: name, unclear } = settleNames(who, everyone);
     if (!name) { toast('Type the name first.', true); return; }
+    if (unclear) { toast('Which ' + unclear.name + '? Write ' + unclear.fits.map((p) => p.name).join(' or ') + '.', true); return; }
     const next = { ...leaders };
     let n = 0;
     withItems.forEach(({ d, items, src }) => {
@@ -152,7 +156,7 @@ function Leaders({ prog, priv }) {
   return (
     <div>
       <FillAll titles={titles} withItems={withItems} leaders={leaders} onSave={(l) => saveProg(prog.id, { leaders: l })} />
-      <p class="small mute" style="margin:10px 0">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + ' sessions still have no leader.' : 'Every session has a leader.'}</p>
+      <p class="small mute" style="margin:10px 0">Type who leads each session on each day. Leave it empty if the usual leader applies. {empty > 0 ? empty + (empty === 1 ? ' session still has' : ' sessions still have') + ' no leader.' : 'Every session has a leader.'}</p>
       {withItems.map(({ d, items, src }) => items.length > 0 && (
         <div class="card">
           <div class="row"><b class="grow">{fmtDay(d)}</b>{src === 'special' && <span class="badge gold">Special day</span>}</div>
@@ -160,7 +164,7 @@ function Leaders({ prog, priv }) {
           {items.map((r) => (
             <div style="margin-top:10px">
               <div class="small"><b>{r.item}</b>{r.time ? <span class="mute"> · {hm(r.time)}</span> : null}</div>
-              <Text list="people-list" value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
+              <PersonText value={(leaders[d] && leaders[d][r.id]) || ''} placeholder={r.usualWho || 'Who leads?'} onSave={(v) => set(d, r.id, v)} />
             </div>
           ))}
           <div style="margin-top:12px"><Text label="Questions or notes for this day (leaders see them)" multiline value={(info[d] && info[d].questions) || ''} onSave={(v) => setInfo(d, { questions: v })} /></div>
@@ -178,13 +182,13 @@ function Leaders({ prog, priv }) {
 /** Attach the Prayer-rota sessions that fall inside the event's dates, so prayer appears in this event's days, Live and Day log. */
 function LinkPrayer({ prog }) {
   const { isOwner, full } = useApp();
-  const [all] = usePrayers([['date', '>=', prog.start || '']], !!prog.start);
+  const [all] = usePrayers([['date', '>=', prog.start || ''], ['date', '<=', prog.end || prog.start || '']], !!prog.start);
   const end = prog.end || prog.start;
   const inRange = all.filter((s) => s.date <= end);
   const mine = inRange.filter((s) => s.programmeId === prog.id);
   const free = inRange.filter((s) => !s.programmeId);
   if (!full || (!mine.length && !free.length)) return null;
-  const link = async () => { await Promise.all(free.map((s) => saveSession(s.id, { programmeId: prog.id }))); toast('Linked ' + free.length + ' prayer sessions.'); };
+  const link = async () => { await Promise.all(free.map((s) => saveSession(s.id, { programmeId: prog.id }))); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
   const unlink = async () => { await Promise.all(mine.map((s) => saveSession(s.id, { programmeId: '' }))); toast('Unlinked.'); };
   return (
     <div class="card" style="margin:8px 0">
@@ -427,7 +431,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                 ) : (<>
                   <div class="g2">
                     <Text label="Session" value={s.title} onSave={(v) => setS(di, si, { title: v })} />
-                    <Text list="people-list" label="Led by" value={s.who} onSave={(v) => setS(di, si, { who: v })} />
+                    <PersonText label="Led by" value={s.who} onSave={(v) => setS(di, si, { who: v })} />
                   </div>
                   <div class="g2">
                     <Text label="Planned start" type="time" value={s.ps} onSave={(v) => setS(di, si, { ps: v })} />

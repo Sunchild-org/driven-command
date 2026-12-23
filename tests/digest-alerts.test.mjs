@@ -42,7 +42,7 @@ const tasks = [
 let r = plan(at(day, 7, 2), { prayers: [prayer(day)], tasks });
 const owner = find(r, 'brief|', 'owner@x.com');
 t('7am: the owner gets the whole day', !!owner && owner.title === "Good morning. Today's brief", JSON.stringify(r.map((a) => a.id)));
-t('it counts sessions, unconfirmed, tasks and problems', owner && /1 session \(2 people not yet confirmed\)/.test(owner.body) && /1 due today, 1 overdue/.test(owner.body) && /1 open problem/.test(owner.body), owner && owner.body);
+t('it counts sessions, tasks and problems, but not \"unconfirmed\" people who were never asked yet', owner && /1 session\./.test(owner.body) && !/not yet confirmed/.test(owner.body) && /1 due today, 1 overdue/.test(owner.body) && /1 open problem/.test(owner.body), owner && owner.body);
 const ada = find(r, 'brief|', 'ada@x.com');
 t('Ada gets her own day', ada && /You are leading Daily prayer at 10:00 pm/.test(ada.body) && /1 task due today/.test(ada.body), ada && ada.body);
 t('Bisi gets her overdue task', /1 task overdue/.test((find(r, 'brief|', 'bisi@x.com') || {}).body || ''));

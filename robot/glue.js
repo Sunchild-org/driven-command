@@ -411,7 +411,7 @@ function deliver(due, phonesOf, memory, now, log) {
   due.forEach((alert) => {
     const r = results.get(alert.id);
     const name = 'p:' + hash(alert.id);
-    const mustWait = !r.phones && !reached(alert).length && phonesOf.hasStopped(alert);
+    const mustWait = alert.to && !r.phones && !reached(alert).length && phonesOf.hasStopped(alert);
     if (mustWait) {
       if (!memory.partial[alert.id]) log.push('  ' + alert.title + ' → ' + alert.to.join(', ') + ': waiting, their phone has stopped receiving');
       updates[name] = JSON.stringify({ t: now, n: QUICK_RETRIES + 1, ok: [] });
@@ -517,7 +517,7 @@ function tellStopped(tokens, memory, active, now, log) {
   const emailed = new Set();
   stopped.forEach((t, email) => {
     const how = t.platform === 'iphone'
-      ? 'Open Driven Command from its icon on your Home Screen. It repairs itself, then sends you a test alert.'
+      ? 'Open Driven Command from its icon on your Home Screen. Tap More, then Alerts, then "Reset alerts on this phone".'
       : 'Tap this link on your phone. It repairs itself, then sends you a test alert:\n' + APP + '#/alerts?fix=1';
     if (emailAbout(email, 'Your Driven Command alerts have stopped', 'Hello ' + nameOf(email).split(' ')[0] + ',\n\n' +
       'Your phone is no longer receiving Driven Command alerts, so you could miss a session.\n\n' + how + '\n\nThank you.', log)) emailed.add(email);

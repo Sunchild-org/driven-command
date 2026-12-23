@@ -829,3 +829,43 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .month.group { margin-top: 26px; }
 .fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 10px; background: var(--card); }
 .fold summary { cursor: pointer; font-weight: 700; padding: 10px 0 6px; }
+
+/* ---------- "Which Ada?" under a name box ---------- */
+.which {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 12px;
+  font-size: 0.85rem;
+  color: var(--bad);
+}
+
+/* ---------- answering for a session ---------- */
+.mysession {
+  flex-wrap: wrap;
+}
+.answers {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+  padding-left: 58px;
+}
+.answers .state {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.answers .state.ready {
+  color: var(--good);
+}
+.answers .state.cant {
+  color: var(--bad);
+}
+.phones .li {
+  align-items: center;
+}
+.phones .state {
+  font-size: 0.8rem;
+  font-weight: 600;
+}

@@ -57,7 +57,7 @@ export function Text({ label, value, onSave, type = 'text', placeholder, multili
     value: v, placeholder, className, disabled, autoFocus, inputMode, list,
     onInput: (e) => { setV(e.target.value); save(e.target.value); },
     onFocus: () => { focused.current = true; },
-    onBlur: (e) => { focused.current = false; if (String(e.target.value) !== String(value == null ? '' : value)) onSave && onSave(e.target.value); }
+    onBlur: (e) => { focused.current = false; save.cancel(); if (String(e.target.value) !== String(value == null ? '' : value)) onSave && onSave(e.target.value); }
   };
   const ctl = multiline ? <textarea rows={rows || 3} {...props} /> : <input type={type} {...props} />;
   if (!label) return ctl;

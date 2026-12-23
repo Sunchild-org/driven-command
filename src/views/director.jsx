@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui.jsx';
 import { AlertsCard } from './alerts.jsx';
-import { useCol, usePrayers, useLinkedPrayer } from '../lib/hooks.js';
+import { useCol, usePrayers, useLinkedPrayer, homeDays } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
 import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
@@ -10,7 +10,9 @@ import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
 import { LiveCard } from './livecard.jsx';
 import { Live } from './live.jsx';
-import { sessionsFrom } from '../lib/sessions.js';
+import { sessionsOn } from '../lib/sessions.js';
+import { useMySessions, MySessions } from './reminders.jsx';
+import { PersonText } from './person.jsx';
 import { repeatLabel } from '../lib/tasksync.js';
 import { isMulti, planFor, todayItems, liveDate, runningNow, eventDates as eventDatesOf } from '../lib/plan.js';
 
@@ -24,57 +26,12 @@ export function useMyTasks() {
   return [...map.values()];
 }
 
-/**
- * Everything this person leads or hosts in the next `days` days: event sessions (run order, per-day
- * leaders, covers) and prayer slots. Same source as the session notices, so they always agree.
- */
-export function useMySessions(days = 14) {
-  const { names, director } = useApp();
-  const t = today();
-  const [progs] = useCol('programmes', director ? [['published', '==', true]] : [['start', '>=', addDays(t, -60)]]);
-  const [prayers] = usePrayers([['date', '>=', addDays(t, -1)]]);
-  const now = Date.now() - 30 * 60e3;
-  return sessionsFrom(progs, prayers, days).filter((s) => s.at.getTime() > now && isMeIn(s.who, names));
-}
-
-/** The list itself: date, what, time, and where to go for it. */
-export function MySessions({ list, unav = [], max = 8 }) {
-  const [all, setAll] = useState(false);
-  if (!list.length) return null;
-  const shown = all ? list : list.slice(0, max);
-  return (<>
-    <Sec title="Your sessions" count={list.length}><a class="lnk" href="#/rhythms">Can't make a date?</a></Sec>
-    <p class="small mute" style="margin:-4px 0 8px">What you lead or host in the next 14 days.</p>
-    <div class="list">
-      {shown.map((s) => (
-        <a class="li" href={s.kind === 'prayer' ? '#/rhythms' : '#/programmes/' + s.progId} style="text-decoration:none;color:inherit">
-          <span class="datebox"><b>{+s.date.slice(8)}</b><span>{fmtShort(s.date).split(' ')[1]}</span></span>
-          <span class="grow"><span class="t">{s.kind === 'prayer' ? s.title : s.item}</span>
-            <div class="s">{s.kind === 'prayer' ? 'Prayer' : s.event} · {span(s.time, s.end) || hm(s.time)} · {rel(s.date)}</div></span>
-          {unav.some((u) => u.date === s.date) && <span class="badge bad">You're unavailable</span>}
-        </a>
-      ))}
-    </div>
-    {list.length > max && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
-  </>);
-}
-
-/** Prayer sessions where this person is a lead. */
-export function useMyPrayer() {
-  const { email, names } = useApp();
-  const [sessions] = usePrayers([['date', '>=', today()]]);
-  const isMine = (l) => (l.email && lower(l.email) === email) || isMeIn(l.name, names);
-  return sessions.filter((s) => (s.leads || []).some(isMine))
-    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
-    .map((s) => ({ ...s, mine: (s.leads || []).filter(isMine) }));
-}
-
 export function MyTasks() {
   const app = useApp();
   const { name, names, settings, techLead, email: myEmail } = app;
   const tasks = useMyTasks();
   const [myUnav] = useCol('unavailable', [['email', '==', myEmail]]);
-  const mySessions = useMySessions(14);
+  const mySessions = useMySessions();
   const [events] = useCol('programmes', [['published', '==', true]]);
   const [open, setOpen] = useState(null);
   const [showDone, setShowDone] = useState(false);
@@ -214,9 +171,10 @@ function MyTaskSheet({ t, mode: startMode, onClose }) {
 /** Technical lead: set the host for upcoming sessions. */
 function HostDuty() {
   const { email } = useApp();
-  const [sessions] = usePrayers([['date', '>=', today()]]);
+  const [sessions] = usePrayers(homeDays());
   const [all, setAll] = useState(false);
-  const week = sessions.filter((s) => s.date <= addDays(today(), 7)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  const ahead = sessions.filter((s) => s.date > today() && s.date <= addDays(today(), 7));
+  const week = [...sessionsOn(today(), sessions), ...ahead].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   if (!week.length) return null;
   const need = week.filter((s) => !clean(s.host)).length;
   const soon = all ? week : week.slice(0, 3);
@@ -226,11 +184,11 @@ function HostDuty() {
       {soon.map((s) => (
         <div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
           <span style="width:92px;flex:none" class="small"><b>{fmtDay(s.date)}</b><div class="mute">{hm(s.start)}</div></span>
-          <span class="grow"><Text value={s.host} placeholder="Host's name" onSave={(v) => saveSession(s.id, { host: clean(v), updatedBy: email })} /></span>
+          <span class="grow"><PersonText value={s.host} placeholder="Host's name" onSave={(v) => saveSession(s.id, { host: clean(v), updatedBy: email })} /></span>
         </div>
       ))}
     </div>
-    {week.length > 3 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + week.length + ' days'}</button>}
+    {week.length > 3 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + week.length + ' sessions'}</button>}
     <p class="tiny mute">As Technical lead you can set hosts. Everything else on the rota is set by Operations.</p>
   </>);
 }

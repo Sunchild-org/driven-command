@@ -4,7 +4,7 @@ import { useApp, Icon, Text, Seg, Empty, Confirm, toast, arr } from '../ui.jsx';
 import { useDoc, useCol, useGroup } from '../lib/hooks.js';
 import { P } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { uid, copyText, lower, fmtShort } from '../lib/util.js';
+import { uid, copyText, lower, fmtShort, plural } from '../lib/util.js';
 
 export function Library() {
   const { full, leader } = useApp();
@@ -80,7 +80,7 @@ function Procedures() {
             {full ? <Text multiline rows={8} value={pr[t.id]} placeholder="How this kind of event runs: roles, timings, what good looks like…" onSave={(v) => patchDoc(P.library, { ['procedures.' + t.id]: v })} />
               : <p class="small" style="white-space:pre-line">{pr[t.id] || 'Not written yet.'}</p>}
             <h3>Checklist phases</h3>
-            <ul class="small" style="padding-left:20px;margin:0">{t.checklist.map((ph) => <li>{ph.name}: {ph.items.length} items</li>)}</ul>
+            <ul class="small" style="padding-left:20px;margin:0">{t.checklist.map((ph) => <li>{ph.name}: {plural(ph.items.length, 'item')}</li>)}</ul>
           </div>
         </details>
       ))}

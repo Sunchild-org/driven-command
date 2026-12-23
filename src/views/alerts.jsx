@@ -5,13 +5,13 @@
 */
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Sec, toast } from '../ui.jsx';
-import { useCol, usePrayers } from '../lib/hooks.js';
-import { alertState, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
+import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
+import { alertState, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
-import { people } from '../lib/people.js';
-import { today, addDays, lower, isMeIn, plural } from '../lib/util.js';
+import { personFor, whoFits } from '../lib/people.js';
+import { lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
 
 const ANDROID_TIPS = [
   'Long-press the Chrome icon, tap App info, then Battery, and choose Unrestricted (or "Allow background activity").',
@@ -128,6 +128,14 @@ function Setup({ state, setState, busy, turnOn }) {
 export function AlertsCard() {
   const a = useAlerts();
   if (a.state === 'demo') return null;
+  if (a.state === 'on' && needsTap()) {
+    return (
+      <div class="card gold" style="margin:12px 0;padding:12px 14px">
+        {head('Your alerts may have stopped', 'An alert did not reach this phone. One tap fixes it.',
+          <button class="btn sm pri" disabled={a.busy} onClick={async () => { if (await a.reset()) toast('Alerts are working again.'); }}>{a.busy ? 'One moment…' : 'Fix now'}</button>)}
+      </div>
+    );
+  }
   if (a.state === 'on') {
     return (
       <a class="okline" href="#/alerts">
@@ -139,7 +147,7 @@ export function AlertsCard() {
 }
 
 /** "Send a test", and then whether it arrived. If it did not, one tap gives the phone a fresh start. */
-function TestAlert({ busy, reset }) {
+function TestAlert({ busy, reset, fix }) {
   const [asked, setAsked] = useState(testAskedAt());
   const [arrived, setArrived] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -158,10 +166,16 @@ function TestAlert({ busy, reset }) {
     setNow(at);
   };
   const resetAndSend = async () => { if (await reset()) await send(); };
+  /* opened from the "your alerts have stopped" email: repair at once, nothing to tap */
+  useEffect(() => {
+    if (!fix) return;
+    location.replace('#/alerts');
+    resetAndSend();
+  }, []);
 
   const result = testResult(asked, arrived, now);
   if (result === 'waiting') {
-    return <div class="note" style="margin-top:10px">Test requested at {clockOf(asked)}. It should arrive by {clockOf(asked + TEST_WAIT)}, even if you close the app.</div>;
+    return <div class="note" style="margin-top:10px">Test requested at {clockOf(asked)}. It should arrive in a minute or two, and by {clockOf(asked + TEST_WAIT)} at the latest, even if you close the app.</div>;
   }
   if (result === 'missing') {
     return (
@@ -181,7 +195,7 @@ function TestAlert({ busy, reset }) {
 }
 
 /** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
-export function AlertsPage() {
+export function AlertsPage({ q = {} }) {
   const a = useAlerts();
   const iphone = isIphone();
 
@@ -196,8 +210,11 @@ export function AlertsPage() {
 
       {a.state === 'on' && card(<>
         {head('Alerts are on', 'This phone gets your Driven Command alerts.')}
-        <TestAlert busy={a.busy} reset={a.reset} />
-        <div style="margin-top:10px"><button class="lnk mute" disabled={a.busy} onClick={a.turnOff}>Turn off alerts on this phone</button></div>
+        <TestAlert busy={a.busy} reset={a.reset} fix={!!q.fix} />
+        <div class="row" style="margin-top:10px;gap:16px;flex-wrap:wrap">
+          <button class="lnk" disabled={a.busy} onClick={async () => { if (await a.reset()) toast('Alerts reset. Send a test to check.'); }}>Reset alerts on this phone</button>
+          <button class="lnk mute" disabled={a.busy} onClick={a.turnOff}>Turn off alerts on this phone</button>
+        </div>
       </>)}
 
       {a.state !== 'demo' && !iphone && (<>
@@ -242,7 +259,7 @@ export function AlertHealth() {
   const all = on.length === active.length && !quiet.length;
   const text = (
     <>
-      <span class="grow"><b>Phone alerts:</b> {on.length} of {active.length} people on{quiet.length ? ' · ' + plural(quiet.length, 'phone') + ' quiet' : ''}</span>
+      <span class="grow"><b>Phone alerts:</b> {on.length} of {active.length} people on{quiet.length ? ' · ' + quiet.length + ' not opened this week' : ''}</span>
       {isOwner && <span class="small">Who?</span>}
     </>
   );
@@ -250,39 +267,68 @@ export function AlertHealth() {
   return isOwner ? <a class={cls} href="#/settings/people">{text}</a> : <div class={cls}>{text}</div>;
 }
 
-/**
- * For the owner, on People: who has alerts on, whose phone has gone quiet,
- * and who is on the plan but cannot get alerts at all (no email in People or Teams).
- */
+const DAY_MS = 24 * 3600e3;
+const whenWas = (ms) => {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const day = ms >= midnight ? 'today' : ms >= midnight - DAY_MS ? 'yesterday' : fmtShort(iso(new Date(ms)));
+  return day + ', ' + clockOf(ms);
+};
+
+/** How one person's alerts stand, in words, with a colour. The robot tells the owner separately the moment a phone stops. */
+function phoneState(phones) {
+  if (!phones.length) return { text: 'Not on yet', color: 'var(--bad)', ok: false };
+  const seen = Math.max(...phones.map((x) => x.seen || 0));
+  const got = Math.max(...phones.map((x) => x.got || 0));
+  const last = got ? ' · last alert ' + whenWas(got) : '';
+  if (Date.now() - seen > WEEK) return { text: 'App not opened for over a week' + last, color: 'var(--warn)', ok: false };
+  return { text: 'Alerts on' + last, color: 'var(--good)', ok: true };
+}
+
+const alertsHelp = (name, isOn) =>
+  'Hi ' + (clean(name).split(' ')[0] || 'there') + ', ' +
+  (isOn
+    ? 'please open Driven Command so your phone alerts keep working: '
+    : 'please turn on your Driven Command alerts so you do not miss a session. Open this, then tap Turn on: ') +
+  appUrl() + '#/alerts';
+
+/** For the owner, on People: everyone's alerts at a glance, and names on the plan that no alert can reach. */
 export function AlertStatus() {
-  const { members, settings } = useApp();
-  const t = today();
+  const { members, everyone } = useApp();
   const [tokens] = useCol('pushTokens');
   const [progs] = useCol('programmes', [['published', '==', true]]);
-  const [prayers] = usePrayers([['date', '>=', addDays(t, -1)]]);
+  const [prayers] = usePrayers(homeDays());
+  const { active, withAlerts } = alertCounts(members, tokens);
 
-  const { active, withAlerts, without, quiet } = alertCounts(members, tokens);
+  const rows = active
+    .map((m) => ({ m, state: phoneState(tokens.filter((x) => lower(x.email) === lower(m.email))) }))
+    .sort((a, b) => a.state.ok - b.state.ok || (a.m.name || '').localeCompare(b.m.name || ''));
 
-  const everyone = people(settings, members);
-  const findPerson = (who) =>
-    everyone.find((p) => lower(p.name) === lower(who)) || everyone.find((p) => p.name && isMeIn(who, p.name));
-  const unreachable = [...new Set(
-    sessionsFrom(progs, prayers, 14)
-      .filter((s) => { const p = findPerson(s.who); return !p || !p.email; })
-      .map((s) => s.who)
-  )];
-
-  const names = (list) => list.map((m) => m.name || m.email).join(', ');
+  const canGet = new Set(active.map((m) => lower(m.email)));
+  const onPlan = new Map(sessionsFrom(progs, prayers, 14).map((s) => [lower(s.who) + '|' + s.email, s]));
+  const unclear = [];
+  const unreachable = [];
+  onPlan.forEach((s) => {
+    const p = personFor(s.who, s.email, everyone);
+    if (p && canGet.has(p.email)) return;
+    const fits = p ? [] : whoFits(s.who, everyone);
+    if (fits.length > 1) unclear.push(s.who + ' (' + fits.map((x) => x.name).join(' or ') + ')');
+    else unreachable.push(s.who);
+  });
 
   return (
-    <div style="margin:16px 0">
+    <div class="phones" style="margin:16px 0">
       <Sec title="Phone alerts" count={withAlerts.length + ' of ' + active.length} />
-      <div class="card" style="padding:12px 14px">
-        <div class="small">{plural(withAlerts.length, 'person', 'people')} {withAlerts.length === 1 ? 'has' : 'have'} alerts on.</div>
-        {without.length > 0 && <div class="small mute" style="margin-top:6px"><b>Not on yet:</b> {names(without)}. They turn them on from their home screen in the app.</div>}
-        {quiet.length > 0 && <div class="small" style="margin-top:6px;color:var(--bad)"><b>Phone not seen for over a week:</b> {names(quiet)}. Their alerts may have stopped; ask them to open the app.</div>}
-        {unreachable.length > 0 && <div class="small" style="margin-top:6px;color:var(--bad)"><b>On the plan but cannot get alerts:</b> {unreachable.join(', ')}. Add them with an email in People or Teams, using the same name as on the rota.</div>}
+      {unclear.length > 0 && <div class="warn"><b>Names that fit two people:</b> {[...new Set(unclear)].join(', ')}. Nobody is alerted until you write the full name on the rota or in the event's plan.</div>}
+      {unreachable.length > 0 && <div class="warn"><b>On the plan but cannot get alerts:</b> {[...new Set(unreachable)].join(', ')}. Add them in People with an email, using the same name as on the rota.</div>}
+      <div class="list">
+        {rows.map(({ m, state }) => (
+          <div class="li static" key={m.email}>
+            <span class="grow"><span class="t">{m.name || m.email}</span><div class="state" style={{ color: state.color }}>{state.text}</div></span>
+            {!state.ok && m.phone && <button class="btn sm wa" onClick={() => openWA(m.phone, alertsHelp(m.name, state.text !== 'Not on yet'))}><Icon n="wa" />Message</button>}
+          </div>
+        ))}
       </div>
+      <p class="small mute" style="margin-top:8px">If someone's phone stops receiving alerts, they are emailed how to fix it and you get an alert.</p>
     </div>
   );
 }

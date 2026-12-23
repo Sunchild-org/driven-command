@@ -99,7 +99,7 @@ function CopyYear({ progs, to, onClose }) {
         <Select label="Copy from" value={from} onSave={setFrom} options={years.map((y) => [String(y), String(y)])} />
         {all.length > src.length && <div class="note">{plural(all.length - src.length, 'event')} from {from} {all.length - src.length === 1 ? 'is' : 'are'} already in {to} and will be skipped.</div>}
         <p class="small">{plural(src.length, 'event')} will be copied as <b>ideas</b>, on the same weekday a year later, with fresh checklists. Adjust dates and themes, then approve them.</p>
-        <button class="btn pri block" disabled={busy || !src.length} onClick={go2}>{busy ? 'Copying…' : 'Copy ' + src.length + ' events'}</button>
+        <button class="btn pri block" disabled={busy || !src.length} onClick={go2}>{busy ? 'Copying…' : 'Copy ' + plural(src.length, 'event')}</button>
       </>)}
     </Sheet>
   );

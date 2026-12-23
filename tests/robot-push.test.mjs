@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
+import { doc, runQuery } from './fake-firestore.mjs';
 
 let bad = 0;
 const t = (name, ok, extra = '') => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' ' + extra)); };
@@ -13,17 +14,6 @@ const pad = (n) => String(n).padStart(2, '0');
 const soon = new Date(Date.now() + 50 * 60e3);
 const date = soon.getFullYear() + '-' + pad(soon.getMonth() + 1) + '-' + pad(soon.getDate());
 const hm = pad(soon.getHours()) + ':' + pad(soon.getMinutes());
-
-/* Firestore REST answers wrap every value in a type tag */
-const enc = (v) => {
-  if (v === null || v === undefined) return { nullValue: null };
-  if (typeof v === 'string') return { stringValue: v };
-  if (typeof v === 'boolean') return { booleanValue: v };
-  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
-  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
-  return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } };
-};
-const doc = (col, id, data) => ({ name: 'projects/p/databases/(default)/documents/' + col + '/' + id, fields: enc(data).mapValue.fields });
 
 const db = {
   settings: { teams: [] },
@@ -49,9 +39,9 @@ function fetchOne(url, opt = {}) {
   if (url.includes('/members?')) return reply(200, { documents: db.members });
   if (url.includes('/pushTokens?')) return reply(200, { documents: db.tokens });
   if (url.endsWith(':runQuery')) {
-    const col = JSON.parse(opt.payload).structuredQuery.from[0].collectionId;
-    const docs = col === 'prayers' ? db.prayers : [];
-    return reply(200, docs.map((d) => ({ document: d })));
+    const query = JSON.parse(opt.payload).structuredQuery;
+    const col = query.from[0].collectionId;
+    return reply(200, runQuery(col === 'pushTokens' ? db.tokens : db[col], query));
   }
   if (url.includes('fcm.googleapis.com')) {
     const msg = JSON.parse(opt.payload).message;

@@ -34,7 +34,7 @@ export function wantedInvites({ settings, members, progs, prayers }, now = Date.
     const p = person(s.who);
     if (!p || !clean(p.email)) { skipped.push(s.who); return; }
     out.push({
-      key: s.key + '|' + p.email, email: p.email, who: s.who,
+      key: s.key + '|' + p.email, oldKey: (s.oldKey || s.key) + '|' + p.email, email: p.email, who: s.who,
       title: s.kind === 'prayer' ? s.title : s.title,
       start: s.at.getTime(), end: endOf(s).getTime(),
       description: 'You are leading this session. Planned in Driven Command: ' + APP + '\nTimes can change. This invite updates itself when the plan does.'
@@ -46,9 +46,13 @@ export function wantedInvites({ settings, members, progs, prayers }, now = Date.
 /** Compare what is on the calendar with what should be there. Past sessions are never touched. */
 export function planSync(existing, wanted, now = Date.now()) {
   const have = new Map(existing.map((e) => [e.key, e]));
-  const want = new Map(wanted.map((w) => [w.key, w]));
-  const create = wanted.filter((w) => !have.has(w.key));
-  const update = wanted.filter((w) => { const e = have.get(w.key); return e && (e.start !== w.start || e.end !== w.end || e.title !== w.title); }).map((w) => ({ ...w, eventId: have.get(w.key).eventId }));
-  const remove = existing.filter((e) => !want.has(e.key) && e.start > now);
+  const eventFor = (w) => have.get(w.key) || have.get(w.oldKey); // invites made before slots had ids are kept, not sent again
+  const kept = new Set(wanted.map(eventFor).filter(Boolean));
+  const create = wanted.filter((w) => !eventFor(w));
+  const update = wanted
+    .map((w) => ({ w, e: eventFor(w) }))
+    .filter(({ w, e }) => e && (e.start !== w.start || e.end !== w.end || e.title !== w.title))
+    .map(({ w, e }) => ({ ...w, eventId: e.eventId }));
+  const remove = existing.filter((e) => !kept.has(e) && e.start > now);
   return { create, update, remove };
 }

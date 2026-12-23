@@ -4,7 +4,7 @@ import { useCol, usePrayers } from '../lib/hooks.js';
 import { setDoc } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { getDoc, patchDoc, DELETE } from '../lib/db.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession } from '../lib/util.js';
 import { sessionsFrom, endOf } from '../lib/sessions.js';
 import { isMeIn } from './during.jsx';
 import { people } from '../lib/people.js';
@@ -36,7 +36,7 @@ export function SessionNotice({ compact = false }) {
   const next = mine.find((s) => s.at - now > -3 * 60e3 && s.at - now <= 24 * 3600e3 && !dismissed(s, levelOf(Math.max(0, s.at - now))));
   if (!next) return null;
   const ms = Math.max(0, next.at - now), lv = levelOf(ms);
-  const mineConf = conf.find((c) => c.id === confId(next, email) || (c.progId === (next.progId || 'x') && c.date === next.date && c.itemId === next.itemId && lower(c.email) === lower(email)));
+  const mineConf = conf.find((c) => c.id === confId(next, email) || (c.progId === (next.progId || 'x') && c.date === next.date && isForSession(c, next) && lower(c.email) === lower(email)));
   const answer = async (status) => {
     await setDoc(P.confirm(confId(next, email)), { email: lower(email), name, progId: next.progId || 'x', date: next.date, itemId: next.itemId, item: next.title, status, at: Date.now() });
     toast(status === 'ready' ? 'Thank you. Operations can see you are ready.' : 'Operations has been told you cannot make it.');
@@ -78,7 +78,7 @@ export function CoverNotice() {
   const sessions = sessionsFrom(progs, prayers, 1).filter((s) => s.at - now <= 3600e3 && s.at - now > -60e3);
   const hits = [];
   cants.filter((c) => lower(c.email) !== email).forEach((c) => {
-    const s = sessions.find((x) => (x.progId || 'x') === c.progId && x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+    const s = sessions.find((x) => (x.progId || 'x') === c.progId && x.date === c.date && isForSession(c, x) && isMeIn(x.who, [c.name]));
     if (s && !isMeIn(s.who, names) && !hits.some((h) => h.s.key === s.key)) hits.push({ c, s });
   });
   /* the person who could not make it is told who took over */
@@ -134,7 +134,7 @@ export function OwnerReminders({ part = 'all' }) {
   const hasAlerts = (p) => !!p && !!p.email && tokens.some((x) => lower(x.email) === lower(p.email) && now - (x.seen || x.at || 0) < 7 * 864e5);
   const all = sessionsFrom(progs, prayers, 2).filter((s) => s.at - now > -3 * 60e3);
   const person = (s) => ppl.find((x) => lower(x.name) === lower(s.who)) || ppl.find((x) => x.name && isMeIn(s.who, x.name));
-  const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && c.itemId === s.itemId && c.progId === (s.progId || 'x'));
+  const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && isForSession(c, s) && c.progId === (s.progId || 'x'));
   const cant = all.filter((s) => { const p = person(s); const a = answerOf(s, p); return a && a.status === 'cant'; });
   const soon = all.filter((s) => s.at - now <= 12 * 3600e3);
   const notReady = soon.filter((s) => { const p = person(s); return p && !answerOf(s, p); });

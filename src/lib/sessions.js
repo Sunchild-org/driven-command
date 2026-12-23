@@ -1,4 +1,4 @@
-import { today, addDays, lower, clean, splitNames } from './util.js';
+import { today, addDays, lower, clean, splitNames, slotId } from './util.js';
 import { todayItems, clockMins, eventDates } from './plan.js';
 
 /* A session is something a named person leads at a set time: a run-order item of an event, or a lead's slot in the prayer rota. */
@@ -22,13 +22,23 @@ export function sessionsFrom(progs, prayers, days = 2) {
   });
   (prayers || []).filter((s) => s.date >= addDays(t, -1) && s.date <= addDays(t, days)).forEach((s) => {
     const base = minsOf(s.start) || 0;
-    const slot = (name, start, end, tag) => {
+    const title = clean(s.title) || 'Prayer';
+    const slot = (name, start, end, tag, oldTag) => {
       if (!clean(name)) return;
-      let m = minsOf(start); if (m == null) m = base; if (m < base) m += 1440;
-      out.push({ key: 'pr|' + s.id + '|' + lower(name) + '|' + tag, kind: 'prayer', ref: 'prayers/' + s.id, who: name, title: (clean(s.title) || 'Prayer') + (tag === 'host' ? ' (host)' : ''), event: clean(s.title) || 'Prayer', item: clean(s.title) || 'Prayer', progId: s.programmeId || '', itemId: s.id + tag, date: s.date, time: start || s.start, end, at: atTime(s.date, m) });
+      let m = minsOf(start);
+      if (m == null) m = base;
+      if (m < base) m += 1440;
+      const isHost = tag === 'host';
+      const key = 'pr|' + s.id + '|' + lower(name) + '|';
+      out.push({
+        key: key + tag, oldKey: key + oldTag, kind: 'prayer', isHost, ref: 'prayers/' + s.id, who: name,
+        title: title + (isHost ? ' (host)' : ''), event: title, item: title, progId: s.programmeId || '',
+        itemId: s.id + tag, oldItemId: s.id + oldTag,
+        date: s.date, time: start || s.start, end, at: atTime(s.date, m)
+      });
     };
-    (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, 'l' + i));
-    slot(s.host, s.start, s.end, 'host');
+    (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, slotId(l, i), 'l' + i));
+    slot(s.host, s.start, s.end, 'host', 'host');
   });
   return out.sort((a, b) => a.at - b.at);
 }

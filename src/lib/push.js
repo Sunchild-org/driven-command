@@ -94,6 +94,7 @@ async function saveToken(token, user) {
   });
   store.set(ON_KEY, token);
   store.set(ON_KEY + '-seen', String(now));
+  store.set(ON_KEY + '-email', lower(user.email));
 }
 
 /** Must be called from a tap: phones only show the permission question after a tap. */
@@ -131,7 +132,8 @@ export async function refreshAlerts(user) {
   try {
     const token = await currentToken();
     if (!token) return;
-    if (token !== store.get(ON_KEY)) {
+    /* a new address, or someone else now signs in on this phone: save it under the right person */
+    if (token !== store.get(ON_KEY) || store.get(ON_KEY + '-email') !== lower(user.email)) {
       await saveToken(token, user);
       return;
     }

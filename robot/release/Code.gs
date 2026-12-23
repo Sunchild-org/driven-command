@@ -49,10 +49,12 @@
     });
     return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(", ") : who;
   };
+  var slotId = (lead, i) => lead && lead.id ? "i" + lead.id : "l" + i;
+  var isForSession = (saved, session) => saved.itemId === session.itemId || !!session.oldItemId && saved.itemId === session.oldItemId;
   var withPrayerCovers = (s) => {
     if (!s || !s.covers) return s;
     const leads = (s.leads || []).map((l, i) => {
-      const c = s.covers[coverKey(s.date, s.id + "l" + i, l.name)];
+      const c = s.covers[coverKey(s.date, s.id + slotId(l, i), l.name)] || s.covers[coverKey(s.date, s.id + "l" + i, l.name)];
       return c ? { ...l, name: c.name, email: c.email || "" } : l;
     });
     const hc = s.host ? s.covers[coverKey(s.date, s.id + "host", s.host)] : null;
@@ -145,15 +147,35 @@
     });
     (prayers || []).filter((s) => s.date >= addDays(t, -1) && s.date <= addDays(t, days)).forEach((s) => {
       const base = minsOf(s.start) || 0;
-      const slot = (name, start, end, tag) => {
+      const title = clean(s.title) || "Prayer";
+      const slot = (name, start, end, tag, oldTag) => {
         if (!clean(name)) return;
         let m = minsOf(start);
         if (m == null) m = base;
         if (m < base) m += 1440;
-        out.push({ key: "pr|" + s.id + "|" + lower(name) + "|" + tag, kind: "prayer", ref: "prayers/" + s.id, who: name, title: (clean(s.title) || "Prayer") + (tag === "host" ? " (host)" : ""), event: clean(s.title) || "Prayer", item: clean(s.title) || "Prayer", progId: s.programmeId || "", itemId: s.id + tag, date: s.date, time: start || s.start, end, at: atTime(s.date, m) });
+        const isHost = tag === "host";
+        const key = "pr|" + s.id + "|" + lower(name) + "|";
+        out.push({
+          key: key + tag,
+          oldKey: key + oldTag,
+          kind: "prayer",
+          isHost,
+          ref: "prayers/" + s.id,
+          who: name,
+          title: title + (isHost ? " (host)" : ""),
+          event: title,
+          item: title,
+          progId: s.programmeId || "",
+          itemId: s.id + tag,
+          oldItemId: s.id + oldTag,
+          date: s.date,
+          time: start || s.start,
+          end,
+          at: atTime(s.date, m)
+        });
       };
-      (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, "l" + i));
-      slot(s.host, s.start, s.end, "host");
+      (s.leads || []).forEach((l, i) => slot(l.name, l.start, l.end, slotId(l, i), "l" + i));
+      slot(s.host, s.start, s.end, "host", "host");
     });
     return out.sort((a, b) => a.at - b.at);
   }
@@ -218,6 +240,7 @@
       }
       out.push({
         key: s.key + "|" + p.email,
+        oldKey: (s.oldKey || s.key) + "|" + p.email,
         email: p.email,
         who: s.who,
         title: s.kind === "prayer" ? s.title : s.title,
@@ -230,13 +253,11 @@
   }
   function planSync(existing, wanted, now = Date.now()) {
     const have = new Map(existing.map((e) => [e.key, e]));
-    const want = new Map(wanted.map((w) => [w.key, w]));
-    const create = wanted.filter((w) => !have.has(w.key));
-    const update = wanted.filter((w) => {
-      const e = have.get(w.key);
-      return e && (e.start !== w.start || e.end !== w.end || e.title !== w.title);
-    }).map((w) => ({ ...w, eventId: have.get(w.key).eventId }));
-    const remove = existing.filter((e) => !want.has(e.key) && e.start > now);
+    const eventFor = (w) => have.get(w.key) || have.get(w.oldKey);
+    const kept2 = new Set(wanted.map(eventFor).filter(Boolean));
+    const create = wanted.filter((w) => !eventFor(w));
+    const update = wanted.map((w) => ({ w, e: eventFor(w) })).filter(({ w, e }) => e && (e.start !== w.start || e.end !== w.end || e.title !== w.title)).map(({ w, e }) => ({ ...w, eventId: e.eventId }));
+    const remove = existing.filter((e) => !kept2.has(e) && e.start > now);
     return { create, update, remove };
   }
 
@@ -301,12 +322,12 @@
     const sessions = sessionsFrom(progs, prayers, 8).filter((s) => s.at.getTime() > now - HOUR).map((s) => {
       const person = personFor(s.who);
       const email = person ? person.email : "";
-      const answer = email ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && c.itemId === s.itemId) : null;
+      const answer = email ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && isForSession(c, s)) : null;
       return {
         ...s,
         at: s.at.getTime(),
         email,
-        isHost: s.kind === "prayer" && String(s.itemId).endsWith("host"),
+        isHost: s.isHost === true,
         status: answer ? answer.status : ""
       };
     });
@@ -318,6 +339,8 @@
     const setmen = emailsOf((m) => m.role === "leadership");
     return { now, settings, members, managers, techLeads, coverers, setmen, all, progs, tasks, personFor, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
   }
+  var timed = (kind, s) => ({ id: kind + "|" + s.key + "|" + s.at, old: kind + "|" + (s.oldKey || s.key) });
+  var askOf = (s) => ({ id: "ask|" + s.key, old: "ask|" + (s.oldKey || s.key) });
   var without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
   function sessionAlerts(ctx) {
     const out = [];
@@ -331,7 +354,7 @@
         if (!confirmed) {
           out.push({
             ...base,
-            id: "ask|" + s.key,
+            ...askOf(s),
             from: ask,
             until: s.at - HOUR,
             title: "Please confirm: hosting " + s.event,
@@ -339,17 +362,18 @@
           });
           out.push({
             ...base,
-            id: "nudge|" + s.key,
+            ...timed("nudge", s),
             from: s.at - 3 * HOUR,
             until: s.at - HOUR,
-            afterAsk: "ask|" + s.key,
+            afterAsk: askOf(s).id,
+            afterAskOld: askOf(s).old,
             title: "Reminder: hosting " + s.event,
             body: "You have not yet confirmed. The session is at " + when(s.at, ctx.now) + ". Please confirm, or let us know if you cannot make it."
           });
         }
         out.push({
           ...base,
-          id: "join|" + s.key,
+          ...timed("join", s),
           from: join - 15 * MIN,
           until: join + 5 * MIN,
           title: "Please open the call at " + clock(join),
@@ -360,7 +384,7 @@
       if (!confirmed) {
         out.push({
           ...base,
-          id: "ask|" + s.key,
+          ...askOf(s),
           from: ask,
           until: s.at - HOUR,
           title: "Please confirm: " + s.title,
@@ -368,17 +392,18 @@
         });
         out.push({
           ...base,
-          id: "nudge|" + s.key,
+          ...timed("nudge", s),
           from: s.at - 3 * HOUR,
           until: s.at - HOUR,
-          afterAsk: "ask|" + s.key,
+          afterAsk: askOf(s).id,
+          afterAskOld: askOf(s).old,
           title: "Reminder: " + s.title,
           body: "You have not yet confirmed. You are leading at " + clock(s.at) + ". Please confirm, or let us know if you cannot make it."
         });
       }
       out.push({
         ...base,
-        id: "h1|" + s.key,
+        ...timed("h1", s),
         from: s.at - HOUR,
         until: s.at - 10 * MIN,
         title: s.title + " begins at " + clock(s.at),
@@ -386,7 +411,7 @@
       });
       out.push({
         ...base,
-        id: "m10|" + s.key,
+        ...timed("m10", s),
         from: s.at - 10 * MIN,
         until: s.at + 5 * MIN,
         title: "You are on at " + clock(s.at),
@@ -401,7 +426,7 @@
       const role = s.isHost ? "hosting" : "leading";
       const reach = s.email ? "You may wish to follow up." : "They cannot receive alerts. Please add their email under People.";
       return {
-        id: "esc|" + s.key,
+        ...timed("esc", s),
         to: [...new Set(to)],
         sessionAt: s.at,
         url: "#/reminders",
@@ -414,7 +439,8 @@
   }
   function missingHosts(ctx) {
     return ctx.rawPrayers.map(withPrayerCovers).filter((p) => !clean(p.host) && minsOf(p.start) != null).map((p) => ({ p, at: atTime(p.date, minsOf(p.start)).getTime() })).filter(({ at }) => at > ctx.now).map(({ p, at }) => ({
-      id: "nohost|" + p.id,
+      id: "nohost|" + p.id + "|" + at,
+      old: "nohost|" + p.id,
       to: [.../* @__PURE__ */ new Set([...ctx.techLeads, ...ctx.managers])],
       sessionAt: at,
       url: "#/rhythms",
@@ -427,7 +453,7 @@
   function cantMakeIt(ctx) {
     const out = [];
     ctx.confirmations.filter((c) => c.status === "cant").forEach((c) => {
-      const s = ctx.sessions.find((x) => x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+      const s = ctx.sessions.find((x) => x.date === c.date && isForSession(c, x) && isMeIn(x.who, [c.name]));
       if (!s || s.at <= ctx.now) return;
       const who = clean(c.name) || "A lead";
       out.push({
@@ -674,13 +700,13 @@
     const sevenAm = startOfDay(ctx.now) + 7 * HOUR;
     const base = { url: "#/", sessionAt: sevenAm + 3 * HOUR, from: sevenAm, until: sevenAm + 3 * HOUR };
     const sessions = ctx.sessions.filter((s) => s.date === date && s.at > ctx.now);
-    const openTasks2 = ctx.tasks.filter((t) => t.status !== "done");
+    const openTasks = ctx.tasks.filter((t) => t.status !== "done");
     const out = [];
     const mine = (email) => {
       const parts = [];
       const own = sessions.filter((s) => s.email === email && s.status !== "cant");
       if (own.length) parts.push("You are " + own.map((s) => sessionName(s) + " at " + clock(s.at)).join(", and "));
-      const myTasks = openTasks2.filter((t) => taskPeople(t, ctx.members).includes(email));
+      const myTasks = openTasks.filter((t) => taskPeople(t, ctx.members).includes(email));
       const dueToday = myTasks.filter((t) => t.deadline === date).length;
       const overdue2 = myTasks.filter((t) => t.deadline && t.deadline < date).length;
       if (dueToday) parts.push(plural(dueToday, "task") + " due today");
@@ -690,9 +716,9 @@
     const unconfirmed = sessions.filter((s) => s.status === "").length;
     const noHost = ctx.rawPrayers.filter((p) => p.date === date && !clean(p.host) && minsOf(p.start) != null).length;
     const events = ctx.progs.filter((p) => eventDates(p).includes(date)).map((p) => clean(p.name)).filter(Boolean);
-    const due = openTasks2.filter((t) => t.deadline === date).length;
-    const overdue = openTasks2.filter((t) => t.deadline && t.deadline < date).length;
-    const problems = openTasks2.filter((t) => t.flag && t.flag.open).length;
+    const due = openTasks.filter((t) => t.deadline === date).length;
+    const overdue = openTasks.filter((t) => t.deadline && t.deadline < date).length;
+    const problems = openTasks.filter((t) => t.flag && t.flag.open).length;
     const whole = [];
     const led = sessions.filter((s) => !s.isHost).length;
     if (led) {
@@ -777,53 +803,77 @@
     const snap = { time: ctx.now, people: {} };
     ctx.sessions.filter((s) => s.email && s.at > ctx.now && s.at <= ctx.now + CHANGE_WINDOW).forEach((s) => {
       const mine = snap.people[s.email] = snap.people[s.email] || {};
-      mine[s.key] = { at: s.at, title: s.isHost ? s.event + " (host)" : s.title, date: s.date, itemId: s.itemId, ask: askTime(s.at) };
+      mine[s.key] = { at: s.at, title: s.isHost ? s.event + " (host)" : s.title, date: s.date, itemId: s.itemId, oldItemId: s.oldItemId, ask: askTime(s.at) };
     });
     return snap;
+  }
+  function keepUntold(snap, oldSnap, alerts, isTold) {
+    const kept2 = { ...snap, since: {} };
+    if (!oldSnap || !oldSnap.people) return kept2;
+    alerts.filter((a) => a.id.startsWith("chg|") && !isTold(a)).forEach((a) => {
+      const email = a.to[0];
+      kept2.people[email] = oldSnap.people[email] || {};
+      kept2.since[email] = oldSnap.since && oldSnap.since[email] || oldSnap.time;
+    });
+    return kept2;
   }
   function changeAlerts(ctx, oldSnap, newSnap) {
     if (!oldSnap || !oldSnap.people) return [];
     const out = [];
-    const coveredFrom = (email, x) => ctx.covers.some((c) => lower(c.fromEmail) === email && c.date === x.date && c.itemId === x.itemId);
-    const coveredBy = (email, x) => ctx.covers.some((c) => lower(c.email) === email && c.date === x.date && c.itemId === x.itemId);
+    const coveredFrom = (email, x) => ctx.covers.some((c) => lower(c.fromEmail) === email && c.date === x.date && isForSession(c, x));
+    const coveredBy = (email, x) => ctx.covers.some((c) => lower(c.email) === email && c.date === x.date && isForSession(c, x));
     const stillAhead = (at) => at > ctx.now + 10 * MIN;
     const emails = /* @__PURE__ */ new Set([...Object.keys(oldSnap.people), ...Object.keys(newSnap.people)]);
+    const seenAt = (email) => oldSnap.since && oldSnap.since[email] || oldSnap.time;
+    const idOf = (email, key, what) => "chg|" + email + "|" + key + "|" + what + "|" + seenAt(email);
     emails.forEach((email) => {
       const before = oldSnap.people[email] || {};
       const after = newSnap.people[email] || {};
-      Object.entries(after).forEach(([key, x]) => {
-        const old = before[key];
-        if (!old) {
-          const wouldHaveSeen = x.at <= oldSnap.time + CHANGE_WINDOW;
-          if (!wouldHaveSeen || coveredBy(email, x) || !stillAhead(x.at)) return;
-          out.push({
-            id: "chg|" + email + "|" + key + "|add",
-            to: [email],
-            sessionAt: x.at,
-            url: "#/",
-            from: ctx.now,
-            until: x.at,
-            alsoMark: x.ask <= ctx.now ? ["ask|" + key] : [],
-            title: "New assignment: " + x.title,
-            body: "You are scheduled for " + when(x.at, ctx.now) + ". Please confirm your availability in Driven Command."
-          });
-        } else if (old.at !== x.at && stillAhead(x.at)) {
-          out.push({
-            id: "chg|" + email + "|" + key + "|move|" + x.at,
-            to: [email],
-            sessionAt: x.at,
-            url: "#/",
-            from: ctx.now,
-            until: x.at,
-            title: "Time changed: " + x.title,
-            body: "Now at " + when(x.at, ctx.now) + " (previously " + when(old.at, ctx.now) + ")."
-          });
-        }
+      const added = Object.keys(after).filter((key) => !before[key]);
+      const gone = Object.keys(before).filter((key) => !after[key]);
+      const moved = Object.keys(after).filter((key) => before[key]).map((key) => ({ key, old: before[key], x: after[key] }));
+      gone.slice().forEach((oldKey) => {
+        const old = before[oldKey];
+        const same = added.filter((key2) => after[key2].title === old.title && after[key2].date === old.date);
+        const key = same.find((k) => after[k].at === old.at) || same[0];
+        if (!key) return;
+        added.splice(added.indexOf(key), 1);
+        gone.splice(gone.indexOf(oldKey), 1);
+        moved.push({ key, old, x: after[key] });
       });
-      Object.entries(before).forEach(([key, x]) => {
-        if (after[key] || !stillAhead(x.at) || coveredFrom(email, x)) return;
+      added.forEach((key) => {
+        const x = after[key];
+        const wouldHaveSeen = x.at <= seenAt(email) + CHANGE_WINDOW;
+        if (!wouldHaveSeen || coveredBy(email, x) || !stillAhead(x.at)) return;
         out.push({
-          id: "chg|" + email + "|" + key + "|off",
+          id: idOf(email, key, "add"),
+          to: [email],
+          sessionAt: x.at,
+          url: "#/",
+          from: ctx.now,
+          until: x.at,
+          alsoMark: x.ask <= ctx.now ? ["ask|" + key] : [],
+          title: "New assignment: " + x.title,
+          body: "You are scheduled for " + when(x.at, ctx.now) + ". Please confirm your availability in Driven Command."
+        });
+      });
+      moved.filter(({ old, x }) => old.at !== x.at && stillAhead(x.at)).forEach(({ key, old, x }) => {
+        out.push({
+          id: idOf(email, key, "move " + x.at),
+          to: [email],
+          sessionAt: x.at,
+          url: "#/",
+          from: ctx.now,
+          until: x.at,
+          title: "Time changed: " + x.title,
+          body: "Now at " + when(x.at, ctx.now) + " (previously " + when(old.at, ctx.now) + ")."
+        });
+      });
+      gone.forEach((key) => {
+        const x = before[key];
+        if (!stillAhead(x.at) || coveredFrom(email, x)) return;
+        out.push({
+          id: idOf(email, key, "off"),
           to: [email],
           sessionAt: x.at,
           url: "#/",
@@ -889,15 +939,21 @@
   }
 
   // robot/glue.js
+  var MIN2 = 6e4;
+  var DAY2 = 24 * 60 * MIN2;
   var MAX_CAL_CHANGES = 40;
   var MAX_PUSHES = 150;
-  var SLOW_DATA_MINUTES = 15;
   var KEEP_SENT_DAYS = 10;
-  var FULL_EVERY_MS = 4.5 * 6e4;
-  var LOOKAHEAD_MS = 7 * 6e4;
+  var QUICK_RETRIES = 5;
+  var FULL_EVERY_MS = 4.5 * MIN2;
+  var RETRY_FULL_MS = 1.8 * MIN2;
+  var LOOKAHEAD_MS = 60 * MIN2;
   var BUSY_MS = 9e4;
-  var IDLE_TICK_MS = 600;
-  var BRAKE_MINUTES = 65;
+  var CAL_BUSY_MS = 6 * MIN2;
+  var WAKE_COST_MS = 700;
+  var SAVER_MINUTES = 60;
+  var BRAKE_MINUTES = 75;
+  var LOOK_FROM_HOUR = 5;
   var PROPS = () => PropertiesService.getScriptProperties();
   var CACHE = () => CacheService.getScriptCache();
   function serviceAccount() {
@@ -939,7 +995,7 @@
   }
   var getDoc = (path) => decodeDoc(call(firestore() + "/" + path));
   var isoDay = (d) => Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd");
-  var daysAgo = (n) => isoDay(new Date(Date.now() - n * 864e5));
+  var daysAgo = (n) => isoDay(new Date(Date.now() - n * DAY2));
   function listCol(col) {
     const out = [];
     let page = "";
@@ -950,25 +1006,27 @@
     } while (page);
     return out;
   }
-  function queryCol(col, field, from) {
-    const body = {
-      structuredQuery: {
-        from: [{ collectionId: col }],
-        where: { fieldFilter: { field: { fieldPath: field }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: from } } }
-      }
+  var typed = (v) => typeof v === "number" ? { integerValue: String(Math.round(v)) } : { stringValue: v };
+  function queryRequest(col, where, extra) {
+    const filters = where.map(([field, op, value]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: typed(value) } }));
+    const query = Object.assign({
+      from: [{ collectionId: col }],
+      where: filters.length === 1 ? filters[0] : { compositeFilter: { op: "AND", filters } }
+    }, extra || {});
+    return {
+      url: firestore() + ":runQuery",
+      method: "post",
+      contentType: "application/json",
+      muteHttpExceptions: true,
+      headers: { Authorization: "Bearer " + accessToken() },
+      payload: JSON.stringify({ structuredQuery: query })
     };
-    const res = call(firestore() + ":runQuery", { method: "post", contentType: "application/json", payload: JSON.stringify(body) });
-    return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
   }
-  function openTasks() {
-    const body = {
-      structuredQuery: {
-        from: [{ collectionId: "tasks" }],
-        where: { fieldFilter: { field: { fieldPath: "status" }, op: "NOT_EQUAL", value: { stringValue: "done" } } }
-      }
-    };
-    const res = call(firestore() + ":runQuery", { method: "post", contentType: "application/json", payload: JSON.stringify(body) });
-    return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
+  function runQueries(requests) {
+    return UrlFetchApp.fetchAll(requests).map((res) => {
+      if (res.getResponseCode() >= 300) throw new Error("Firebase said " + res.getResponseCode() + ": " + res.getContentText().slice(0, 200));
+      return JSON.parse(res.getContentText()).filter((x) => x.document).map((x) => decodeDoc(x.document));
+    });
   }
   var PART = 8e3;
   function putBig(set, name, value) {
@@ -990,7 +1048,7 @@
     return JSON.parse(text);
   }
   function countOpenItems(progs) {
-    const soon = isoDay(new Date(Date.now() + 3 * 864e5));
+    const soon = isoDay(new Date(Date.now() + 3 * DAY2));
     progs.filter((p) => p.published === true && p.start >= daysAgo(0) && p.start <= soon).forEach((p) => {
       try {
         const priv = getDoc("programmes/" + p.id + "/private/main");
@@ -1000,29 +1058,77 @@
       }
     });
   }
-  function readData() {
+  function kept(name, minutes, read) {
     const cache = CACHE();
-    let slow = getBig((k) => cache.get(k), "slow");
-    if (!slow) {
-      slow = {
-        settings: getDoc("settings/main"),
-        members: listCol("members"),
-        progs: queryCol("programmes", "start", daysAgo(60))
-      };
-      countOpenItems(slow.progs);
-      putBig((entries) => cache.putAll(entries, SLOW_DATA_MINUTES * 60), "slow", slow);
-    }
-    return Object.assign({}, slow, {
-      prayers: queryCol("prayers", "date", daysAgo(6)),
-      // the past week too, for Saturday's thank-you
-      confirmations: queryCol("confirmations", "date", daysAgo(1)),
-      tasks: openTasks(),
-      tokens: listCol("pushTokens")
+    const hit = getBig((k) => cache.get(k), name);
+    if (hit) return hit;
+    const fresh = { at: Date.now(), value: read() };
+    putBig((entries) => cache.putAll(entries, minutes * 60), name, fresh);
+    return fresh;
+  }
+  function withChanges(list, changed) {
+    const byId = new Map(list.map((d) => [d.id, d]));
+    changed.forEach((d) => byId.set(d.id, Object.assign({}, d, byId.has(d.id) ? { openItems: byId.get(d.id).openItems } : {})));
+    return [...byId.values()];
+  }
+  function readData() {
+    const people2 = kept("people", 15, () => ({ settings: getDoc("settings/main"), members: listCol("members") }));
+    const progs = kept("progs", 15, () => {
+      const [list] = runQueries([queryRequest("programmes", [["start", "GREATER_THAN_OR_EQUAL", daysAgo(60)]])]);
+      countOpenItems(list);
+      return list;
     });
+    const tasks = kept("tasks", 30, () => runQueries([queryRequest("tasks", [["status", "NOT_EQUAL", "done"]])])[0]);
+    const tokens = kept("tokens", 30, () => listCol("pushTokens"));
+    const since = (list) => list.at - 10 * MIN2;
+    const [prayers, confirmations, newProgs, newTasks, newTokens, tests] = runQueries([
+      queryRequest("prayers", [["date", "GREATER_THAN_OR_EQUAL", daysAgo(6)], ["date", "LESS_THAN_OR_EQUAL", daysAgo(-9)]]),
+      // the past week too, for Saturday's thank-you
+      queryRequest("confirmations", [["date", "GREATER_THAN_OR_EQUAL", daysAgo(1)]]),
+      queryRequest("programmes", [["updatedAt", "GREATER_THAN", since(progs)]]),
+      queryRequest("tasks", [["updatedAt", "GREATER_THAN", since(tasks)]]),
+      queryRequest("pushTokens", [["at", "GREATER_THAN", since(tokens)]]),
+      queryRequest("pushTokens", [["testAt", "GREATER_THAN", Date.now() - 60 * MIN2]])
+    ]);
+    return {
+      settings: people2.value.settings,
+      members: people2.value.members,
+      progs: withChanges(progs.value, newProgs).filter((p) => p.start >= daysAgo(60)),
+      tasks: withChanges(tasks.value, newTasks).filter((t) => t.status !== "done"),
+      tokens: withChanges(tokens.value, newTokens.concat(tests)),
+      prayers,
+      confirmations
+    };
+  }
+  var WATCHED = { prayers: "updatedAt", programmes: "updatedAt", tasks: "updatedAt", confirmations: "at", pushTokens: "testAt" };
+  function somethingNew(tick, now, log) {
+    const seen = tick.seen || {};
+    const names = Object.keys(WATCHED);
+    let found;
+    try {
+      found = runQueries(names.map((col) => {
+        const field = WATCHED[col];
+        return queryRequest(col, [[field, "GREATER_THAN", seen[col] || tick.full], [field, "LESS_THAN_OR_EQUAL", now + MIN2]], {
+          select: { fields: [{ fieldPath: field }] },
+          orderBy: [{ field: { fieldPath: field }, direction: "DESCENDING" }],
+          limit: 1
+        });
+      }));
+    } catch (e) {
+      log.push("Could not look for changes: " + e.message);
+      return false;
+    }
+    const changed = names.filter((col, i) => found[i].length > 0);
+    names.forEach((col, i) => {
+      if (found[i].length) seen[col] = Number(found[i][0][WATCHED[col]]);
+    });
+    tick.seen = seen;
+    if (changed.length) log.push("Something new in: " + changed.join(", "));
+    return changed.length > 0;
   }
   function readCalendar(cal) {
     const from = new Date(Date.now() - 36 * 36e5);
-    const to = new Date(Date.now() + 3 * 864e5);
+    const to = new Date(Date.now() + 3 * DAY2);
     return cal.getEvents(from, to).filter((e) => e.getTag("dckey")).map((e) => ({ eventId: e.getId(), key: e.getTag("dckey"), start: e.getStartTime().getTime(), end: e.getEndTime().getTime(), title: e.getTitle(), ev: e }));
   }
   function syncCalendar(data, dry, log) {
@@ -1057,14 +1163,18 @@
   var hash = (text) => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text)).slice(0, 16);
   function loadMemory(alerts) {
     const all = PROPS().getProperties();
+    const sentAt = (id, old) => Number(all["a:" + hash(id)] || old && all["a:" + hash(old)] || 0);
     const sent = {};
+    const partial = {};
     alerts.forEach((a) => {
-      const t = all["a:" + hash(a.id)];
-      if (t) sent[a.id] = Number(t);
+      const at = sentAt(a.id, a.old);
+      if (at) sent[a.id] = at;
       if (a.afterAsk) {
-        const asked = all["a:" + hash(a.afterAsk)];
-        if (asked) sent[a.afterAsk] = Number(asked);
+        const asked = sentAt(a.afterAsk, a.afterAskOld);
+        if (asked) sent[a.afterAsk] = asked;
       }
+      const p = all["p:" + hash(a.id)];
+      if (p) partial[a.id] = JSON.parse(p);
     });
     const tested = {};
     const dead = {};
@@ -1072,7 +1182,7 @@
       if (k.indexOf("t:") === 0) tested[k.slice(2)] = Number(all[k]);
       if (k.indexOf("x:") === 0) dead[k.slice(2)] = all[k];
     });
-    return { all, sent, tested, dead };
+    return { all, sent, partial, tested, dead };
   }
   var tagOf = (id) => id.split("|").slice(1, 5).join("|");
   function pushRequest(token, alert, now) {
@@ -1094,100 +1204,132 @@
       })
     };
   }
-  function jobsFor(due, phonesOf) {
-    const jobs = [];
-    due.forEach((alert) => phonesOf(alert).forEach((phone) => jobs.push({ alert, phone })));
-    return jobs;
-  }
-  function deliver(jobs, due, now, log) {
-    const props = PROPS();
-    const results = [];
-    for (let i = 0; i < Math.min(jobs.length, MAX_PUSHES); i += 50) {
-      const chunk = jobs.slice(i, Math.min(i + 50, MAX_PUSHES));
-      const responses = UrlFetchApp.fetchAll(chunk.map((j) => pushRequest(j.phone.token, j.alert, now)));
-      responses.forEach((res, k) => results.push({ job: chunk[k], code: res.getResponseCode(), text: res.getContentText() }));
-    }
-    if (jobs.length > MAX_PUSHES) log.push("  more alerts are waiting; they go on the next run");
-    const retry = /* @__PURE__ */ new Set();
-    const updates = {};
-    let ok = 0;
-    results.forEach(({ job, code, text }) => {
-      if (code === 200) {
-        ok++;
-      } else if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(text)) {
-        updates["x:" + job.phone.id] = job.phone.token;
-      } else {
-        retry.add(job.alert.id);
-        log.push("  could not send to " + (job.phone.email || job.phone.id) + " (" + code + "): " + text.slice(0, 120));
+  function pushAll(jobs, now) {
+    const out = [];
+    for (let i = 0; i < jobs.length; i += 50) {
+      const chunk = jobs.slice(i, i + 50);
+      try {
+        UrlFetchApp.fetchAll(chunk.map((j) => pushRequest(j.phone.token, j.alert, now))).forEach((res) => out.push({ code: res.getResponseCode(), text: res.getContentText() }));
+      } catch (e) {
+        while (out.length < i + chunk.length) out.push({ code: 0, text: e.message });
       }
+    }
+    return out;
+  }
+  function verdict({ code, text }) {
+    if (code === 200) return "ok";
+    if (code === 404 || /UNREGISTERED/.test(text)) return "gone";
+    if (code === 400) return /registration token/i.test(text) ? "gone" : "refused";
+    return "retry";
+  }
+  function deliver(due, phonesOf, memory, now, log) {
+    const props = PROPS();
+    const reached = (alert) => (memory.partial[alert.id] || { ok: [] }).ok;
+    const all = [];
+    due.forEach((alert) => phonesOf(alert).filter((phone) => !reached(alert).includes(phone.id)).forEach((phone) => all.push({ alert, phone })));
+    const jobs = all.slice(0, MAX_PUSHES);
+    const answers = pushAll(jobs, now);
+    if (answers.some((a) => a.code === 401)) CACHE().remove("google-token-2");
+    const updates = {};
+    const results = new Map(due.map((alert) => [alert.id, { ok: [], waiting: [], problems: [] }]));
+    jobs.forEach(({ alert, phone }, i) => {
+      const r = results.get(alert.id);
+      const v = verdict(answers[i]);
+      if (v === "ok") r.ok.push(phone.id);
+      if (v === "retry") r.waiting.push(phone.id);
+      if (v === "gone") updates["x:" + phone.id] = phone.token;
+      if (v !== "ok") r.problems.push(v + " (" + answers[i].code + ") " + answers[i].text.replace(/\s+/g, " ").slice(0, 120));
     });
-    const notTried = new Set(jobs.slice(MAX_PUSHES).map((j) => j.alert.id));
+    all.slice(MAX_PUSHES).forEach(({ alert, phone }) => results.get(alert.id).waiting.push(phone.id));
+    const finished = /* @__PURE__ */ new Set();
+    let again = false;
     due.forEach((alert) => {
-      if (notTried.has(alert.id) || retry.has(alert.id)) return;
-      if (alert.tokenId) updates["t:" + alert.tokenId] = String(alert.testAt);
-      else updates["a:" + hash(alert.id)] = String(now);
-      (alert.alsoMark || []).forEach((id) => {
-        updates["a:" + hash(id)] = String(now);
-      });
+      const r = results.get(alert.id);
+      const name = "p:" + hash(alert.id);
+      if (r.waiting.length) {
+        const tries = ((memory.partial[alert.id] || {}).n || 0) + 1;
+        updates[name] = JSON.stringify({ t: now, n: tries, ok: reached(alert).concat(r.ok) });
+        if (tries <= QUICK_RETRIES) again = true;
+      } else {
+        finished.add(alert.id);
+        if (memory.partial[alert.id]) props.deleteProperty(name);
+        if (alert.tokenId) updates["t:" + alert.tokenId] = String(alert.testAt);
+        else updates["a:" + hash(alert.id)] = String(now);
+        (alert.alsoMark || []).forEach((id) => {
+          updates["a:" + hash(id)] = String(now);
+        });
+      }
+      const who = (alert.to || ["the phone that asked"]).join(", ");
+      const count = r.ok.length + r.waiting.length + r.problems.filter((p) => !p.startsWith("retry")).length;
+      log.push("  " + alert.title + " \u2192 " + who + ": " + (count ? r.ok.length + " of " + count + " phones" : "no phone with alerts on") + (r.waiting.length ? ", trying the rest again" : ""));
+      r.problems.forEach((p) => log.push("      " + p));
     });
     props.setProperties(updates);
-    log.push("  sent " + ok + " of " + Math.min(jobs.length, MAX_PUSHES));
-    return updates;
+    return { finished, again };
   }
-  function savedAlert(a, phones) {
-    return {
-      id: a.id,
-      from: a.from,
-      until: a.until,
-      sessionAt: a.sessionAt,
-      quietAlways: a.quietAlways,
-      afterAsk: a.afterAsk,
-      alsoMark: a.alsoMark,
-      url: a.url,
-      title: a.title,
-      body: a.body,
-      ph: phones.map((t) => t.id)
-    };
-  }
+  var savedAlert = (a) => ({
+    id: a.id,
+    old: a.old,
+    to: a.to,
+    from: a.from,
+    until: a.until,
+    sessionAt: a.sessionAt,
+    quietAlways: a.quietAlways,
+    afterAsk: a.afterAsk,
+    afterAskOld: a.afterAskOld,
+    alsoMark: a.alsoMark,
+    url: a.url,
+    title: a.title,
+    body: a.body
+  });
+  var readSaved = () => getBig((k) => PROPS().getProperty(k), "due") || { alerts: [], tokens: [] };
+  var phonesFrom = (tokens, dead) => {
+    const live = tokens.filter((t) => t.token && dead[t.id] !== t.token);
+    return (alert) => live.filter((t) => alert.tokens ? alert.tokens.includes(t.token) : (alert.to || []).includes(String(t.email).toLowerCase()));
+  };
+  var nextTime = (alerts, again, now) => again ? now + 1 : alerts.reduce((m, a) => a.from > now && (!m || a.from < m) ? a.from : m, 0);
   function sendAlerts(data, dry, log) {
     const now = Date.now();
     const props = PROPS();
     const oldSnap = getBig((k) => props.getProperty(k), "snap");
     const plan = planAlerts(data, now, oldSnap);
+    const tokens = (data.tokens || []).filter((t) => t.token);
     const memory = loadMemory(plan.alerts);
-    const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
     const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
-    const phonesOf = (alert) => alert.tokens ? tokens.filter((t) => alert.tokens.includes(t.token)) : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase()));
     log.push("Alerts: " + due.length + " due now \xB7 " + tokens.length + " phones with alerts on");
     if (plan.unreachable.length) log.push("  on the plan but no email: " + plan.unreachable.join(", "));
+    const gone = tokens.filter((t) => memory.dead[t.id] === t.token);
+    if (gone.length) log.push("  turn alerts off and on again on the phone of: " + gone.map((t) => t.name || t.email).join(", "));
     if (dry) {
       due.slice(0, 15).forEach((a) => log.push("  would send to " + (a.to || ["test phone"]).join(", ") + ": " + a.title));
-      return { upcoming: [] };
+      return 0;
     }
-    const updates = deliver(jobsFor(due, phonesOf), due, now, log);
-    putBig((entries) => props.setProperties(entries), "snap", plan.snap);
+    const { finished, again } = deliver(due, phonesFrom(tokens, memory.dead), memory, now, log);
+    const isDone = (a) => !!memory.sent[a.id] || finished.has(a.id);
+    const upcoming = plan.alerts.filter((a) => !isDone(a) && a.from <= now + LOOKAHEAD_MS && a.until > now).map(savedAlert);
+    putBig((entries) => props.setProperties(entries), "due", {
+      alerts: upcoming,
+      tokens: tokens.map((t) => ({ id: t.id, email: t.email, token: t.token }))
+    });
+    putBig((entries) => props.setProperties(entries), "snap", keepUntold(plan.snap, oldSnap, plan.alerts, isDone));
     forgetOld(memory.all, now);
-    const done = (id) => !!memory.sent[id] || !!updates["a:" + hash(id)];
-    const upcoming = plan.alerts.filter((a) => a.to && !done(a.id) && a.from <= now + LOOKAHEAD_MS && a.until > now).map((a) => savedAlert(a, phonesOf(a))).filter((a) => a.ph.length > 0);
-    return { upcoming, tokens };
+    return nextTime(upcoming, again, now);
+  }
+  function sendSaved(now, log) {
+    const saved = readSaved();
+    const memory = loadMemory(saved.alerts);
+    const due = dueNow(saved.alerts, now, memory.sent);
+    if (!due.length) return nextTime(saved.alerts, false, now);
+    log.push("Saved alerts: " + due.length + " due now");
+    const { again } = deliver(due, phonesFrom(saved.tokens, memory.dead), memory, now, log);
+    return nextTime(saved.alerts, again, now);
   }
   function forgetOld(all, now) {
-    const cut = now - KEEP_SENT_DAYS * 864e5;
+    const cut = now - KEEP_SENT_DAYS * DAY2;
     Object.keys(all).forEach((k) => {
-      if (k.indexOf("a:") === 0 && Number(all[k]) < cut) PROPS().deleteProperty(k);
+      const at = k.indexOf("a:") === 0 ? Number(all[k]) : k.indexOf("p:") === 0 ? JSON.parse(all[k]).t : cut;
+      if (at < cut) PROPS().deleteProperty(k);
     });
-  }
-  function run(dry) {
-    const log = [];
-    const data = readData();
-    try {
-      syncCalendar(data, dry, log);
-    } catch (e) {
-      log.push("Calendar failed: " + e.message);
-    }
-    const result = sendAlerts(data, dry, log);
-    Logger.log(log.join("\n"));
-    return result;
   }
   var readTick = () => {
     try {
@@ -1197,99 +1339,114 @@
     }
   };
   var writeTick = (tick) => PROPS().setProperty("tick", JSON.stringify(tick));
-  var minutesIntoDay = (ms) => {
-    const d = new Date(ms);
-    return d.getHours() * 60 + d.getMinutes();
-  };
   var dayOf = (ms) => isoDay(new Date(ms));
-  function saveUpcoming(upcoming, tokens, now) {
-    const wanted = /* @__PURE__ */ new Set();
-    upcoming.forEach((a) => a.ph.forEach((id) => wanted.add(id)));
-    const phones = {};
-    (tokens || []).filter((t) => wanted.has(t.id)).forEach((t) => {
-      phones[t.id] = t.token;
-    });
-    putBig((entries) => PROPS().setProperties(entries), "due", { alerts: upcoming, phones });
-    return nextComing(upcoming, now);
-  }
-  var nextComing = (alerts, now) => alerts.reduce((m, a) => a.from > now && (!m || a.from < m) ? a.from : m, 0);
-  function quickSend(now, log) {
-    const props = PROPS();
-    const saved = getBig((k) => props.getProperty(k), "due") || { alerts: [], phones: {} };
-    const memory = loadMemory(saved.alerts);
-    const due = dueNow(saved.alerts, now, memory.sent);
-    const phonesOf = (alert) => alert.ph.filter((id) => saved.phones[id] && memory.dead[id] !== saved.phones[id]).map((id) => ({ id, token: saved.phones[id] }));
-    log.push("Quick check: " + due.length + " saved alerts due");
-    if (due.length) deliver(jobsFor(due, phonesOf), due, now, log);
-    return nextComing(saved.alerts, now);
-  }
+  var minutesUsed = (tick) => (tick.ms || 0) / MIN2;
   function setWakeEvery(minutes) {
     ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
     ScriptApp.newTrigger("runRobot").timeBased().everyMinutes(minutes).create();
   }
+  function startDay(tick, day, log) {
+    tick.day = day;
+    tick.ms = 0;
+    if (!tick.braked) return;
+    tick.braked = false;
+    setWakeEvery(1);
+    log.push("New day: back to waking every minute.");
+  }
+  function updateMemory() {
+    const props = PROPS();
+    if (props.getProperty("version") === "3") return;
+    Object.keys(props.getProperties()).filter((k) => k.indexOf("x:") === 0).forEach((k) => props.deleteProperty(k));
+    props.setProperty("version", "3");
+  }
+  function doMinute(tick, started, log) {
+    const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
+    const isTime = (!tick.full || started - tick.full >= FULL_EVERY_MS) && !resting;
+    const hasSaved = tick.next && started >= tick.next;
+    if (isTime || hasSaved) {
+      tick.busy = started;
+      writeTick(tick);
+    }
+    if (hasSaved) tick.next = sendSaved(started, log);
+    const mayLook = tick.full && !resting && minutesUsed(tick) < SAVER_MINUTES && new Date(started).getHours() >= LOOK_FROM_HOUR;
+    if (!isTime && !(mayLook && somethingNew(tick, started, log))) return null;
+    if (!tick.busy) {
+      tick.busy = started;
+      writeTick(tick);
+    }
+    tick.failed = started;
+    const data = readData();
+    tick.next = sendAlerts(data, false, log);
+    tick.full = started;
+    tick.seen = Object.fromEntries(Object.keys(WATCHED).map((col) => [col, Math.max((tick.seen || {})[col] || 0, started)]));
+    delete tick.failed;
+    return data;
+  }
+  function doCalendar(data, log) {
+    const props = PROPS();
+    const started = Date.now();
+    if (started - Number(props.getProperty("calBusy") || 0) < CAL_BUSY_MS) return;
+    props.setProperty("calBusy", String(started));
+    try {
+      syncCalendar(data, false, log);
+    } catch (e) {
+      log.push("Calendar failed: " + e.message);
+    }
+    props.deleteProperty("calBusy");
+    const tick = readTick();
+    tick.ms = (tick.ms || 0) + (Date.now() - started);
+    writeTick(tick);
+  }
   globalThis.runRobot = () => {
     const started = Date.now();
-    const props = PROPS();
-    if (props.getProperty("ENABLED") !== "yes") {
+    if (PROPS().getProperty("ENABLED") !== "yes") {
       Logger.log('Robot is switched off (ENABLED is not "yes").');
       return;
     }
     const tick = readTick();
-    const day = dayOf(started);
-    if (tick.day !== day) {
-      tick.day = day;
-      tick.ms = 0;
-      if (tick.braked) {
-        tick.braked = false;
-        setWakeEvery(1);
-        Logger.log("New day: back to waking every minute.");
-      }
-      tick.dirty = true;
-    }
-    const full = !tick.full || started - tick.full >= FULL_EVERY_MS;
-    const quick = !full && tick.next && started >= tick.next;
-    if (!full && !quick) {
-      if (tick.dirty) {
-        delete tick.dirty;
-        writeTick(tick);
-      }
-      return;
-    }
     if (tick.busy && started - tick.busy < BUSY_MS) return;
-    tick.busy = started;
-    writeTick(tick);
     const log = [];
+    let data = null;
+    let problem = null;
+    if (tick.day !== dayOf(started)) startDay(tick, dayOf(started), log);
     try {
-      if (full) {
-        const result = run(false);
-        tick.full = started;
-        tick.next = saveUpcoming(result.upcoming, result.tokens, started);
-      } else {
-        tick.next = quickSend(started, log);
-        if (log.length) Logger.log(log.join("\n"));
-      }
-    } finally {
-      const end = Date.now();
-      delete tick.busy;
-      delete tick.dirty;
-      tick.ms = (tick.ms || 0) + (end - started) + 300;
-      const estimate = (tick.ms + minutesIntoDay(end) * IDLE_TICK_MS) / 6e4;
-      if (!tick.braked && estimate >= BRAKE_MINUTES) {
-        tick.braked = true;
-        setWakeEvery(5);
-        Logger.log("Running-time brake: about " + Math.round(estimate) + " minutes used today. Waking every 5 minutes until tomorrow.");
-      }
-      writeTick(tick);
+      updateMemory();
+      data = doMinute(tick, started, log);
+    } catch (e) {
+      problem = e;
+      log.push("This run failed: " + e.message + ". Saved alerts still go out; trying again in 2 minutes.");
     }
+    const syncNow = data && started - (tick.cal || 0) >= FULL_EVERY_MS;
+    if (syncNow) tick.cal = started;
+    delete tick.busy;
+    tick.ms = (tick.ms || 0) + (Date.now() - started) + WAKE_COST_MS;
+    if (!tick.braked && minutesUsed(tick) >= BRAKE_MINUTES) {
+      tick.braked = true;
+      setWakeEvery(5);
+      log.push("Running-time brake: about " + Math.round(minutesUsed(tick)) + " minutes used today. Waking every 5 minutes until tomorrow.");
+    }
+    writeTick(tick);
+    if (syncNow) doCalendar(data, log);
+    if (data) log.push("Running time today: about " + Math.round(minutesUsed(readTick())) + " of 90 minutes");
+    if (log.length) Logger.log(log.join("\n"));
+    if (problem) throw problem;
   };
   globalThis.testRun = () => {
-    run(true);
+    const log = [];
+    const data = readData();
+    sendAlerts(data, true, log);
+    const problems = [];
+    somethingNew({ full: Date.now() - DAY2 }, Date.now(), problems);
+    const failed = problems.find((p) => p.indexOf("Could not") === 0);
+    log.push(failed || "The every-minute look for changes works.");
+    syncCalendar(data, true, log);
+    Logger.log(log.join("\n"));
   };
   globalThis.startRobot = () => {
     setWakeEvery(1);
     PROPS().setProperty("ENABLED", "yes");
     PROPS().deleteProperty("tick");
-    Logger.log("Robot started: it wakes every minute, does a full check about every 5 minutes, and sends alerts the minute they come due.");
+    Logger.log("Robot started: it wakes every minute, sends alerts the minute they come due, and notices changes within a minute or two.");
   };
   globalThis.stopRobot = () => {
     ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
@@ -1301,7 +1458,7 @@
     Object.keys(PROPS().getProperties()).forEach((k) => {
       if (!keep.includes(k)) PROPS().deleteProperty(k);
     });
-    CACHE().remove("slow:n");
+    ["people", "progs", "tasks", "tokens"].forEach((name) => CACHE().remove(name + ":n"));
     Logger.log("Alert memory cleared.");
   };
 })();

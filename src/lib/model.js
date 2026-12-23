@@ -81,7 +81,7 @@ export const saveProg = (id, data) => {
 };
 export const savePriv = (id, data) => patchDoc(P.priv(id), data);
 /** What directors may see of a running day: order, leaders and start times. Kept in the published event so no private data is opened up. */
-export const saveBoard = (id, board) => patchDoc(P.prog(id), { board });
+export const saveBoard = (id, board) => patchDoc(P.prog(id), { board, updatedAt: Date.now() });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
 
 /** Read a collection once (not live). */
@@ -228,7 +228,7 @@ export function bundleMessage(name, tasks) {
 export function newSession(settings, fields = {}) {
   return {
     date: today(), start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', programmeId: '',
-    host: '', moderator: '', leads: [], headcount: '', note: '', createdAt: Date.now(), ...fields
+    host: '', moderator: '', leads: [], headcount: '', note: '', createdAt: Date.now(), updatedAt: Date.now(), ...fields
   };
 }
 export const saveSession = (id, data) => patchDoc(P.prayer(id), { ...data, updatedAt: Date.now() });
@@ -243,7 +243,7 @@ export async function delSessions(ids) {
   for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
 }
 export async function addSessions(list) {
-  const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: s }));
+  const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: { ...s, updatedAt: Date.now() } }));
   for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
 }
 

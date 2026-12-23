@@ -1,10 +1,11 @@
 // The robot woken every minute (robot/dist/Code.gs) against fake Google services and a fake clock.
-// Checks: alerts go out within a minute of their time, quiet minutes do no work,
+// Checks: alerts go out within a minute of their time, quiet minutes do very little,
 // nothing is sent twice, and the running-time brake slows the robot down.
 // Run with TZ=Africa/Lagos, after `node robot/build.mjs`.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
+import { doc, runQuery } from './fake-firestore.mjs';
 
 let bad = 0;
 const t = (name, ok, extra = '') => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' ' + extra)); };
@@ -19,16 +20,6 @@ class FakeDate extends Date {
 const at = (h, m) => new Date(2026, 11, 14, h, m, 0).getTime();
 const hhmm = (ms) => pad(new Date(ms).getHours()) + ':' + pad(new Date(ms).getMinutes());
 const date = '2026-12-14';
-
-const enc = (v) => {
-  if (v === null || v === undefined) return { nullValue: null };
-  if (typeof v === 'string') return { stringValue: v };
-  if (typeof v === 'boolean') return { booleanValue: v };
-  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
-  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
-  return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } };
-};
-const doc = (col, id, data) => ({ name: 'projects/p/databases/(default)/documents/' + col + '/' + id, fields: enc(data).mapValue.fields });
 
 const db = {
   settings: { teams: [] },
@@ -47,6 +38,7 @@ const db = {
 
 /* ---------- fake Google services ---------- */
 let fetches = 0;
+let rotaReads = 0; // the whole rota is read only by a full run
 const sent = [];   // { at, token, title }
 const wakeEvery = []; // minutes asked of the trigger
 const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)) });
@@ -57,9 +49,10 @@ function fetchOne(url, opt = {}) {
   if (url.includes('/members?')) return reply(200, { documents: db.members });
   if (url.includes('/pushTokens?')) return reply(200, { documents: db.tokens });
   if (url.endsWith(':runQuery')) {
-    const col = JSON.parse(opt.payload).structuredQuery.from[0].collectionId;
-    const docs = col === 'prayers' ? db.prayers : col === 'confirmations' ? db.confirmations : [];
-    return reply(200, docs.map((d) => ({ document: d })));
+    const query = JSON.parse(opt.payload).structuredQuery;
+    const col = query.from[0].collectionId;
+    if (col === 'prayers' && !query.limit) rotaReads++;
+    return reply(200, runQuery(col === 'pushTokens' ? db.tokens : db[col], query));
   }
   if (url.includes('fcm.googleapis.com')) {
     const msg = JSON.parse(opt.payload).message;
@@ -101,16 +94,14 @@ vm.runInContext(readFileSync('robot/dist/Code.gs', 'utf8'), ctx);
 const wake = () => vm.runInContext('runRobot()', ctx);
 
 /* ---------- 11:30 to 12:40, waking every minute ---------- */
-const idleCalls = [];
-let fullRuns = 0;
+let mostCalls = 0;
 for (let m = at(11, 30); m <= at(12, 40); m += 60e3) {
   clock.now = m;
-  const before = fetches;
+  const before = [fetches, rotaReads];
   wake();
-  const used = fetches - before;
-  if (used === 0) idleCalls.push(m);
-  if (used > 3) fullRuns++;
+  if (rotaReads === before[1]) mostCalls = Math.max(mostCalls, fetches - before[0]);
 }
+const fullRuns = rotaReads;
 const ada = sent.filter((s) => s.token === 'tok-ada');
 const title = (re) => ada.filter((s) => re.test(s.title));
 const h1 = title(/begins at 12:35 pm/);
@@ -123,7 +114,7 @@ t('the 10-minute alert goes out within a minute of 12:25', m10.length === 1 && m
 t('the alerts state the real time, never "in 1 hour"', ada.every((s) => !/in 1 hour|in 10 minutes/.test(s.title + ' ' + s.body)), JSON.stringify(ada.map((s) => s.title)));
 t('nothing is sent twice', new Set(sent.map((s) => s.token + '|' + s.title)).size === sent.length, JSON.stringify(sent.map((s) => hhmm(s.at) + ' ' + s.token + ' ' + s.title)));
 t('full runs happen about every 5 minutes', fullRuns >= 12 && fullRuns <= 16, 'full runs: ' + fullRuns);
-t('most minutes do no work at all (no web requests)', idleCalls.length >= 45, 'idle minutes: ' + idleCalls.length + ' of 71');
+t('in between, a minute costs only the small look (and a due alert)', mostCalls <= 7, 'calls: ' + mostCalls);
 
 /* ---------- a new assignment is still caught by the next full run ---------- */
 clock.now = at(12, 41);
@@ -147,7 +138,7 @@ t('a session added mid-day reaches the phone within 5 minutes', sent.slice(n0).s
   const tick = JSON.parse(props.tick);
   delete tick.busy;
   tick.full = at(12, 40);
-  tick.ms = 62 * 60e3; // 62 minutes already used today
+  tick.ms = 75 * 60e3; // 75 minutes already used today
   props.tick = JSON.stringify(tick);
   wakeEvery.length = 0;
   clock.now = at(13, 0);

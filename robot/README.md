@@ -1,6 +1,6 @@
 # The robot (calendar invites and phone alerts)
 
-A small free script that runs in Google Apps Script. Google wakes it every minute. Most minutes it reads one saved note and stops (no web requests). About every 5 minutes it does a full run. It does two jobs:
+A small free script that runs in Google Apps Script. Google wakes it every minute. It does two jobs:
 
 1. **Calendar invites.** It puts each leader's session on a calendar called "Driven sessions" on the account that runs it, and sends them a Google Calendar invite when their session is 12 hours away. When the plan changes, the invite moves; when someone covers a session, the old person's invite is cancelled and the new person is invited.
 2. **Phone alerts.** It sends web push alerts through Firebase Cloud Messaging (free) to every phone where someone tapped "Turn on" on the alerts card. The rules for who gets what, and when, are at the top of `robot/alerts.js`.
@@ -9,17 +9,22 @@ It never sends emails.
 
 ## How the timing works
 
-- **Every minute:** a tiny check. It reads one note ("tick") and stops unless an alert is due.
-- **About every 5 minutes:** a full run. It reads the plan, sends everything due, syncs the calendar, and saves the alerts that come due before the next full run (the note `due:*`).
-- **In between:** the quick check sends those saved alerts the minute their time arrives, so a "10 minutes before" alert is not left waiting for the next full run.
-- New tasks, new assignments, time changes and "can't make it" taps are still seen by the next full run, so they can take up to 5 minutes.
-- **Running-time brake:** Google gives free accounts 90 minutes of trigger time a day. The robot estimates its own use. At about 65 minutes it switches itself to waking every 5 minutes until the next day, and writes a line about it in the log.
-- A run that starts while another is still going (started under 90 seconds ago) does nothing.
-- Alert wording always states the real clock time ("begins at 12:35 pm"), never "in 1 hour", so a slightly late alert is still correct.
+Each minute, in this order:
+
+1. **Saved alerts.** Alerts for the next hour are worked out ahead. Any whose time has come are sent, without reading Firebase, so they go out even when Firebase cannot be read.
+2. **Anything new?** One small look at the newest change in the rota, events, tasks, answers and test requests. If something changed, a full run follows at once, so a new assignment arrives within a minute or two. Between midnight and 5am there is no look.
+3. **Full run.** When something changed, and about every 5 minutes anyway. It reads the plan, sends what is due and saves the next hour's alerts. Deleted sessions, covers and changes to people are only seen here.
+4. **Calendar**, last, so it can never hold up an alert.
+
+- **A failed send** goes again each minute, five times, then on every full run, only to the phones still waiting.
+- **Changes** ("New assignment" and the like) are compared with what each person was last told. Someone who could not be told, or whose change came at night, is told as soon as possible.
+- **Running time.** Google gives free accounts 90 minutes a day. The robot counts its own. At 60 it stops looking for changes every minute; at 75 it wakes every 5 minutes until the next day.
+- **Firebase reads.** The free plan has 50,000 a day, shared with the app. Long lists are read whole every 15 to 30 minutes; in between only what changed is read. A simulated day with 24 directors uses about 21,000.
+- **The log** names every alert, who it was for and how many phones took it.
 
 ## What it reads and writes
-- Reads: `settings/main`, `members`, `programmes` (published only), `prayers`, `confirmations`, `pushTokens`. Settings, people and events are re-read every 15 minutes; the rota, the "I'm ready" answers and the phones every run.
-- Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `t:`, `x:`, `snap:`, `due:`, plus `tick`).
+- Reads: `settings/main`, `members`, `programmes` (published only), `prayers`, `confirmations`, `pushTokens`. Settings and people are re-read every 15 minutes, tasks and phones every 30 (their changes every run), the rota and the "I'm ready" answers every run.
+- Writes: Google Calendar events on "Driven sessions" (tagged `dckey`), and phone alerts. **It changes nothing in Firebase.** What it has already sent is kept in its own Script Properties (keys starting `a:`, `p:`, `t:`, `x:`, `snap:`, `due:`, plus `tick`, `calBusy` and `version`).
 - People without an email in People or Teams, and guest names, are skipped; the test run and the People page list them.
 
 ## Which events get alerts

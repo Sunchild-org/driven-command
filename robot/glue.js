@@ -1,27 +1,36 @@
 /*
   The robot, the Google side. Runs inside Google Apps Script (free), woken every minute.
-  Most minutes it does almost nothing: it looks at one saved note and stops. About every
-  5 minutes it does a full run (reads the plan, sends what is due, saves a note of the alerts
-  due in the next few minutes). In between, a quick check sends those saved alerts the minute
-  their time comes, so nothing waits for the next full run.
-  It does two jobs:
-    1. Calendar invites for each session (12 hours before), kept in step with the plan.
-    2. Phone alerts (web push) through Firebase Cloud Messaging. The rules live in alerts.js.
-  See robot/README.md for setup.
+
+  Each minute, in this order:
+    1. Saved alerts whose time has come are sent (they were worked out ahead, so this needs no reading).
+    2. "Anything new?": one tiny look at Firebase. Only if something changed, or 5 minutes have
+       passed, does it do a full run: read the plan, send what is due, save what comes due next.
+    3. Last of all, the calendar invites, so a slow calendar can never hold up an alert.
+  The alert rules live in alerts.js. See robot/README.md for setup and for how the timing works.
 */
 import { decodeDoc, wantedInvites, planSync } from './core.js';
-import { planAlerts, dueNow, testAlerts } from './alerts.js';
+import { planAlerts, dueNow, testAlerts, keepUntold } from './alerts.js';
 
-const MAX_CAL_CHANGES = 40;   // calendar changes per run, to stay far inside Google's daily limits
-const MAX_PUSHES = 150;       // phone alerts per run
-const SLOW_DATA_MINUTES = 15; // settings, people and events are re-read every 15 minutes; the rota, answers and phones every run
+const MIN = 60e3;
+const DAY = 24 * 60 * MIN;
+
+const MAX_CAL_CHANGES = 40;       // calendar changes per run, to stay far inside Google's daily limits
+const MAX_PUSHES = 150;           // phone alerts per run; any more go a minute later
 const KEEP_SENT_DAYS = 10;
+const QUICK_RETRIES = 5;          // a failed send is tried again each minute this many times, then on every full run
 
-const FULL_EVERY_MS = 4.5 * 60e3;   // a full run about every 5 minutes (the trigger wakes the robot every minute)
-const LOOKAHEAD_MS = 7 * 60e3;      // alerts due before the next full run are saved for the quick checks
-const BUSY_MS = 90e3;               // a run that started less than this ago is treated as still going
-const IDLE_TICK_MS = 600;           // what one do-nothing wake-up is assumed to cost (pessimistic)
-const BRAKE_MINUTES = 65;           // Google allows 90 minutes of trigger time a day; at this estimate the robot slows itself down
+const FULL_EVERY_MS = 4.5 * MIN;  // a full run about every 5 minutes, even when nothing changed
+const RETRY_FULL_MS = 1.8 * MIN;  // after a full run that failed (Firebase down), wait 2 minutes
+const LOOKAHEAD_MS = 60 * MIN;    // alerts are saved an hour ahead, so they still go out if Firebase cannot be read
+const BUSY_MS = 90e3;             // a run that started less than this ago is treated as still going
+const CAL_BUSY_MS = 6 * MIN;      // Google stops any run at 6 minutes
+
+/* Google allows 90 minutes of running time a day. The robot counts its own, and slows itself down in two steps. */
+const WAKE_COST_MS = 700;         // what Google counts for starting the script, on top of the work itself
+const SAVER_MINUTES = 60;         // from here: no more "anything new?" looks (new things take up to 5 minutes)
+const BRAKE_MINUTES = 75;         // from here: wake every 5 minutes until tomorrow
+
+const LOOK_FROM_HOUR = 5;         // no "anything new?" looks between midnight and 5am
 
 const PROPS = () => PropertiesService.getScriptProperties();
 const CACHE = () => CacheService.getScriptCache();
@@ -73,7 +82,7 @@ function call(url, options) {
 
 const getDoc = (path) => decodeDoc(call(firestore() + '/' + path));
 const isoDay = (d) => Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-const daysAgo = (n) => isoDay(new Date(Date.now() - n * 864e5));
+const daysAgo = (n) => isoDay(new Date(Date.now() - n * DAY));
 
 function listCol(col) {
   const out = [];
@@ -86,27 +95,27 @@ function listCol(col) {
   return out;
 }
 
-function queryCol(col, field, from) {
-  const body = {
-    structuredQuery: {
-      from: [{ collectionId: col }],
-      where: { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: from } } }
-    }
+const typed = (v) => (typeof v === 'number' ? { integerValue: String(Math.round(v)) } : { stringValue: v });
+
+/** One Firestore query: `where` is a list of [field, operator, value]. */
+function queryRequest(col, where, extra) {
+  const filters = where.map(([field, op, value]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: typed(value) } }));
+  const query = Object.assign({
+    from: [{ collectionId: col }],
+    where: filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters } }
+  }, extra || {});
+  return {
+    url: firestore() + ':runQuery', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + accessToken() }, payload: JSON.stringify({ structuredQuery: query })
   };
-  const res = call(firestore() + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body) });
-  return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
 }
 
-/** Tasks that are not done yet (the only ones that can need an alert). */
-function openTasks() {
-  const body = {
-    structuredQuery: {
-      from: [{ collectionId: 'tasks' }],
-      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'NOT_EQUAL', value: { stringValue: 'done' } } }
-    }
-  };
-  const res = call(firestore() + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body) });
-  return res.filter((x) => x.document).map((x) => decodeDoc(x.document));
+/** Runs several queries at the same time. Answers one list of documents per query. */
+function runQueries(requests) {
+  return UrlFetchApp.fetchAll(requests).map((res) => {
+    if (res.getResponseCode() >= 300) throw new Error('Firebase said ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+    return JSON.parse(res.getContentText()).filter((x) => x.document).map((x) => decodeDoc(x.document));
+  });
 }
 
 /* Big values are split over several cache or property entries (each one has a size limit). */
@@ -132,7 +141,7 @@ function getBig(get, name) {
 
 /** For events starting in the next 3 days: how many checklist items are still open (for the owners' reminder). */
 function countOpenItems(progs) {
-  const soon = isoDay(new Date(Date.now() + 3 * 864e5));
+  const soon = isoDay(new Date(Date.now() + 3 * DAY));
   progs
     .filter((p) => p.published === true && p.start >= daysAgo(0) && p.start <= soon)
     .forEach((p) => {
@@ -145,32 +154,90 @@ function countOpenItems(progs) {
     });
 }
 
-/** Settings, people and events change rarely: read them every 15 minutes. The rota, answers and phones: every run. */
-function readData() {
+/** A list kept in Google's cache for some minutes, with the time it was read. */
+function kept(name, minutes, read) {
   const cache = CACHE();
-  let slow = getBig((k) => cache.get(k), 'slow');
-  if (!slow) {
-    slow = {
-      settings: getDoc('settings/main'),
-      members: listCol('members'),
-      progs: queryCol('programmes', 'start', daysAgo(60))
-    };
-    countOpenItems(slow.progs);
-    putBig((entries) => cache.putAll(entries, SLOW_DATA_MINUTES * 60), 'slow', slow);
-  }
-  return Object.assign({}, slow, {
-    prayers: queryCol('prayers', 'date', daysAgo(6)), // the past week too, for Saturday's thank-you
-    confirmations: queryCol('confirmations', 'date', daysAgo(1)),
-    tasks: openTasks(),
-    tokens: listCol('pushTokens')
+  const hit = getBig((k) => cache.get(k), name);
+  if (hit) return hit;
+  const fresh = { at: Date.now(), value: read() };
+  putBig((entries) => cache.putAll(entries, minutes * 60), name, fresh);
+  return fresh;
+}
+
+/** The kept list with the documents that changed since put in place. */
+function withChanges(list, changed) {
+  const byId = new Map(list.map((d) => [d.id, d]));
+  changed.forEach((d) => byId.set(d.id, Object.assign({}, d, byId.has(d.id) ? { openItems: byId.get(d.id).openItems } : {})));
+  return [...byId.values()];
+}
+
+/**
+ * Everything the alert rules need. Firebase's free plan allows 50,000 reads a day, shared with the app,
+ * so long lists are read whole only now and then; in between, only what changed is read.
+ */
+function readData() {
+  const people = kept('people', 15, () => ({ settings: getDoc('settings/main'), members: listCol('members') }));
+  const progs = kept('progs', 15, () => {
+    const [list] = runQueries([queryRequest('programmes', [['start', 'GREATER_THAN_OR_EQUAL', daysAgo(60)]])]);
+    countOpenItems(list);
+    return list;
   });
+  const tasks = kept('tasks', 30, () => runQueries([queryRequest('tasks', [['status', 'NOT_EQUAL', 'done']])])[0]);
+  const tokens = kept('tokens', 30, () => listCol('pushTokens'));
+
+  const since = (list) => list.at - 10 * MIN; // phones' clocks are not exact
+  const [prayers, confirmations, newProgs, newTasks, newTokens, tests] = runQueries([
+    queryRequest('prayers', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(6)], ['date', 'LESS_THAN_OR_EQUAL', daysAgo(-9)]]), // the past week too, for Saturday's thank-you
+    queryRequest('confirmations', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(1)]]),
+    queryRequest('programmes', [['updatedAt', 'GREATER_THAN', since(progs)]]),
+    queryRequest('tasks', [['updatedAt', 'GREATER_THAN', since(tasks)]]),
+    queryRequest('pushTokens', [['at', 'GREATER_THAN', since(tokens)]]),
+    queryRequest('pushTokens', [['testAt', 'GREATER_THAN', Date.now() - 60 * MIN]])
+  ]);
+  return {
+    settings: people.value.settings,
+    members: people.value.members,
+    progs: withChanges(progs.value, newProgs).filter((p) => p.start >= daysAgo(60)),
+    tasks: withChanges(tasks.value, newTasks).filter((t) => t.status !== 'done'),
+    tokens: withChanges(tokens.value, newTokens.concat(tests)),
+    prayers,
+    confirmations
+  };
+}
+
+/** Where a change shows up: the newest time in each of these fields. */
+const WATCHED = { prayers: 'updatedAt', programmes: 'updatedAt', tasks: 'updatedAt', confirmations: 'at', pushTokens: 'testAt' };
+
+/** The every-minute look: has anything changed since the last one? Costs one small read per list. */
+function somethingNew(tick, now, log) {
+  const seen = tick.seen || {};
+  const names = Object.keys(WATCHED);
+  let found;
+  try {
+    found = runQueries(names.map((col) => {
+      const field = WATCHED[col];
+      return queryRequest(col, [[field, 'GREATER_THAN', seen[col] || tick.full], [field, 'LESS_THAN_OR_EQUAL', now + MIN]], {
+        select: { fields: [{ fieldPath: field }] },
+        orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }],
+        limit: 1
+      });
+    }));
+  } catch (e) {
+    log.push('Could not look for changes: ' + e.message); // the next full run sees them anyway
+    return false;
+  }
+  const changed = names.filter((col, i) => found[i].length > 0);
+  names.forEach((col, i) => { if (found[i].length) seen[col] = Number(found[i][0][WATCHED[col]]); });
+  tick.seen = seen;
+  if (changed.length) log.push('Something new in: ' + changed.join(', '));
+  return changed.length > 0;
 }
 
 /* ---------- job 1: calendar invites ---------- */
 
 function readCalendar(cal) {
   const from = new Date(Date.now() - 36 * 3600e3);
-  const to = new Date(Date.now() + 3 * 864e5);
+  const to = new Date(Date.now() + 3 * DAY);
   return cal.getEvents(from, to)
     .filter((e) => e.getTag('dckey'))
     .map((e) => ({ eventId: e.getId(), key: e.getTag('dckey'), start: e.getStartTime().getTime(), end: e.getEndTime().getTime(), title: e.getTitle(), ev: e }));
@@ -211,21 +278,27 @@ function syncCalendar(data, dry, log) {
 
 /* What the robot remembers between runs, kept in Script Properties:
      a:<hash>    an alert that was sent (time sent)
+     p:<hash>    an alert that reached some phones but not all yet ({ t: time, n: tries, ok: phones reached })
      t:<device>  the last test alert sent to that phone
      x:<device>  a phone address Firebase said is gone (skipped until the phone saves a new one)
-     snap:*      who was down for what, to spot changes */
+     snap:*      who was down for what, to spot changes
+     due:*       the alerts of the next hour, ready to send */
 const hash = (text) => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text)).slice(0, 16);
 
 function loadMemory(alerts) {
   const all = PROPS().getProperties();
+  const sentAt = (id, old) => Number(all['a:' + hash(id)] || (old && all['a:' + hash(old)]) || 0);
   const sent = {};
+  const partial = {};
   alerts.forEach((a) => {
-    const t = all['a:' + hash(a.id)];
-    if (t) sent[a.id] = Number(t);
+    const at = sentAt(a.id, a.old);
+    if (at) sent[a.id] = at;
     if (a.afterAsk) {
-      const asked = all['a:' + hash(a.afterAsk)];
-      if (asked) sent[a.afterAsk] = Number(asked);
+      const asked = sentAt(a.afterAsk, a.afterAskOld);
+      if (asked) sent[a.afterAsk] = asked;
     }
+    const p = all['p:' + hash(a.id)];
+    if (p) partial[a.id] = JSON.parse(p);
   });
   const tested = {};
   const dead = {};
@@ -233,7 +306,7 @@ function loadMemory(alerts) {
     if (k.indexOf('t:') === 0) tested[k.slice(2)] = Number(all[k]);
     if (k.indexOf('x:') === 0) dead[k.slice(2)] = all[k];
   });
-  return { all, sent, tested, dead };
+  return { all, sent, partial, tested, dead };
 }
 
 /** Alerts for the same session replace each other on the phone instead of piling up. */
@@ -259,220 +332,298 @@ function pushRequest(token, alert, now) {
   };
 }
 
-/** One request per alert per phone. `phonesOf(alert)` answers which phones should get it. */
-function jobsFor(due, phonesOf) {
-  const jobs = [];
-  due.forEach((alert) => phonesOf(alert).forEach((phone) => jobs.push({ alert, phone })));
-  return jobs;
+/** Sends many pushes at the same time. Answers [{ code, text }]; a connection that failed counts as code 0. */
+function pushAll(jobs, now) {
+  const out = [];
+  for (let i = 0; i < jobs.length; i += 50) {
+    const chunk = jobs.slice(i, i + 50);
+    try {
+      UrlFetchApp.fetchAll(chunk.map((j) => pushRequest(j.phone.token, j.alert, now)))
+        .forEach((res) => out.push({ code: res.getResponseCode(), text: res.getContentText() }));
+    } catch (e) {
+      while (out.length < i + chunk.length) out.push({ code: 0, text: e.message });
+    }
+  }
+  return out;
 }
 
-/** Sends the jobs, then remembers what went out. A busy or failed Firebase (429, 5xx) is tried again next time. */
-function deliver(jobs, due, now, log) {
-  const props = PROPS();
-  const results = [];
-  for (let i = 0; i < Math.min(jobs.length, MAX_PUSHES); i += 50) {
-    const chunk = jobs.slice(i, Math.min(i + 50, MAX_PUSHES));
-    const responses = UrlFetchApp.fetchAll(chunk.map((j) => pushRequest(j.phone.token, j.alert, now)));
-    responses.forEach((res, k) => results.push({ job: chunk[k], code: res.getResponseCode(), text: res.getContentText() }));
-  }
-  if (jobs.length > MAX_PUSHES) log.push('  more alerts are waiting; they go on the next run');
+/**
+ * What Firebase's answer means for a phone:
+ *   'ok'     it accepted the alert
+ *   'gone'   this phone's address no longer exists; it renews when they next open the app
+ *   'refused' this one message was not accepted; the phone itself is fine
+ *   'retry'  Firebase was busy or could not be reached
+ */
+function verdict({ code, text }) {
+  if (code === 200) return 'ok';
+  if (code === 404 || /UNREGISTERED/.test(text)) return 'gone';
+  if (code === 400) return /registration token/i.test(text) ? 'gone' : 'refused';
+  return 'retry';
+}
 
-  const retry = new Set();
+/**
+ * Sends each due alert to its phones and remembers, phone by phone, who has it, so a retry only goes
+ * to the phones still waiting. Answers { finished: ids sent to everyone, again: try again next minute }.
+ */
+function deliver(due, phonesOf, memory, now, log) {
+  const props = PROPS();
+  const reached = (alert) => (memory.partial[alert.id] || { ok: [] }).ok;
+  const all = [];
+  due.forEach((alert) => phonesOf(alert)
+    .filter((phone) => !reached(alert).includes(phone.id))
+    .forEach((phone) => all.push({ alert, phone })));
+  const jobs = all.slice(0, MAX_PUSHES);
+  const answers = pushAll(jobs, now);
+  if (answers.some((a) => a.code === 401)) CACHE().remove('google-token-2'); // sign in afresh next time
+
   const updates = {};
-  let ok = 0;
-  results.forEach(({ job, code, text }) => {
-    if (code === 200) {
-      ok++;
-    } else if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(text)) {
-      updates['x:' + job.phone.id] = job.phone.token; // this phone's address is gone; it renews when they next open the app
-    } else {
-      retry.add(job.alert.id);
-      log.push('  could not send to ' + (job.phone.email || job.phone.id) + ' (' + code + '): ' + text.slice(0, 120));
-    }
+  const results = new Map(due.map((alert) => [alert.id, { ok: [], waiting: [], problems: [] }]));
+  jobs.forEach(({ alert, phone }, i) => {
+    const r = results.get(alert.id);
+    const v = verdict(answers[i]);
+    if (v === 'ok') r.ok.push(phone.id);
+    if (v === 'retry') r.waiting.push(phone.id);
+    if (v === 'gone') updates['x:' + phone.id] = phone.token;
+    if (v !== 'ok') r.problems.push(v + ' (' + answers[i].code + ') ' + answers[i].text.replace(/\s+/g, ' ').slice(0, 120));
   });
-  const notTried = new Set(jobs.slice(MAX_PUSHES).map((j) => j.alert.id));
+  all.slice(MAX_PUSHES).forEach(({ alert, phone }) => results.get(alert.id).waiting.push(phone.id));
+
+  const finished = new Set();
+  let again = false;
   due.forEach((alert) => {
-    if (notTried.has(alert.id) || retry.has(alert.id)) return;
-    if (alert.tokenId) updates['t:' + alert.tokenId] = String(alert.testAt);
-    else updates['a:' + hash(alert.id)] = String(now);
-    (alert.alsoMark || []).forEach((id) => { updates['a:' + hash(id)] = String(now); });
+    const r = results.get(alert.id);
+    const name = 'p:' + hash(alert.id);
+    if (r.waiting.length) {
+      const tries = ((memory.partial[alert.id] || {}).n || 0) + 1;
+      updates[name] = JSON.stringify({ t: now, n: tries, ok: reached(alert).concat(r.ok) });
+      if (tries <= QUICK_RETRIES) again = true;
+    } else {
+      finished.add(alert.id);
+      if (memory.partial[alert.id]) props.deleteProperty(name);
+      if (alert.tokenId) updates['t:' + alert.tokenId] = String(alert.testAt);
+      else updates['a:' + hash(alert.id)] = String(now);
+      (alert.alsoMark || []).forEach((id) => { updates['a:' + hash(id)] = String(now); });
+    }
+    const who = (alert.to || ['the phone that asked']).join(', ');
+    const count = r.ok.length + r.waiting.length + r.problems.filter((p) => !p.startsWith('retry')).length;
+    log.push('  ' + alert.title + ' → ' + who + ': ' +
+      (count ? r.ok.length + ' of ' + count + ' phones' : 'no phone with alerts on') +
+      (r.waiting.length ? ', trying the rest again' : ''));
+    r.problems.forEach((p) => log.push('      ' + p));
   });
   props.setProperties(updates);
-  log.push('  sent ' + ok + ' of ' + Math.min(jobs.length, MAX_PUSHES));
-  return updates;
+  return { finished, again };
 }
 
-/** The part of an alert the quick checks need, with who gets it (as phone ids). */
-function savedAlert(a, phones) {
-  return {
-    id: a.id, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways, afterAsk: a.afterAsk,
-    alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body,
-    ph: phones.map((t) => t.id)
-  };
-}
+/** The part of an alert the every-minute check needs. */
+const savedAlert = (a) => ({
+  id: a.id, old: a.old, to: a.to, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways,
+  afterAsk: a.afterAsk, afterAskOld: a.afterAskOld, alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body
+});
+const readSaved = () => getBig((k) => PROPS().getProperty(k), 'due') || { alerts: [], tokens: [] };
 
+/** The phones an alert goes to: everyone it is for, on every phone where they turned alerts on. */
+const phonesFrom = (tokens, dead) => {
+  const live = tokens.filter((t) => t.token && dead[t.id] !== t.token);
+  return (alert) => live.filter((t) => (alert.tokens
+    ? alert.tokens.includes(t.token)
+    : (alert.to || []).includes(String(t.email).toLowerCase())));
+};
+
+/** When the robot next has something to send: next minute if a send must be tried again, else the first alert still to come. */
+const nextTime = (alerts, again, now) =>
+  (again ? now + 1 : alerts.reduce((m, a) => (a.from > now && (!m || a.from < m) ? a.from : m), 0));
+
+/** Send what is due, then save the alerts of the next hour. Answers when the next one comes. */
 function sendAlerts(data, dry, log) {
   const now = Date.now();
   const props = PROPS();
   const oldSnap = getBig((k) => props.getProperty(k), 'snap');
   const plan = planAlerts(data, now, oldSnap);
-  const memory = loadMemory(plan.alerts);
-  const tokens = (data.tokens || []).filter((t) => t.token && memory.dead[t.id] !== t.token);
-  const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
-  const phonesOf = (alert) => (alert.tokens
-    ? tokens.filter((t) => alert.tokens.includes(t.token))
-    : tokens.filter((t) => alert.to.includes(String(t.email).toLowerCase())));
+  const tokens = (data.tokens || []).filter((t) => t.token);
 
+  const memory = loadMemory(plan.alerts);
+  const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
   log.push('Alerts: ' + due.length + ' due now · ' + tokens.length + ' phones with alerts on');
   if (plan.unreachable.length) log.push('  on the plan but no email: ' + plan.unreachable.join(', '));
+  const gone = tokens.filter((t) => memory.dead[t.id] === t.token);
+  if (gone.length) log.push('  turn alerts off and on again on the phone of: ' + gone.map((t) => t.name || t.email).join(', '));
   if (dry) {
     due.slice(0, 15).forEach((a) => log.push('  would send to ' + (a.to || ['test phone']).join(', ') + ': ' + a.title));
-    return { upcoming: [] };
+    return 0;
   }
 
-  const updates = deliver(jobsFor(due, phonesOf), due, now, log);
-  putBig((entries) => props.setProperties(entries), 'snap', plan.snap);
-  forgetOld(memory.all, now);
-
-  /* the alerts whose time comes before the next full run: the quick checks send them on the dot */
-  const done = (id) => !!memory.sent[id] || !!updates['a:' + hash(id)];
+  const { finished, again } = deliver(due, phonesFrom(tokens, memory.dead), memory, now, log);
+  const isDone = (a) => !!memory.sent[a.id] || finished.has(a.id);
   const upcoming = plan.alerts
-    .filter((a) => a.to && !done(a.id) && a.from <= now + LOOKAHEAD_MS && a.until > now)
-    .map((a) => savedAlert(a, phonesOf(a)))
-    .filter((a) => a.ph.length > 0);
-  return { upcoming, tokens };
+    .filter((a) => !isDone(a) && a.from <= now + LOOKAHEAD_MS && a.until > now)
+    .map(savedAlert);
+  putBig((entries) => props.setProperties(entries), 'due', {
+    alerts: upcoming,
+    tokens: tokens.map((t) => ({ id: t.id, email: t.email, token: t.token }))
+  });
+  putBig((entries) => props.setProperties(entries), 'snap', keepUntold(plan.snap, oldSnap, plan.alerts, isDone));
+  forgetOld(memory.all, now);
+  return nextTime(upcoming, again, now);
+}
+
+/** Send the saved alerts whose time has come, without reading Firebase. Answers when the next one comes. */
+function sendSaved(now, log) {
+  const saved = readSaved();
+  const memory = loadMemory(saved.alerts);
+  const due = dueNow(saved.alerts, now, memory.sent);
+  if (!due.length) return nextTime(saved.alerts, false, now);
+  log.push('Saved alerts: ' + due.length + ' due now');
+  const { again } = deliver(due, phonesFrom(saved.tokens, memory.dead), memory, now, log);
+  return nextTime(saved.alerts, again, now);
 }
 
 /** Forget sent alerts older than 10 days, so the robot's memory stays small. */
 function forgetOld(all, now) {
-  const cut = now - KEEP_SENT_DAYS * 864e5;
+  const cut = now - KEEP_SENT_DAYS * DAY;
   Object.keys(all).forEach((k) => {
-    if (k.indexOf('a:') === 0 && Number(all[k]) < cut) PROPS().deleteProperty(k);
+    const at = k.indexOf('a:') === 0 ? Number(all[k]) : k.indexOf('p:') === 0 ? JSON.parse(all[k]).t : cut;
+    if (at < cut) PROPS().deleteProperty(k);
   });
 }
 
-/* ---------- one run ---------- */
-
-/** A full run: the calendar, every alert that is due, and a saved note of what comes due in the next few minutes. */
-function run(dry) {
-  const log = [];
-  const data = readData();
-  try {
-    syncCalendar(data, dry, log);
-  } catch (e) {
-    log.push('Calendar failed: ' + e.message); // a calendar hiccup must not stop the alerts
-  }
-  const result = sendAlerts(data, dry, log);
-  Logger.log(log.join('\n'));
-  return result;
-}
-
 /* ---------- the every-minute wake-up ----------
-   One small note, 'tick', says when the last full run was, when the next saved alert comes due,
-   and how much running time today has used. Most wake-ups read it and stop. */
+   One small note, 'tick', holds what the robot needs to decide what this minute is for:
+     full    when the last full run was          next    when the next saved alert comes due
+     failed  when a full run last failed         seen    the newest change noticed in each list
+     cal     when the calendar was last synced   busy    a run is going since then
+     day/ms  the running time used today         braked  waking every 5 minutes until tomorrow */
 
 const readTick = () => {
   try { return JSON.parse(PROPS().getProperty('tick') || '{}'); } catch (e) { return {}; }
 };
 const writeTick = (tick) => PROPS().setProperty('tick', JSON.stringify(tick));
-const minutesIntoDay = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
 const dayOf = (ms) => isoDay(new Date(ms));
+const minutesUsed = (tick) => (tick.ms || 0) / MIN;
 
-/** Saves the alerts that come due before the next full run, and when the first of them does. */
-function saveUpcoming(upcoming, tokens, now) {
-  const wanted = new Set();
-  upcoming.forEach((a) => a.ph.forEach((id) => wanted.add(id)));
-  const phones = {};
-  (tokens || []).filter((t) => wanted.has(t.id)).forEach((t) => { phones[t.id] = t.token; });
-  putBig((entries) => PROPS().setProperties(entries), 'due', { alerts: upcoming, phones });
-  return nextComing(upcoming, now);
-}
-
-const nextComing = (alerts, now) => alerts.reduce((m, a) => (a.from > now && (!m || a.from < m) ? a.from : m), 0);
-
-/** A quick check: send the saved alerts whose time has come. Returns the time of the next one. */
-function quickSend(now, log) {
-  const props = PROPS();
-  const saved = getBig((k) => props.getProperty(k), 'due') || { alerts: [], phones: {} };
-  const memory = loadMemory(saved.alerts);
-  const due = dueNow(saved.alerts, now, memory.sent);
-  const phonesOf = (alert) => alert.ph.filter((id) => saved.phones[id] && memory.dead[id] !== saved.phones[id])
-    .map((id) => ({ id, token: saved.phones[id] }));
-  log.push('Quick check: ' + due.length + ' saved alerts due');
-  if (due.length) deliver(jobsFor(due, phonesOf), due, now, log);
-  return nextComing(saved.alerts, now);
-}
-
-/** Google gives 90 minutes of trigger time a day. Past BRAKE_MINUTES (estimated) the robot goes back to waking every 5 minutes. */
 function setWakeEvery(minutes) {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('runRobot').timeBased().everyMinutes(minutes).create();
 }
 
+/** A new day: the running time counts from zero, and a braked robot goes back to every minute. */
+function startDay(tick, day, log) {
+  tick.day = day;
+  tick.ms = 0;
+  if (!tick.braked) return;
+  tick.braked = false;
+  setWakeEvery(1);
+  log.push('New day: back to waking every minute.');
+}
+
+/** Once, after an update: phones the old version gave up on get a fresh chance. */
+function updateMemory() {
+  const props = PROPS();
+  if (props.getProperty('version') === '3') return;
+  Object.keys(props.getProperties()).filter((k) => k.indexOf('x:') === 0).forEach((k) => props.deleteProperty(k));
+  props.setProperty('version', '3');
+}
+
+/** Send saved alerts, then a full run if it is time or something changed. Answers the data read, or null. */
+function doMinute(tick, started, log) {
+  const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
+  const isTime = (!tick.full || started - tick.full >= FULL_EVERY_MS) && !resting;
+  const hasSaved = tick.next && started >= tick.next;
+  if (isTime || hasSaved) {
+    tick.busy = started;
+    writeTick(tick);
+  }
+  if (hasSaved) tick.next = sendSaved(started, log);
+
+  const mayLook = tick.full && !resting && minutesUsed(tick) < SAVER_MINUTES && new Date(started).getHours() >= LOOK_FROM_HOUR;
+  if (!isTime && !(mayLook && somethingNew(tick, started, log))) return null;
+
+  if (!tick.busy) {
+    tick.busy = started;
+    writeTick(tick);
+  }
+  tick.failed = started; // cleared below, once the run got through
+  const data = readData();
+  tick.next = sendAlerts(data, false, log);
+  tick.full = started;
+  tick.seen = Object.fromEntries(Object.keys(WATCHED).map((col) => [col, Math.max((tick.seen || {})[col] || 0, started)]));
+  delete tick.failed;
+  return data;
+}
+
+/** The calendar, on its own after the alerts are out. It has its own "busy" note, so the next minute's alerts do not wait for it. */
+function doCalendar(data, log) {
+  const props = PROPS();
+  const started = Date.now();
+  if (started - Number(props.getProperty('calBusy') || 0) < CAL_BUSY_MS) return;
+  props.setProperty('calBusy', String(started));
+  try {
+    syncCalendar(data, false, log);
+  } catch (e) {
+    log.push('Calendar failed: ' + e.message);
+  }
+  props.deleteProperty('calBusy');
+  const tick = readTick();
+  tick.ms = (tick.ms || 0) + (Date.now() - started);
+  writeTick(tick);
+}
+
 globalThis.runRobot = () => {
   const started = Date.now();
-  const props = PROPS();
-  if (props.getProperty('ENABLED') !== 'yes') {
+  if (PROPS().getProperty('ENABLED') !== 'yes') {
     Logger.log('Robot is switched off (ENABLED is not "yes").');
     return;
   }
   const tick = readTick();
-  const day = dayOf(started);
-
-  /* a new day: the running-time count starts again, and a braked robot goes back to every minute */
-  if (tick.day !== day) {
-    tick.day = day;
-    tick.ms = 0;
-    if (tick.braked) {
-      tick.braked = false;
-      setWakeEvery(1);
-      Logger.log('New day: back to waking every minute.');
-    }
-    tick.dirty = true;
-  }
-
-  const full = !tick.full || started - tick.full >= FULL_EVERY_MS;
-  const quick = !full && tick.next && started >= tick.next;
-  if (!full && !quick) {
-    if (tick.dirty) { delete tick.dirty; writeTick(tick); }
-    return; // nothing to do this minute
-  }
   if (tick.busy && started - tick.busy < BUSY_MS) return; // the last run is still going
-  tick.busy = started;
-  writeTick(tick);
 
   const log = [];
+  let data = null;
+  let problem = null;
+  if (tick.day !== dayOf(started)) startDay(tick, dayOf(started), log);
   try {
-    if (full) {
-      const result = run(false);
-      tick.full = started;
-      tick.next = saveUpcoming(result.upcoming, result.tokens, started);
-    } else {
-      tick.next = quickSend(started, log);
-      if (log.length) Logger.log(log.join('\n'));
-    }
-  } finally {
-    const end = Date.now();
-    delete tick.busy;
-    delete tick.dirty;
-    tick.ms = (tick.ms || 0) + (end - started) + 300;
-    const estimate = (tick.ms + minutesIntoDay(end) * IDLE_TICK_MS) / 60e3;
-    if (!tick.braked && estimate >= BRAKE_MINUTES) {
-      tick.braked = true;
-      setWakeEvery(5);
-      Logger.log('Running-time brake: about ' + Math.round(estimate) + ' minutes used today. Waking every 5 minutes until tomorrow.');
-    }
-    writeTick(tick);
+    updateMemory();
+    data = doMinute(tick, started, log);
+  } catch (e) {
+    problem = e;
+    log.push('This run failed: ' + e.message + '. Saved alerts still go out; trying again in 2 minutes.');
   }
+
+  const syncNow = data && started - (tick.cal || 0) >= FULL_EVERY_MS;
+  if (syncNow) tick.cal = started;
+  delete tick.busy;
+  tick.ms = (tick.ms || 0) + (Date.now() - started) + WAKE_COST_MS;
+  if (!tick.braked && minutesUsed(tick) >= BRAKE_MINUTES) {
+    tick.braked = true;
+    setWakeEvery(5);
+    log.push('Running-time brake: about ' + Math.round(minutesUsed(tick)) + ' minutes used today. Waking every 5 minutes until tomorrow.');
+  }
+  writeTick(tick);
+
+  if (syncNow) doCalendar(data, log);
+  if (data) log.push('Running time today: about ' + Math.round(minutesUsed(readTick())) + ' of 90 minutes');
+  if (log.length) Logger.log(log.join('\n'));
+  if (problem) throw problem; // so Executions shows this run as Failed
 };
 
 // The functions you run from the Apps Script editor:
-globalThis.testRun = () => { run(true); }; // shows what it WOULD do. Sends nothing.
+/** Shows what it WOULD do. Sends nothing. */
+globalThis.testRun = () => {
+  const log = [];
+  const data = readData();
+  sendAlerts(data, true, log);
+  const problems = [];
+  somethingNew({ full: Date.now() - DAY }, Date.now(), problems);
+  const failed = problems.find((p) => p.indexOf('Could not') === 0);
+  log.push(failed || 'The every-minute look for changes works.');
+  syncCalendar(data, true, log);
+  Logger.log(log.join('\n'));
+};
 globalThis.startRobot = () => {
   setWakeEvery(1);
   PROPS().setProperty('ENABLED', 'yes');
   PROPS().deleteProperty('tick');
-  Logger.log('Robot started: it wakes every minute, does a full check about every 5 minutes, and sends alerts the minute they come due.');
+  Logger.log('Robot started: it wakes every minute, sends alerts the minute they come due, and notices changes within a minute or two.');
 };
 globalThis.stopRobot = () => {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
@@ -483,6 +634,6 @@ globalThis.stopRobot = () => {
 globalThis.resetAlerts = () => {
   const keep = ['SERVICE_ACCOUNT', 'ENABLED'];
   Object.keys(PROPS().getProperties()).forEach((k) => { if (!keep.includes(k)) PROPS().deleteProperty(k); });
-  CACHE().remove('slow:n');
+  ['people', 'progs', 'tasks', 'tokens'].forEach((name) => CACHE().remove(name + ':n'));
   Logger.log('Alert memory cleared.');
 };

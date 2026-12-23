@@ -2,7 +2,7 @@
   Phone alerts: who gets which push, and when.
 
   Pure functions only (no Google services), so every rule here can be tested.
-  The robot runs this about every 5 minutes (a full run). Each run it works out every alert that
+  The robot runs this on every full run (when something changed, and about every 5 minutes). Each run it works out every alert that
   *could* be due, then `dueNow` keeps only the ones whose time has come and that
   have not been sent yet. glue.js does the sending and remembers what was sent.
 
@@ -57,7 +57,7 @@
 import { sessionsFrom, atTime, minsOf } from '../src/lib/sessions.js';
 import { todayItems, clockMins, eventDates } from '../src/lib/plan.js';
 import { people } from '../src/lib/people.js';
-import { withPrayerCovers, isMeIn, lower, clean, iso, addDays } from '../src/lib/util.js';
+import { withPrayerCovers, isForSession, isMeIn, lower, clean, iso, addDays } from '../src/lib/util.js';
 
 export const HOST_EARLY_MIN = 15;
 export const QUIET_FROM_HOUR = 23;
@@ -146,13 +146,13 @@ function makeContext(data, now) {
       const person = personFor(s.who);
       const email = person ? person.email : '';
       const answer = email
-        ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && c.itemId === s.itemId)
+        ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && isForSession(c, s))
         : null;
       return {
         ...s,
         at: s.at.getTime(),
         email,
-        isHost: s.kind === 'prayer' && String(s.itemId).endsWith('host'),
+        isHost: s.isHost === true,
         status: answer ? answer.status : ''
       };
     });
@@ -166,6 +166,14 @@ function makeContext(data, now) {
   const setmen = emailsOf((m) => m.role === 'leadership');
   return { now, settings, members, managers, techLeads, coverers, setmen, all, progs, tasks, personFor, sessions, covers, confirmations, rawPrayers: data.prayers || [] };
 }
+
+/**
+ * The id the robot remembers an alert by. It holds the start time, so a session that moves gets its
+ * alerts again at the new time. `old` is the id used before that, so nothing already sent is repeated.
+ */
+const timed = (kind, s) => ({ id: kind + '|' + s.key + '|' + s.at, old: kind + '|' + (s.oldKey || s.key) });
+/** The "please confirm" ask goes out once per session, whatever the time. */
+const askOf = (s) => ({ id: 'ask|' + s.key, old: 'ask|' + (s.oldKey || s.key) });
 
 const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
 
@@ -182,34 +190,34 @@ function sessionAlerts(ctx) {
     if (s.isHost) {
       const join = s.at - HOST_EARLY_MIN * MIN;
       if (!confirmed) {
-        out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
+        out.push({ ...base, ...askOf(s), from: ask, until: s.at - HOUR,
           title: 'Please confirm: hosting ' + s.event,
           body: 'You are hosting at ' + when(s.at, ctx.now) + '. Please open the call by ' + clock(join) +
             ' and confirm your availability in Driven Command.' });
-        out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+        out.push({ ...base, ...timed('nudge', s), from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: askOf(s).id, afterAskOld: askOf(s).old,
           title: 'Reminder: hosting ' + s.event,
           body: 'You have not yet confirmed. The session is at ' + when(s.at, ctx.now) +
             '. Please confirm, or let us know if you cannot make it.' });
       }
-      out.push({ ...base, id: 'join|' + s.key, from: join - 15 * MIN, until: join + 5 * MIN,
+      out.push({ ...base, ...timed('join', s), from: join - 15 * MIN, until: join + 5 * MIN,
         title: 'Please open the call at ' + clock(join),
         body: 'You are hosting ' + s.event + ' at ' + clock(s.at) + '. Please have the call ready before the leads arrive.' });
       return;
     }
 
     if (!confirmed) {
-      out.push({ ...base, id: 'ask|' + s.key, from: ask, until: s.at - HOUR,
+      out.push({ ...base, ...askOf(s), from: ask, until: s.at - HOUR,
         title: 'Please confirm: ' + s.title,
         body: 'You are leading at ' + when(s.at, ctx.now) + '. Please confirm your availability in Driven Command.' });
-      out.push({ ...base, id: 'nudge|' + s.key, from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: 'ask|' + s.key,
+      out.push({ ...base, ...timed('nudge', s), from: s.at - 3 * HOUR, until: s.at - HOUR, afterAsk: askOf(s).id, afterAskOld: askOf(s).old,
         title: 'Reminder: ' + s.title,
         body: 'You have not yet confirmed. You are leading at ' + clock(s.at) +
           '. Please confirm, or let us know if you cannot make it.' });
     }
-    out.push({ ...base, id: 'h1|' + s.key, from: s.at - HOUR, until: s.at - 10 * MIN,
+    out.push({ ...base, ...timed('h1', s), from: s.at - HOUR, until: s.at - 10 * MIN,
       title: s.title + ' begins at ' + clock(s.at),
       body: 'You are leading. Please make sure your data and battery are sufficient.' });
-    out.push({ ...base, id: 'm10|' + s.key, from: s.at - 10 * MIN, until: s.at + 5 * MIN,
+    out.push({ ...base, ...timed('m10', s), from: s.at - 10 * MIN, until: s.at + 5 * MIN,
       title: 'You are on at ' + clock(s.at),
       body: s.title + '. Please be ready to begin.' });
   });
@@ -227,7 +235,7 @@ function escalations(ctx) {
         ? 'You may wish to follow up.'
         : 'They cannot receive alerts. Please add their email under People.';
       return {
-        id: 'esc|' + s.key, to: [...new Set(to)], sessionAt: s.at, url: '#/reminders',
+        ...timed('esc', s), to: [...new Set(to)], sessionAt: s.at, url: '#/reminders',
         from: s.at - 2 * HOUR, until: s.at,
         title: 'Awaiting confirmation: ' + s.who,
         body: s.who + ' has not yet confirmed ' + role + ' ' + s.event + ' at ' + clock(s.at) + '. ' + reach
@@ -242,7 +250,7 @@ function missingHosts(ctx) {
     .map((p) => ({ p, at: atTime(p.date, minsOf(p.start)).getTime() }))
     .filter(({ at }) => at > ctx.now)
     .map(({ p, at }) => ({
-      id: 'nohost|' + p.id, to: [...new Set([...ctx.techLeads, ...ctx.managers])], sessionAt: at, url: '#/rhythms',
+      id: 'nohost|' + p.id + '|' + at, old: 'nohost|' + p.id, to: [...new Set([...ctx.techLeads, ...ctx.managers])], sessionAt: at, url: '#/rhythms',
       from: at - 3 * HOUR, until: at,
       title: 'Host needed: ' + (clean(p.title) || 'Prayer'),
       body: 'The session at ' + when(at, ctx.now) + ' has no host assigned. Please assign one under Technical.'
@@ -253,7 +261,7 @@ function missingHosts(ctx) {
 function cantMakeIt(ctx) {
   const out = [];
   ctx.confirmations.filter((c) => c.status === 'cant').forEach((c) => {
-    const s = ctx.sessions.find((x) => x.date === c.date && x.itemId === c.itemId && isMeIn(x.who, [c.name]));
+    const s = ctx.sessions.find((x) => x.date === c.date && isForSession(c, x) && isMeIn(x.who, [c.name]));
     if (!s || s.at <= ctx.now) return; // already covered (the name changed) or over
     const who = clean(c.name) || 'A lead';
     out.push({
@@ -581,48 +589,82 @@ export function snapshot(ctx) {
     .filter((s) => s.email && s.at > ctx.now && s.at <= ctx.now + CHANGE_WINDOW)
     .forEach((s) => {
       const mine = (snap.people[s.email] = snap.people[s.email] || {});
-      mine[s.key] = { at: s.at, title: s.isHost ? s.event + ' (host)' : s.title, date: s.date, itemId: s.itemId, ask: askTime(s.at) };
+      mine[s.key] = { at: s.at, title: s.isHost ? s.event + ' (host)' : s.title, date: s.date, itemId: s.itemId, oldItemId: s.oldItemId, ask: askTime(s.at) };
     });
   return snap;
+}
+
+/**
+ * The snapshot to keep when some people have not been told of a change yet (held overnight, or their phone
+ * could not be reached): they keep their old one, so the change is still seen, in today's words, next time.
+ */
+export function keepUntold(snap, oldSnap, alerts, isTold) {
+  const kept = { ...snap, since: {} };
+  if (!oldSnap || !oldSnap.people) return kept;
+  alerts.filter((a) => a.id.startsWith('chg|') && !isTold(a)).forEach((a) => {
+    const email = a.to[0];
+    kept.people[email] = oldSnap.people[email] || {};
+    kept.since[email] = (oldSnap.since && oldSnap.since[email]) || oldSnap.time;
+  });
+  return kept;
 }
 
 function changeAlerts(ctx, oldSnap, newSnap) {
   if (!oldSnap || !oldSnap.people) return []; // first run: nothing to compare with yet
   const out = [];
-  const coveredFrom = (email, x) => ctx.covers.some((c) => lower(c.fromEmail) === email && c.date === x.date && c.itemId === x.itemId);
-  const coveredBy = (email, x) => ctx.covers.some((c) => lower(c.email) === email && c.date === x.date && c.itemId === x.itemId);
+  const coveredFrom = (email, x) => ctx.covers.some((c) => lower(c.fromEmail) === email && c.date === x.date && isForSession(c, x));
+  const coveredBy = (email, x) => ctx.covers.some((c) => lower(c.email) === email && c.date === x.date && isForSession(c, x));
   const stillAhead = (at) => at > ctx.now + 10 * MIN;
   const emails = new Set([...Object.keys(oldSnap.people), ...Object.keys(newSnap.people)]);
+
+  /* the time of the snapshot compared with is part of the id, so being added, removed and added again are three alerts */
+  const seenAt = (email) => (oldSnap.since && oldSnap.since[email]) || oldSnap.time;
+  const idOf = (email, key, what) => 'chg|' + email + '|' + key + '|' + what + '|' + seenAt(email);
 
   emails.forEach((email) => {
     const before = oldSnap.people[email] || {};
     const after = newSnap.people[email] || {};
+    const added = Object.keys(after).filter((key) => !before[key]);
+    const gone = Object.keys(before).filter((key) => !after[key]);
+    const moved = Object.keys(after).filter((key) => before[key]).map((key) => ({ key, old: before[key], x: after[key] }));
 
-    Object.entries(after).forEach(([key, x]) => {
-      const old = before[key];
-      if (!old) {
-        const wouldHaveSeen = x.at <= oldSnap.time + CHANGE_WINDOW; // not just a session that came into view
-        if (!wouldHaveSeen || coveredBy(email, x) || !stillAhead(x.at)) return;
-        out.push({
-          id: 'chg|' + email + '|' + key + '|add', to: [email], sessionAt: x.at, url: '#/',
-          from: ctx.now, until: x.at, alsoMark: x.ask <= ctx.now ? ['ask|' + key] : [],
-          title: 'New assignment: ' + x.title,
-          body: 'You are scheduled for ' + when(x.at, ctx.now) + '. Please confirm your availability in Driven Command.'
-        });
-      } else if (old.at !== x.at && stillAhead(x.at)) {
-        out.push({
-          id: 'chg|' + email + '|' + key + '|move|' + x.at, to: [email], sessionAt: x.at, url: '#/',
-          from: ctx.now, until: x.at,
-          title: 'Time changed: ' + x.title,
-          body: 'Now at ' + when(x.at, ctx.now) + ' (previously ' + when(old.at, ctx.now) + ').'
-        });
-      }
+    /* the same session under another slot (leads put in another order, or a session made again) is not "removed" and "added" */
+    gone.slice().forEach((oldKey) => {
+      const old = before[oldKey];
+      const same = added.filter((key) => after[key].title === old.title && after[key].date === old.date);
+      const key = same.find((k) => after[k].at === old.at) || same[0];
+      if (!key) return;
+      added.splice(added.indexOf(key), 1);
+      gone.splice(gone.indexOf(oldKey), 1);
+      moved.push({ key, old, x: after[key] });
     });
 
-    Object.entries(before).forEach(([key, x]) => {
-      if (after[key] || !stillAhead(x.at) || coveredFrom(email, x)) return;
+    added.forEach((key) => {
+      const x = after[key];
+      const wouldHaveSeen = x.at <= seenAt(email) + CHANGE_WINDOW; // not just a session that came into view
+      if (!wouldHaveSeen || coveredBy(email, x) || !stillAhead(x.at)) return;
       out.push({
-        id: 'chg|' + email + '|' + key + '|off', to: [email], sessionAt: x.at, url: '#/',
+        id: idOf(email, key, 'add'), to: [email], sessionAt: x.at, url: '#/',
+        from: ctx.now, until: x.at, alsoMark: x.ask <= ctx.now ? ['ask|' + key] : [],
+        title: 'New assignment: ' + x.title,
+        body: 'You are scheduled for ' + when(x.at, ctx.now) + '. Please confirm your availability in Driven Command.'
+      });
+    });
+
+    moved.filter(({ old, x }) => old.at !== x.at && stillAhead(x.at)).forEach(({ key, old, x }) => {
+      out.push({
+        id: idOf(email, key, 'move ' + x.at), to: [email], sessionAt: x.at, url: '#/',
+        from: ctx.now, until: x.at,
+        title: 'Time changed: ' + x.title,
+        body: 'Now at ' + when(x.at, ctx.now) + ' (previously ' + when(old.at, ctx.now) + ').'
+      });
+    });
+
+    gone.forEach((key) => {
+      const x = before[key];
+      if (!stillAhead(x.at) || coveredFrom(email, x)) return;
+      out.push({
+        id: idOf(email, key, 'off'), to: [email], sessionAt: x.at, url: '#/',
         from: ctx.now, until: x.at,
         title: 'Schedule update: ' + x.title,
         body: 'You are no longer scheduled for ' + when(x.at, ctx.now) + '. Please check Driven Command for the latest plan.'

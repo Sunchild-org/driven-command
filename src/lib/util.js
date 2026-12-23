@@ -194,10 +194,22 @@ export const withCover = (who, covers, date, itemId) => {
   return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(', ') : who;
 };
 
+/**
+ * What identifies one lead's slot inside a prayer session. The slot's own id, so changing the order of
+ * the leads changes nothing for anyone; older slots without an id still go by their position.
+ */
+export const slotId = (lead, i) => (lead && lead.id ? 'i' + lead.id : 'l' + i);
+/** Does this answer or cover belong to this session? Answers saved before slots had ids used the position. */
+export const isForSession = (saved, session) =>
+  saved.itemId === session.itemId || (!!session.oldItemId && saved.itemId === session.oldItemId);
+
 /** A prayer-rota session with its covers applied: whoever took over a lead or host slot shows in place of the person who could not make it. */
 export const withPrayerCovers = (s) => {
   if (!s || !s.covers) return s;
-  const leads = (s.leads || []).map((l, i) => { const c = s.covers[coverKey(s.date, s.id + 'l' + i, l.name)]; return c ? { ...l, name: c.name, email: c.email || '' } : l; });
+  const leads = (s.leads || []).map((l, i) => {
+    const c = s.covers[coverKey(s.date, s.id + slotId(l, i), l.name)] || s.covers[coverKey(s.date, s.id + 'l' + i, l.name)];
+    return c ? { ...l, name: c.name, email: c.email || '' } : l;
+  });
   const hc = s.host ? s.covers[coverKey(s.date, s.id + 'host', s.host)] : null;
   return { ...s, leads, host: hc ? hc.name : s.host };
 };

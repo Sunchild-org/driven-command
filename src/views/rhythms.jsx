@@ -355,7 +355,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const setLeads = (l) => up({ leads: l });
   const ppl = people(settings, members);
   const phoneOf = (l) => { const p = ppl.find((x) => (l.email && x.email === lower(l.email)) || lower(x.name) === lower(l.name)); return p && p.phone; };
-  const create = async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, createdAt: Date.now() }); toast('Session added'); onClose(); };
+  const create = async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added'); onClose(); };
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
@@ -409,7 +409,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
       </div>
       {isNew ? <button class="btn pri block" onClick={create}>Add session</button> : (
         <div class="btns">
-          <button class="btn" onClick={async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, id: undefined, date: addDays(d.date, 1), headcount: '', note: '', createdAt: Date.now() }); toast('Copied to ' + fmtDay(addDays(d.date, 1))); }}><Icon n="copy" />Copy to next day</button>
+          <button class="btn" onClick={async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, id: undefined, date: addDays(d.date, 1), headcount: '', note: '', createdAt: Date.now(), updatedAt: Date.now() }); toast('Copied to ' + fmtDay(addDays(d.date, 1))); }}><Icon n="copy" />Copy to next day</button>
           <Confirm onYes={() => { delSession(d.id); onClose(); }}>Delete</Confirm>
         </div>
       )}

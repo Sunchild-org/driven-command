@@ -83,24 +83,69 @@ t('host does not get the lead-style 1-hour alert', !find(run(data(), at(D1, 21, 
 
 /* ---- something wrong: owner, co-owner, tech lead ---- */
 r = run(data(), at(D1, 20, 2));
-const escAda = r.due.find((a) => a.id.startsWith('esc|') && a.body.includes('Ada'));
-t('2 hours before, not confirmed: owner and co-owner hear', !!escAda && escAda.to.includes('owner@x.com') && escAda.to.includes('co@x.com') && !escAda.to.includes('ada@x.com'));
-t('the Technical lead does not hear about leads', !escAda.to.includes('tolu@x.com'));
-const escHost = r.due.find((a) => a.id.startsWith('esc|') && a.body.includes('hosting'));
-t('but does hear about an unconfirmed host', !!escHost && escHost.to.includes('tolu@x.com') === false && escHost.to.includes('owner@x.com'),
-  'the host here is Tolu himself, so he is left out: ' + JSON.stringify(escHost && escHost.to));
-const otherHost = run(data({ prayers: [prayer({ host: 'Bisi' })] }), at(D1, 20, 2)).due.find((a) => a.id.startsWith('esc|') && a.body.includes('hosting'));
-t('another host unconfirmed: the Technical lead hears', !!otherHost && otherHost.to.includes('tolu@x.com'));
-const ownerLeads = run(data({ prayers: [prayer({ leads: [{ name: 'Samson', start: '22:00', end: '23:00' }] })] }), at(D1, 20, 2)).due.find((a) => a.id.startsWith('esc|') && a.body.includes('Samson'));
-t('the owner is never alerted about himself', !!ownerLeads && !ownerLeads.to.includes('owner@x.com') && ownerLeads.to.includes('co@x.com'));
+const escFor = (due, email) => due.filter((a) => a.id.startsWith('esc|') && a.to[0] === email);
+t('2 hours before: the owner and the co-owner each hear once', escFor(r.due, 'owner@x.com').length === 1 && escFor(r.due, 'co@x.com').length === 1, ids(r.due));
+const escList = escFor(r.due, 'owner@x.com')[0];
+t('one list of everyone not confirmed', escList && escList.title === '3 not confirmed yet' && /Ada at 10:00 pm tonight; Tolu \(host\) at 10:00 pm tonight; Bisi at 10:30 pm tonight/.test(escList.body), JSON.stringify(escList));
+t('the Technical lead does not hear about leads, or about himself', !escFor(r.due, 'tolu@x.com').length);
+const otherHost = escFor(run(data({ prayers: [prayer({ host: 'Bisi' })] }), at(D1, 20, 2)).due, 'tolu@x.com');
+t('another host unconfirmed: the Technical lead hears', otherHost.length === 1 && /hosting/.test(otherHost[0].body), JSON.stringify(otherHost));
+const ownerLeads = run(data({ prayers: [prayer({ leads: [{ name: 'Samson', start: '22:00', end: '23:00' }] })] }), at(D1, 20, 2)).due;
+t('the owner is never alerted about himself', !/Samson/.test(escFor(ownerLeads, 'owner@x.com')[0].body) && /Samson/.test(escFor(ownerLeads, 'co@x.com')[0].body));
+r = run(data({ confirmations: confirmed }), at(D1, 21, 16), Object.fromEntries(['owner@x.com', 'co@x.com'].flatMap((e) => ['ada|l0', 'bisi|l1', 'tolu|host'].map((k) => ['esc|pr|p1|' + k + '|' + (k[0] === 'b' ? at(D1, 22, 30) : at(D1, 22)) + '|' + e, 1]))));
+t('45 minutes before: only those still not confirmed', r.due.some((a) => a.id.startsWith('late|') && a.to[0] === 'owner@x.com' && !/Ada/.test(a.body) && /Tolu/.test(a.body)), JSON.stringify(r.due.map((a) => a.title + a.body)));
 
 r = run(data({ prayers: [prayer({ leads: [{ name: 'Guest Minister', start: '22:00', end: '23:00' }] })] }), at(D1, 20, 2));
 t('a lead with no email is listed as unreachable', r.unreachable.includes('Guest Minister'));
-t('and the owners are told they cannot get alerts', /add their email/.test((r.due.find((a) => a.body.includes('Guest Minister')) || {}).body || ''));
+r = run(data({ prayers: [prayer({ host: 'Setman', leads: [{ name: 'Guest Minister', start: '22:00', end: '23:00' }] })], confirmations: [{ id: 'cs', email: 'set@x.com', name: 'Setman', date: D1, itemId: 'p1host', status: 'ready', at: 1 }] }), at(D1, 20, 2));
+t('and the owners are told they cannot get alerts', /add their email/.test((r.due.find((a) => a.body.includes('Guest Minister')) || {}).body || ''), JSON.stringify(r.due.map((a) => a.body)));
 
 r = run(data({ prayers: [prayer({ host: '' })] }), at(D1, 19, 2));
-const nohost = find(r.due, 'nohost|');
-t('no host 3 hours before: Technical lead and owners hear', !!nohost && nohost.to.includes('tolu@x.com') && nohost.to.includes('owner@x.com'));
+t('no host 3 hours before: Technical lead and owners hear', !!find(r.due, 'nohost|', 'tolu@x.com') && !!find(r.due, 'nohost|', 'owner@x.com'));
+
+/* ---- who a name means ---- */
+const twoAdas = [...members, { name: 'Ada Bello', email: 'bello@x.com', role: 'director' }];
+const slot = (name, email) => prayer({ host: 'Tolu', leads: [{ id: 's1', name, email, start: '22:00', end: '23:00' }] });
+r = run(data({ members: twoAdas, prayers: [slot('Ada', 'ada@x.com')] }), at(D1, 21, 2));
+t('two Adas: the saved email decides', !!find(r.due, 'h1|', 'ada@x.com') && !find(r.due, 'h1|', 'bello@x.com'), ids(r.due));
+r = run(data({ members: twoAdas, prayers: [slot('Ada', '')] }), at(D1, 20, 2));
+t('two Adas and no email: neither is alerted, and the owner is asked to choose', !r.alerts.some((a) => /ada@|bello@/.test(a.to[0]) && a.id.includes('|p1|')) && r.alerts.some((a) => /more than one person/.test(a.body)), ids(r.alerts));
+r = run(data({ members: members.map((m) => (m.email === 'ada@x.com' ? { ...m, active: false } : m)), settings: { teams: [{ id: 't', name: 'Music', people: [{ id: 'x', name: 'Ada Obi', email: 'ada@x.com' }] }] } }), at(D1, 21, 2));
+t('someone paused gets nothing, even if Teams still lists them', !r.alerts.some((a) => a.to.includes('ada@x.com')));
+
+/* ---- several sessions in one day ---- */
+const block = (id, start, end) => prayer({ id, start, end, leads: [{ id: 's' + id, name: 'Ada', start, end }] });
+const three = data({ prayers: [block('a', '12:00', '14:00'), block('b', '17:00', '19:00'), block('c', '21:00', '22:00')] });
+r = run(three, at(D1, 8, 2));
+const asks = r.due.filter((a) => a.id.startsWith('ask|') && a.to[0] === 'ada@x.com');
+t('three sessions, one request to confirm', asks.length === 1 && asks[0].title === 'Please confirm your 3 sessions' && asks[0].alsoMark.length === 2, JSON.stringify(asks));
+const asked = Object.fromEntries(r.alerts.filter((a) => a.kind === 'ask').map((a) => [a.id, at(D1, 8, 2)]));
+r = run(three, at(D1, 9, 4), asked);
+t('and one reminder for those in the next 12 hours', r.due.filter((a) => a.id.startsWith('nudge|') && a.to[0] === 'ada@x.com').length === 1 && /5:00 pm/.test(find(r.due, 'nudge|', 'ada@x.com').body), JSON.stringify(r.due.map((a) => a.body)));
+
+/* ---- nights ---- */
+const dawn = data({ prayers: [prayer({ date: D2, start: '05:00', end: '07:00', leads: [{ id: 'd', name: 'Ada', start: '05:00', end: '07:00' }] }), prayer({ id: 'p9', date: D2, start: '05:30', host: '', leads: [] })] });
+const dawnAsk = { 'ask|pr|p1|ada|id': at(D1, 20), 'ask|pr|p1|tolu|host': at(D1, 20) };
+r = run(dawn, at(D1, 21, 2), dawnAsk);
+t('5am prayer: the reminder comes at 9pm the evening before', !!find(r.due, 'nudge|', 'ada@x.com') && !!find(r.due, 'nohost|', 'owner@x.com'), ids(r.due));
+r = run(dawn, at(D1, 21, 32), dawnAsk);
+t('and the owner hears at 9:30pm', !!find(r.due, 'esc|', 'owner@x.com'), ids(r.due));
+let woken = [];
+for (let m = 22 * 60; m < 30 * 60; m += 5) woken.push(...run(dawn, at(D1, 0) + m * MIN, dawnAsk).due);
+t('from 10pm to 6am only "begins at", "open the call" and "you are on"', woken.every((a) => /^(h1|m10|join)\|/.test(a.id)) && woken.length > 0, [...new Set(woken.map((a) => a.id))]);
+
+/* ---- a session that passes midnight ---- */
+const vigil6 = data({ prayers: [prayer({ start: '22:00', end: '04:00', leads: [{ id: '1', name: 'Bisi', start: '22:00', end: '00:30' }, { id: '2', name: 'Ada', start: '00:30', end: '04:00' }] })] });
+r = run(vigil6, at(D1, 7, 2));
+t('the morning brief says a late turn is after midnight', /12:30 am, after midnight tonight/.test((find(r.due, 'brief|', 'ada@x.com') || {}).body || ''), JSON.stringify(find(r.due, 'brief|', 'ada@x.com')));
+r = run(vigil6, at(D1, 23, 32));
+t('a turn in the middle is "your turn", not "begins"', /^Your turn is at 12:30 am/.test((find(r.due, 'h1|', 'ada@x.com') || {}).title || ''), JSON.stringify(r.due.map((a) => a.title)));
+t('the first lead still hears that it begins', /begins at 10:00 pm/.test((find(run(vigil6, at(D1, 21, 2)).due, 'h1|', 'bisi@x.com') || {}).title || ''));
+
+/* ---- the same prayer in an event's plan and on the rota ---- */
+const plan = { id: 'e', name: '30 days of prayer', status: 'approved', published: true, start: D1, end: D2, format: 'Online', runOrder: [{ id: 'r', time: '22:00', end: '23:00', item: 'Daily session', who: 'Ada Obi' }] };
+r = run(data({ progs: [plan], prayers: [slot('Ada', 'ada@x.com')] }), at(D1, 21, 2));
+t('in the plan and on the rota: one alert, not two', r.due.filter((a) => a.id.startsWith('h1|') && a.to[0] === 'ada@x.com').length === 1, ids(r.due));
 
 /* ---- can't make it, and covers ---- */
 const cant = [{ id: 'c2', email: 'bisi@x.com', name: 'Bisi', date: D1, itemId: 'p1l1', status: 'cant', at: at(D1, 9) }];

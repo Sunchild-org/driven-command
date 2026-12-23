@@ -211,5 +211,5 @@ export const withPrayerCovers = (s) => {
     return c ? { ...l, name: c.name, email: c.email || '' } : l;
   });
   const hc = s.host ? s.covers[coverKey(s.date, s.id + 'host', s.host)] : null;
-  return { ...s, leads, host: hc ? hc.name : s.host };
+  return { ...s, leads, host: hc ? hc.name : s.host, hostEmail: hc ? lower(hc.email) : '' };
 };

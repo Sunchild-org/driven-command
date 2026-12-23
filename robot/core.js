@@ -1,8 +1,8 @@
 /* The calendar robot's brain. Pure functions: no Google services in here, so they can be tested.
    It reuses the app's own plan code, so the robot and the app always agree on who leads what and when. */
 import { sessionsFrom, endOf } from '../src/lib/sessions.js';
-import { people } from '../src/lib/people.js';
-import { withPrayerCovers, isMeIn, lower, clean } from '../src/lib/util.js';
+import { people, personFor } from '../src/lib/people.js';
+import { withPrayerCovers, lower, clean } from '../src/lib/util.js';
 
 const APP = 'https://sunchild-org.github.io/driven-command/';
 
@@ -25,19 +25,19 @@ export const decodeDoc = (d) => ({ id: String(d.name || '').split('/').pop(), ..
 /** Every invite that should exist right now: one per person per session that starts within the next `hours` (12), for people who have an email. */
 export function wantedInvites({ settings, members, progs, prayers }, now = Date.now(), hours = 12) {
   const ppl = people(settings || { teams: [] }, members || []);
-  const person = (who) => ppl.find((x) => lower(x.name) === lower(who)) || ppl.find((x) => x.name && isMeIn(who, x.name));
+  const paused = new Set((members || []).filter((m) => m.active === false).map((m) => lower(m.email)));
   const published = (progs || []).filter((p) => p.published === true);
   const out = [], skipped = [];
   sessionsFrom(published, (prayers || []).map(withPrayerCovers), 2).forEach((s) => {
     if (s.at.getTime() < now - 30 * 60e3) return; // already over
     if (s.at.getTime() > now + hours * 3600e3) return; // not time yet: the invite goes out 12 hours before
-    const p = person(s.who);
-    if (!p || !clean(p.email)) { skipped.push(s.who); return; }
+    const p = personFor(s.who, s.email, ppl);
+    if (!p || !clean(p.email) || paused.has(p.email)) { skipped.push(s.who); return; }
     out.push({
       key: s.key + '|' + p.email, oldKey: (s.oldKey || s.key) + '|' + p.email, email: p.email, who: s.who,
-      title: s.kind === 'prayer' ? s.title : s.title,
+      title: s.title,
       start: s.at.getTime(), end: endOf(s).getTime(),
-      description: 'You are leading this session. Planned in Driven Command: ' + APP + '\nTimes can change. This invite updates itself when the plan does.'
+      description: 'You are ' + (s.isHost ? 'hosting' : 'leading') + ' this session. Planned in Driven Command: ' + APP + '\nTimes can change. This invite updates itself when the plan does.'
     });
   });
   return { wanted: out, skipped: [...new Set(skipped)] };

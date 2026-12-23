@@ -9,7 +9,7 @@
   The alert rules live in alerts.js. See robot/README.md for setup and for how the timing works.
 */
 import { decodeDoc, wantedInvites, planSync } from './core.js';
-import { planAlerts, dueNow, testAlerts, keepUntold } from './alerts.js';
+import { planAlerts, dueNow, testAlerts, keepUntold, mayComeEarly } from './alerts.js';
 
 const MIN = 60e3;
 const DAY = 24 * 60 * MIN;
@@ -29,6 +29,11 @@ const CAL_BUSY_MS = 6 * MIN;      // Google stops any run at 6 minutes
 const WAKE_COST_MS = 700;         // what Google counts for starting the script, on top of the work itself
 const SAVER_MINUTES = 60;         // from here: no more "anything new?" looks (new things take up to 5 minutes)
 const BRAKE_MINUTES = 75;         // from here: wake every 5 minutes until tomorrow
+
+const CHECK_HOURS = [6, 18];     // when every phone's alert address is checked, silently
+const TELL_FROM_HOUR = 6;         // nobody is told about a stopped phone at night
+const TELL_TO_HOUR = 22;
+const APP = 'https://sunchild-org.github.io/driven-command/';
 
 const LOOK_FROM_HOUR = 5;         // no "anything new?" looks between midnight and 5am
 
@@ -171,6 +176,8 @@ function withChanges(list, changed) {
   return [...byId.values()];
 }
 
+const rota = (from, to) => queryRequest('prayers', [['date', 'GREATER_THAN_OR_EQUAL', from], ['date', 'LESS_THAN_OR_EQUAL', to]]);
+
 /**
  * Everything the alert rules need. Firebase's free plan allows 50,000 reads a day, shared with the app,
  * so long lists are read whole only now and then; in between, only what changed is read.
@@ -184,10 +191,15 @@ function readData() {
   });
   const tasks = kept('tasks', 30, () => runQueries([queryRequest('tasks', [['status', 'NOT_EQUAL', 'done']])])[0]);
   const tokens = kept('tokens', 30, () => listCol('pushTokens'));
+  const week = kept('week', 30, () => runQueries([rota(daysAgo(6), daysAgo(-9))])[0]); // the past week too, for Saturday's thank-you
 
+  /* the days that alerts are about are read every time; the rest of the rota comes from the kept copy */
+  const nearFrom = daysAgo(1);
+  const nearTo = daysAgo(-3);
+  const nearIds = (docs) => new Set(docs.map((p) => p.id));
   const since = (list) => list.at - 10 * MIN; // phones' clocks are not exact
-  const [prayers, confirmations, newProgs, newTasks, newTokens, tests] = runQueries([
-    queryRequest('prayers', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(6)], ['date', 'LESS_THAN_OR_EQUAL', daysAgo(-9)]]), // the past week too, for Saturday's thank-you
+  const [near, confirmations, newProgs, newTasks, newTokens, tests] = runQueries([
+    rota(nearFrom, nearTo),
     queryRequest('confirmations', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(1)]]),
     queryRequest('programmes', [['updatedAt', 'GREATER_THAN', since(progs)]]),
     queryRequest('tasks', [['updatedAt', 'GREATER_THAN', since(tasks)]]),
@@ -200,13 +212,13 @@ function readData() {
     progs: withChanges(progs.value, newProgs).filter((p) => p.start >= daysAgo(60)),
     tasks: withChanges(tasks.value, newTasks).filter((t) => t.status !== 'done'),
     tokens: withChanges(tokens.value, newTokens.concat(tests)),
-    prayers,
+    prayers: near.concat(week.value.filter((p) => (p.date < nearFrom || p.date > nearTo) && !nearIds(near).has(p.id))),
     confirmations
   };
 }
 
 /** Where a change shows up: the newest time in each of these fields. */
-const WATCHED = { prayers: 'updatedAt', programmes: 'updatedAt', tasks: 'updatedAt', confirmations: 'at', pushTokens: 'testAt' };
+const WATCHED = { prayers: 'updatedAt', programmes: 'updatedAt', tasks: 'updatedAt', confirmations: 'at', pushTokens: 'at' };
 
 /** The every-minute look: has anything changed since the last one? Costs one small read per list. */
 function somethingNew(tick, now, log) {
@@ -281,6 +293,7 @@ function syncCalendar(data, dry, log) {
      p:<hash>    an alert that reached some phones but not all yet ({ t: time, n: tries, ok: phones reached })
      t:<device>  the last test alert sent to that phone
      x:<device>  a phone address Firebase said is gone (skipped until the phone saves a new one)
+     m:<device>  the gone address its owner and the managers were already told about
      snap:*      who was down for what, to spot changes
      due:*       the alerts of the next hour, ready to send */
 const hash = (text) => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text)).slice(0, 16);
@@ -377,13 +390,18 @@ function deliver(due, phonesOf, memory, now, log) {
   if (answers.some((a) => a.code === 401)) CACHE().remove('google-token-2'); // sign in afresh next time
 
   const updates = {};
-  const results = new Map(due.map((alert) => [alert.id, { ok: [], waiting: [], problems: [] }]));
+  const results = new Map(due.map((alert) => [alert.id, { phones: 0, ok: [], waiting: [], problems: [] }]));
+  all.forEach(({ alert }) => { results.get(alert.id).phones++; });
   jobs.forEach(({ alert, phone }, i) => {
     const r = results.get(alert.id);
     const v = verdict(answers[i]);
     if (v === 'ok') r.ok.push(phone.id);
     if (v === 'retry') r.waiting.push(phone.id);
-    if (v === 'gone') updates['x:' + phone.id] = phone.token;
+    if (v === 'gone') {
+      updates['x:' + phone.id] = phone.token;
+      memory.dead[phone.id] = phone.token;
+      if (!memory.partial[alert.id]) r.waiting.push(phone.id); // the phone may have just renewed its address: look once more
+    }
     if (v !== 'ok') r.problems.push(v + ' (' + answers[i].code + ') ' + answers[i].text.replace(/\s+/g, ' ').slice(0, 120));
   });
   all.slice(MAX_PUSHES).forEach(({ alert, phone }) => results.get(alert.id).waiting.push(phone.id));
@@ -393,6 +411,12 @@ function deliver(due, phonesOf, memory, now, log) {
   due.forEach((alert) => {
     const r = results.get(alert.id);
     const name = 'p:' + hash(alert.id);
+    const mustWait = !r.phones && !reached(alert).length && phonesOf.hasStopped(alert);
+    if (mustWait) {
+      if (!memory.partial[alert.id]) log.push('  ' + alert.title + ' → ' + alert.to.join(', ') + ': waiting, their phone has stopped receiving');
+      updates[name] = JSON.stringify({ t: now, n: QUICK_RETRIES + 1, ok: [] });
+      return;
+    }
     if (r.waiting.length) {
       const tries = ((memory.partial[alert.id] || {}).n || 0) + 1;
       updates[name] = JSON.stringify({ t: now, n: tries, ok: reached(alert).concat(r.ok) });
@@ -405,9 +429,8 @@ function deliver(due, phonesOf, memory, now, log) {
       (alert.alsoMark || []).forEach((id) => { updates['a:' + hash(id)] = String(now); });
     }
     const who = (alert.to || ['the phone that asked']).join(', ');
-    const count = r.ok.length + r.waiting.length + r.problems.filter((p) => !p.startsWith('retry')).length;
     log.push('  ' + alert.title + ' → ' + who + ': ' +
-      (count ? r.ok.length + ' of ' + count + ' phones' : 'no phone with alerts on') +
+      (r.phones ? r.ok.length + ' of ' + r.phones + (r.phones === 1 ? ' phone' : ' phones') : reached(alert).length ? 'done' : 'no phone with alerts on') +
       (r.waiting.length ? ', trying the rest again' : ''));
     r.problems.forEach((p) => log.push('      ' + p));
   });
@@ -418,29 +441,112 @@ function deliver(due, phonesOf, memory, now, log) {
 /** The part of an alert the every-minute check needs. */
 const savedAlert = (a) => ({
   id: a.id, old: a.old, to: a.to, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways,
-  afterAsk: a.afterAsk, afterAskOld: a.afterAskOld, alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body
+  afterAsk: a.afterAsk, afterAskOld: a.afterAskOld, alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body,
+  kind: a.kind, chase: a.chase, line: a.line
 });
 const readSaved = () => getBig((k) => PROPS().getProperty(k), 'due') || { alerts: [], tokens: [] };
 
 /** The phones an alert goes to: everyone it is for, on every phone where they turned alerts on. */
 const phonesFrom = (tokens, dead) => {
-  const live = tokens.filter((t) => t.token && dead[t.id] !== t.token);
-  return (alert) => live.filter((t) => (alert.tokens
+  const isFor = (alert, t) => (alert.tokens
     ? alert.tokens.includes(t.token)
-    : (alert.to || []).includes(String(t.email).toLowerCase())));
+    : (alert.to || []).includes(String(t.email).toLowerCase()));
+  const phonesOf = (alert) => tokens.filter((t) => dead[t.id] !== t.token && isFor(alert, t));
+  /* a person whose phone has stopped: the alert waits for the phone to be repaired */
+  phonesOf.hasStopped = (alert) => tokens.some((t) => dead[t.id] === t.token && isFor(alert, t));
+  return phonesOf;
 };
 
 /** When the robot next has something to send: next minute if a send must be tried again, else the first alert still to come. */
 const nextTime = (alerts, again, now) =>
   (again ? now + 1 : alerts.reduce((m, a) => (a.from > now && (!m || a.from < m) ? a.from : m), 0));
 
+/* ---------- phones that stopped receiving ---------- */
+
+/** Asks Firebase whether each phone's address still works. Nothing is delivered, so nobody's phone rings. */
+function checkPhones(tokens, memory, now, log) {
+  const live = tokens.filter((t) => memory.dead[t.id] !== t.token);
+  const probe = { title: 'check', body: '', until: now + MIN, id: 'check' };
+  const requests = live.map((t) => {
+    const req = pushRequest(t.token, probe, now);
+    req.payload = JSON.stringify(Object.assign({ validate_only: true }, JSON.parse(req.payload)));
+    return req;
+  });
+  const gone = {};
+  for (let i = 0; i < requests.length; i += 50) {
+    let answers = [];
+    try { answers = UrlFetchApp.fetchAll(requests.slice(i, i + 50)); } catch (e) { log.push('Phone check stopped: ' + e.message); }
+    answers.forEach((res, k) => {
+      const t = live[i + k];
+      if (verdict({ code: res.getResponseCode(), text: res.getContentText() }) === 'gone') gone['x:' + t.id] = memory.dead[t.id] = t.token;
+    });
+  }
+  PROPS().setProperties(gone);
+  log.push('Phone check: ' + (live.length - Object.keys(gone).length) + ' of ' + live.length + ' working');
+}
+
+function emailAbout(to, subject, body, log) {
+  try {
+    MailApp.sendEmail({ to, subject, body, name: 'Driven Command' });
+    log.push('  emailed ' + to + ': ' + subject);
+    return true;
+  } catch (e) {
+    log.push('  could not email ' + to + ': ' + e.message);
+    return false;
+  }
+}
+
+/** Someone's only phone stopped: they get one email with the way to fix it, and the owners get one alert. Once per address. */
+function tellStopped(tokens, memory, active, now, log) {
+  const hour = new Date(now).getHours();
+  if (hour < TELL_FROM_HOUR || hour >= TELL_TO_HOUR) return;
+  const isDead = (t) => memory.dead[t.id] === t.token;
+  const works = new Set(tokens.filter((t) => !isDead(t)).map((t) => String(t.email).toLowerCase()));
+  const told = {};
+  const stopped = new Map();
+  tokens.filter((t) => isDead(t) && memory.all['m:' + t.id] !== t.token).forEach((t) => {
+    told['m:' + t.id] = t.token;
+    const email = String(t.email).toLowerCase();
+    if (!works.has(email)) stopped.set(email, t);
+  });
+  if (!Object.keys(told).length) return;
+  PROPS().setProperties(told);
+  if (!stopped.size) return;
+
+  const nameOf = (email) => active.get(email).name || email;
+  const emailed = new Set();
+  stopped.forEach((t, email) => {
+    const how = t.platform === 'iphone'
+      ? 'Open Driven Command from its icon on your Home Screen. It repairs itself, then sends you a test alert.'
+      : 'Tap this link on your phone. It repairs itself, then sends you a test alert:\n' + APP + '#/alerts?fix=1';
+    if (emailAbout(email, 'Your Driven Command alerts have stopped', 'Hello ' + nameOf(email).split(' ')[0] + ',\n\n' +
+      'Your phone is no longer receiving Driven Command alerts, so you could miss a session.\n\n' + how + '\n\nThank you.', log)) emailed.add(email);
+  });
+
+  const managers = [...active.values()].filter((m) => m.role === 'owner' || m.role === 'coowner').map((m) => String(m.email).toLowerCase());
+  managers.forEach((manager) => {
+    const others = [...stopped.keys()].filter((email) => email !== manager);
+    if (!others.length) return;
+    const names = others.map(nameOf).join(', ');
+    const alert = {
+      id: 'stopped|' + manager + '|' + now, to: [manager], from: now, until: now + DAY, sessionAt: now, url: '#/settings/people',
+      title: others.length === 1 ? names + ' is not receiving alerts' : others.length + ' people are not receiving alerts',
+      body: (others.length === 1 ? 'Their phone' : names + ': their phones') + ' stopped receiving alerts. ' +
+        (others.every((email) => emailed.has(email)) ? 'They have been emailed how to fix it.' : 'Please ask them to open Driven Command.')
+    };
+    if (works.has(manager)) deliver([alert], phonesFrom(tokens, memory.dead), memory, now, log);
+    else emailAbout(manager, alert.title, alert.body + '\n\n' + APP, log);
+  });
+}
+
 /** Send what is due, then save the alerts of the next hour. Answers when the next one comes. */
-function sendAlerts(data, dry, log) {
+function sendAlerts(data, dry, log, isTimeToCheck) {
   const now = Date.now();
   const props = PROPS();
   const oldSnap = getBig((k) => props.getProperty(k), 'snap');
   const plan = planAlerts(data, now, oldSnap);
-  const tokens = (data.tokens || []).filter((t) => t.token);
+  const active = new Map((data.members || []).filter((m) => m.active !== false).map((m) => [String(m.email).toLowerCase(), m]));
+  const tokens = (data.tokens || []).filter((t) => t.token && active.has(String(t.email).toLowerCase()));
 
   const memory = loadMemory(plan.alerts);
   const due = dueNow(plan.alerts, now, memory.sent).concat(testAlerts(tokens, memory.tested, now));
@@ -454,9 +560,11 @@ function sendAlerts(data, dry, log) {
   }
 
   const { finished, again } = deliver(due, phonesFrom(tokens, memory.dead), memory, now, log);
+  if (isTimeToCheck) checkPhones(tokens, memory, now, log);
+  tellStopped(tokens, memory, active, now, log);
   const isDone = (a) => !!memory.sent[a.id] || finished.has(a.id);
   const upcoming = plan.alerts
-    .filter((a) => !isDone(a) && a.from <= now + LOOKAHEAD_MS && a.until > now)
+    .filter((a) => !isDone(a) && a.from <= now + Math.max(LOOKAHEAD_MS, mayComeEarly(a)) && a.until > now)
     .map(savedAlert);
   putBig((entries) => props.setProperties(entries), 'due', {
     alerts: upcoming,
@@ -492,6 +600,7 @@ function forgetOld(all, now) {
      full    when the last full run was          next    when the next saved alert comes due
      failed  when a full run last failed         seen    the newest change noticed in each list
      cal     when the calendar was last synced   busy    a run is going since then
+     checked the last phone check
      day/ms  the running time used today         braked  waking every 5 minutes until tomorrow */
 
 const readTick = () => {
@@ -524,6 +633,13 @@ function updateMemory() {
   props.setProperty('version', '3');
 }
 
+/** The name of the phone check that is due ("2027-01-05 6"), or '' when it was done. */
+function checkDue(tick, now) {
+  const hour = CHECK_HOURS.filter((h) => new Date(now).getHours() >= h).pop();
+  const name = hour == null ? '' : dayOf(now) + ' ' + hour;
+  return name && name !== tick.checked ? name : '';
+}
+
 /** Send saved alerts, then a full run if it is time or something changed. Answers the data read, or null. */
 function doMinute(tick, started, log) {
   const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
@@ -544,7 +660,9 @@ function doMinute(tick, started, log) {
   }
   tick.failed = started; // cleared below, once the run got through
   const data = readData();
-  tick.next = sendAlerts(data, false, log);
+  const check = checkDue(tick, started);
+  tick.next = sendAlerts(data, false, log, !!check);
+  if (check) tick.checked = check;
   tick.full = started;
   tick.seen = Object.fromEntries(Object.keys(WATCHED).map((col) => [col, Math.max((tick.seen || {})[col] || 0, started)]));
   delete tick.failed;
@@ -617,6 +735,11 @@ globalThis.testRun = () => {
   const failed = problems.find((p) => p.indexOf('Could not') === 0);
   log.push(failed || 'The every-minute look for changes works.');
   syncCalendar(data, true, log);
+  try {
+    log.push('Emails: ready (' + MailApp.getRemainingDailyQuota() + ' left today)');
+  } catch (e) {
+    log.push('Emails: not allowed yet. ' + e.message);
+  }
   Logger.log(log.join('\n'));
 };
 globalThis.startRobot = () => {
@@ -634,6 +757,6 @@ globalThis.stopRobot = () => {
 globalThis.resetAlerts = () => {
   const keep = ['SERVICE_ACCOUNT', 'ENABLED'];
   Object.keys(PROPS().getProperties()).forEach((k) => { if (!keep.includes(k)) PROPS().deleteProperty(k); });
-  ['people', 'progs', 'tasks', 'tokens'].forEach((name) => CACHE().remove(name + ':n'));
+  ['people', 'progs', 'tasks', 'tokens', 'week'].forEach((name) => CACHE().remove(name + ':n'));
   Logger.log('Alert memory cleared.');
 };

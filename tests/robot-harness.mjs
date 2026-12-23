@@ -17,7 +17,7 @@ export function makeRobot(db, start) {
     clock, db, sent: [], logs: [], props: {}, cache: {}, wakeEvery: [], order: [],
     count: { reads: 0, fetches: 0, fullRuns: 0 },
     fault: {}, // down: Firestore answers 503 · push(msg): an answer to give instead of 200 · slowCalendar: ms per invite
-    calendar: []
+    calendar: [], mail: [], checks: 0
   };
   const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)) });
   const listed = (docs) => { r.count.reads += Math.max(1, docs.length); return docs; };
@@ -26,9 +26,10 @@ export function makeRobot(db, start) {
     r.count.fetches++;
     if (url.includes('oauth2.googleapis.com')) return reply(200, { access_token: 'tok' });
     if (url.includes('fcm.googleapis.com')) {
-      const { token, webpush } = JSON.parse(opt.payload).message;
+      const { validate_only: isCheck, message: { token, webpush } } = JSON.parse(opt.payload);
       const answer = r.fault.push && r.fault.push(token, webpush.data);
       if (answer) return reply(answer[0], answer[1]);
+      if (isCheck) { r.checks++; return reply(200, '{}'); }
       r.order.push('push');
       r.sent.push({ at: clock.now, token, ...webpush.data });
       return reply(200, '{}');
@@ -88,6 +89,7 @@ export function makeRobot(db, start) {
     },
     Session: { getScriptTimeZone: () => 'Africa/Lagos' },
     CalendarApp: { getCalendarsByName: () => [calendar] },
+    MailApp: { sendEmail: (m) => { if (r.fault.noMail) throw new Error('not allowed'); r.mail.push(m); }, getRemainingDailyQuota: () => 100 },
     Logger: { log: (s) => r.logs.push(s) },
     ScriptApp: { getProjectTriggers: () => [], deleteTrigger: () => {}, newTrigger: () => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => { r.wakeEvery.push(n); } }) }) }) }
   };

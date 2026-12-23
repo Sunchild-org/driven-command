@@ -44,7 +44,8 @@ function fetchOne(url, opt = {}) {
     return reply(200, runQuery(col === 'pushTokens' ? db.tokens : db[col], query));
   }
   if (url.includes('fcm.googleapis.com')) {
-    const msg = JSON.parse(opt.payload).message;
+    const { message: msg, validate_only: isCheck } = JSON.parse(opt.payload);
+    if (isCheck) return reply(200, '{}');
     sent.push(msg);
     const a = fcmAnswer(msg);
     return reply(a.code, a.text);

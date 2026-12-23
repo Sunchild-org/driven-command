@@ -75,6 +75,50 @@ const ready = (email, itemId, when) => doc('confirmations', email, { email, name
   t('after the update, phones the old version gave up on work again', r.titles('tok-ada').length > 0, r.titles('tok-ada'));
 }
 
+/* ---------- phones that stop receiving ---------- */
+{
+  const r = makeRobot(world({ prayers: [] }), at(5, 50));
+  r.fault.push = (token) => (token === 'tok-ada' ? [404, 'UNREGISTERED'] : null);
+  r.runTo(at(6, 30));
+  t('6am: every phone is checked without anyone\'s phone ringing', r.checks === 3 && r.sent.every((s) => !/check/.test(s.title)), [r.checks, r.sent.map((s) => s.title)]);
+  t('the person with the dead phone gets one email with the link', r.mail.length === 1 && r.mail[0].to === 'ada@x' && /alerts\?fix=1/.test(r.mail[0].body), r.mail);
+  t('the owner gets one alert naming them', r.titles('tok-own').filter((x) => x === 'Ada Obi is not receiving alerts').length === 1, r.titles('tok-own'));
+  r.runTo(at(18, 30));
+  t('and nobody is told twice', r.mail.length === 1 && r.titles('tok-own').filter((x) => /not receiving/.test(x)).length === 1);
+  r.fault.push = null;
+  r.db.pushTokens[1] = doc('pushTokens', 'ada', { email: 'ada@x', name: 'Ada', token: 'tok-new', at: r.clock.now, testAt: 0 });
+  r.db.prayers.push(session({ updatedAt: r.clock.now }));
+  r.runTo(at(19, 55));
+  t('once the phone has a new address, alerts arrive again', r.titles('tok-new').some((x) => /You are on/.test(x)), r.titles('tok-new'));
+}
+{
+  const r = makeRobot(world({ prayers: [] }), at(5, 50));
+  r.fault.push = (token) => (token === 'tok-own' ? [404, 'UNREGISTERED'] : null);
+  r.runTo(at(6, 30));
+  t('the owner\'s own dead phone: the owner gets the email', r.mail.length === 1 && r.mail[0].to === 'own@x', r.mail);
+  const quiet = makeRobot(world({ prayers: [] }), at(5, 50));
+  quiet.fault.noMail = true;
+  quiet.fault.push = (token) => (token === 'tok-ada' ? [404, 'UNREGISTERED'] : null);
+  quiet.runTo(at(6, 30));
+  t('emails not allowed: the robot carries on and the owner is asked to follow up', !quiet.failed && quiet.sent.some((s) => /ask them to open/.test(s.body)), quiet.sent);
+}
+{
+  const db = world();
+  const r = makeRobot(db, at(19, 45));
+  r.fault.push = (token) => (token === 'tok-ada' ? [404, 'UNREGISTERED'] : null);
+  r.runTo(at(19, 50), (now) => { if (now === at(19, 50)) db.pushTokens[1] = doc('pushTokens', 'ada', { email: 'ada@x', name: 'Ada', token: 'tok-new', at: now - 1000, testAt: 0 }); });
+  r.runTo(at(19, 53));
+  t('an address renewed at the last minute does not cost the alert', r.titles('tok-new').some((x) => /You are on/.test(x)), r.sent.map((s) => s.token + s.title));
+}
+{
+  const db = world();
+  db.members[1] = member('ada@x', 'Ada Obi', 'director', { active: false });
+  db.settings = { teams: [{ id: 't', name: 'Music', people: [{ id: '1', name: 'Ada Obi', email: 'ada@x' }] }] };
+  const r = makeRobot(db, at(18, 50));
+  r.runTo(at(19, 55));
+  t('someone paused gets nothing', !r.titles('tok-ada').length, r.titles('tok-ada'));
+}
+
 /* ---------- a slow calendar ---------- */
 {
   const r = makeRobot(world(), at(18, 59));
@@ -97,7 +141,7 @@ const ready = (email, itemId, when) => doc('confirmations', email, { email, name
   const host = r.sent.filter((s) => /Host needed/.test(s.title));
   t('"New assignment" arrives within a minute', ada && ada.at - added <= 60e3, ada);
   t('"Host needed" reaches the owner and the Technical lead', host.map((s) => s.token).sort().join() === 'tok-own,tok-tolu', host);
-  t('the log names the alert and who got it', r.logs.some((l) => /Host needed: Daily prayer → .*own@x.*: 2 of 2 phones/.test(l)), r.logs.slice(-2));
+  t('the log names the alert and who got it', r.logs.some((l) => /Host needed: Daily prayer → own@x: 1 of 1 phone/.test(l)), r.logs.slice(-2));
 
   /* the time moves to 16:00: the host is needed again, for the new time */
   r.runTo(at(12, 10));
@@ -182,6 +226,18 @@ const ready = (email, itemId, when) => doc('confirmations', email, { email, name
   console.log(`     a full day: ${reads} Firebase reads, ${fetches} web requests, ${fullRuns} full runs, about ${Math.round(minutes)} minutes of running time`);
   t('a day with 24 directors stays under half of the free reads', reads < 25000, reads);
   t('and well under the 20,000 web requests', fetches < 14000, fetches);
+}
+
+/* ---------- the worst case for reads: six sessions a day ---------- */
+{
+  const day = (n) => new Date(2026, 11, 14 + n);
+  const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const db = world();
+  db.prayers = Array.from({ length: 30 * 6 }, (_, i) => session({ id: 'x' + i, date: isoOf(day(Math.floor(i / 6))), start: 17 + (i % 6) + ':00', end: 18 + (i % 6) + ':00', leads: [lead('l' + i, i % 2 ? 'Ada Obi' : 'Julius Eze', 17 + (i % 6) + ':00')] }));
+  const r = makeRobot(db, at(0, 0));
+  r.runTo(at(23, 59));
+  console.log('     six sessions a day: ' + r.count.reads + ' Firebase reads; the owner got ' + r.titles('tok-own').length + ' alerts, Ada ' + r.titles('tok-ada').length);
+  t('six sessions a day stays under half of the free reads', r.count.reads < 25000, r.count.reads);
 }
 
 console.log(bad ? bad + ' FAILED' : 'all passed');

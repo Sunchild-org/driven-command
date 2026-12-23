@@ -3,7 +3,7 @@
 
   When someone taps "Turn on alerts", the phone asks Firebase Cloud Messaging for
   an address (a "token") and we save it in pushTokens/{deviceId}. The calendar
-  robot reads those tokens every 5 minutes and sends the alerts.
+  robot reads those tokens and sends the alerts.
   The alerts themselves are shown by public/sw.js, even when the app is closed.
 
   One document per phone, so a person with two phones gets alerts on both.
@@ -58,7 +58,7 @@ const platform = () => (isIphone() ? 'iphone' : /Android/i.test(navigator.userAg
  *   'off'         can be turned on
  */
 export function alertState() {
-  if (DEMO) return 'demo';
+  if (DEMO) return import.meta.env.VITE_SHOW_ALERTS ? 'on' : 'demo'; // the setting is for tests/alerts-page.py
   if (isIphone() && !isInstalled()) return 'add-to-home';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
   if (Notification.permission === 'denied') return 'blocked';
@@ -117,7 +117,33 @@ export async function turnOffAlerts() {
   store.del(ON_KEY);
 }
 
-/** Ask the robot to send this phone a test alert. It arrives within about 5 minutes. */
+/** When an alert last reached this phone (0 when none has). The service worker writes it down. */
+export async function lastAlertAt() {
+  try {
+    const note = await (await caches.open('dc-alerts')).match('./last-alert');
+    return note ? Number(await note.text()) || 0 : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/** The robot answers a test within a minute or two, and at most about 5 minutes. */
+export const TEST_WAIT = 6 * 60e3;
+
+/** How a test is going: 'none' (not asked lately), 'waiting', 'arrived' or 'missing'. */
+export function testResult(askedAt, arrivedAt, now = Date.now()) {
+  if (!askedAt || now - askedAt > 24 * 3600e3) return 'none';
+  if (arrivedAt >= askedAt) return 'arrived';
+  return now - askedAt < TEST_WAIT ? 'waiting' : 'missing';
+}
+
+/** Give this phone a new alert address. For when alerts say "on" but nothing arrives. */
+export async function resetAlerts(user) {
+  await turnOffAlerts();
+  await turnOnAlerts(user);
+}
+
+/** Ask the robot to send this phone a test alert. */
 export async function requestTest() {
   await patchDoc(tokenPath(deviceId()), { testAt: Date.now() });
 }

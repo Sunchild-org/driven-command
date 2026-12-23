@@ -13,7 +13,9 @@ const self = {
   registration: { scope: 'https://sunchild-org.github.io/driven-command/', showNotification: async (title, opts) => shown.push({ title, ...opts }) },
   clients: { matchAll: async () => [], openWindow: async (url) => { opened = url; } }
 };
-vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches: {}, fetch: () => {}, location: { origin: 'x' }, URL, Response: {} });
+const noted = {};
+const caches = { open: async (name) => ({ put: async (key, res) => { noted[name + key] = res.text; } }) };
+vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, Date, fetch: () => {}, location: { origin: 'x' }, URL, Response: class { constructor(text) { this.text = text; } } });
 
 const waits = [];
 const event = (json) => ({ data: { json: () => json, text: () => JSON.stringify(json) }, waitUntil: (p) => waits.push(p) });
@@ -23,6 +25,8 @@ await Promise.all(waits);
 t('an FCM data message is shown', shown[0] && shown[0].title === "You're on in 10 minutes" && shown[0].body === 'Daily prayer at 10pm.');
 t('it uses the app icon and the anchor badge', shown[0].icon === './icon-192.png' && shown[0].badge === './anchor.png');
 t('alerts for the same session replace each other', shown[0].tag === 'pr|p1|ada|l0' && shown[0].renotify === true);
+
+t('the phone writes down that an alert arrived', Math.abs(Number(noted['dc-alerts./last-alert']) - Date.now()) < 5000, JSON.stringify(noted));
 
 listeners.push(event({}));
 await Promise.all(waits);

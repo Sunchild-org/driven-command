@@ -224,6 +224,7 @@ function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWee
         })}
       </div>
       <div class="wk-key">
+        <b>Days:</b>
         {manage
           ? <><span><i class="k ok" />Covered</span><span><i class="k gap" />Needs attention</span><span><i class="k clash" />Lead unavailable</span></>
           : <><span><i class="k mine" />You lead or host</span><span><i class="k ok" />Planned</span><span><i class="k clash me" />On a date you can't make</span></>}

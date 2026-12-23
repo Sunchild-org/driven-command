@@ -769,9 +769,10 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .tl-head:disabled { cursor: default; }
 .tl { position: relative; margin-left: 4px; padding-left: 0; }
 .tl-item { position: relative; display: flex; gap: 12px; padding: 8px 0 8px 18px; border-left: 2px solid var(--line); }
-.tl-item::before { content: ''; position: absolute; left: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); border: 2px solid var(--card); }
-.tl-item.me::before { background: var(--good); }
-.tl-item.bad::before { background: var(--warn); }
+.tl-item::before { content: ''; position: absolute; left: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--mute); border: 2px solid var(--card); }
+/* you: solid and larger. The day colours (green, red, amber) are kept for the week above. */
+.tl-item.me::before { left: -8px; top: 12px; width: 14px; height: 14px; background: var(--acc); }
+.tl-item.bad::before { background: var(--bad); }
 .tl-item.gap { border-left-color: var(--bad); border-left-style: dashed; color: var(--bad); }
 .tl-item.gap::before { background: var(--bad); }
 .tl-time { width: 64px; flex: none; font-size: 0.8rem; font-weight: 700; color: var(--mute); font-variant-numeric: tabular-nums; padding-top: 1px; }

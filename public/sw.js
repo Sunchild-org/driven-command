@@ -12,6 +12,7 @@
 */
 const CACHE = 'dc-app-v4';
 const PAGE = './index.html';
+const ALERTS = 'dc-alerts'; // holds one note: when this phone last got an alert (read by src/lib/push.js)
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -29,7 +30,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k !== CACHE && k !== ALERTS).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -87,8 +88,19 @@ function readAlert(event) {
   };
 }
 
+/** Notes when an alert reached this phone, so the app can tell whether alerts really work here. */
+async function noteArrival() {
+  try {
+    const cache = await caches.open(ALERTS);
+    await cache.put('./last-alert', new Response(String(Date.now())));
+  } catch (e) {
+    /* the alert itself matters more than the note */
+  }
+}
+
 self.addEventListener('push', (event) => {
   const alert = readAlert(event);
+  event.waitUntil(noteArrival());
   event.waitUntil(self.registration.showNotification(alert.title, {
     body: alert.body,
     icon: './icon-192.png',

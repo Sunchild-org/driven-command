@@ -3,10 +3,10 @@
   phone settings that keep alerts arriving (battery savers on Tecno, Infinix
   and Xiaomi phones stop them otherwise).
 */
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Sec, toast } from '../ui.jsx';
 import { useCol, usePrayers } from '../lib/hooks.js';
-import { alertState, turnOnAlerts, turnOffAlerts, requestTest, isIphone } from '../lib/push.js';
+import { alertState, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
@@ -31,7 +31,7 @@ function Steps({ list }) {
   return <ol class="small" style="margin:8px 0 0;padding-left:20px;line-height:1.5">{list.map((x) => <li>{x}</li>)}</ol>;
 }
 
-/* "Send a test" is a request the robot answers on its next run (every 5 minutes), so the app remembers when it was asked. */
+/* "Send a test" is a request the robot answers a little later, so the app remembers when it was asked. */
 const TEST_KEY = 'dc-test-at';
 const testAskedAt = () => { try { return Number(localStorage.getItem(TEST_KEY)) || 0; } catch (e) { return 0; } };
 const clockOf = (ms) => { const d = new Date(ms); const h = d.getHours(); return ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h >= 12 ? ' pm' : ' am'); };
@@ -65,7 +65,21 @@ function useAlerts() {
       setBusy(false);
     }
   };
-  return { state, setState, busy, turnOn, turnOff };
+  const reset = async () => {
+    setBusy(true);
+    try {
+      await resetAlerts({ email, name });
+      setState('on');
+      return true;
+    } catch (e) {
+      setState(alertState());
+      toast('Could not reset alerts. Check your data connection and try again.', true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { state, setState, busy, turnOn, turnOff, reset };
 }
 
 const card = (children) => <div class="card" style="margin:12px 0;padding:12px 14px">{children}</div>;
@@ -124,19 +138,52 @@ export function AlertsCard() {
   return <Setup {...a} />;
 }
 
+/** "Send a test", and then whether it arrived. If it did not, one tap gives the phone a fresh start. */
+function TestAlert({ busy, reset }) {
+  const [asked, setAsked] = useState(testAskedAt());
+  const [arrived, setArrived] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const check = () => { lastAlertAt().then(setArrived); setNow(Date.now()); };
+    check();
+    const timer = setInterval(check, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const send = async () => {
+    const at = Date.now();
+    await requestTest();
+    try { localStorage.setItem(TEST_KEY, String(at)); } catch (e) { /* private mode */ }
+    setAsked(at);
+    setNow(at);
+  };
+  const resetAndSend = async () => { if (await reset()) await send(); };
+
+  const result = testResult(asked, arrived, now);
+  if (result === 'waiting') {
+    return <div class="note" style="margin-top:10px">Test requested at {clockOf(asked)}. It should arrive by {clockOf(asked + TEST_WAIT)}, even if you close the app.</div>;
+  }
+  if (result === 'missing') {
+    return (
+      <div class="warn" style="margin-top:10px">
+        <b>The test did not arrive.</b>
+        <div class="small" style="margin-top:4px">Check that your data is on, then reset alerts on this phone. A new test is sent straight after.</div>
+        <div class="btns" style="margin-top:10px"><button class="btn sm pri" disabled={busy} onClick={resetAndSend}>{busy ? 'One moment…' : 'Reset alerts on this phone'}</button></div>
+      </div>
+    );
+  }
+  return (
+    <>
+      {result === 'arrived' && <div class="small" style="margin-top:10px;color:var(--good)"><b>Test received.</b> Alerts are working on this phone.</div>}
+      <div class="btns" style="margin-top:10px"><button class="btn sm" disabled={busy} onClick={send}>Send a test</button></div>
+    </>
+  );
+}
+
 /** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
 export function AlertsPage() {
   const a = useAlerts();
-  const [asked, setAsked] = useState(testAskedAt());
   const iphone = isIphone();
-  const fresh = asked && Date.now() - asked < 15 * 60e3;
-
-  const test = async () => {
-    await requestTest();
-    const now = Date.now();
-    try { localStorage.setItem(TEST_KEY, String(now)); } catch (e) { /* private mode */ }
-    setAsked(now);
-  };
 
   return (
     <div>
@@ -149,9 +196,7 @@ export function AlertsPage() {
 
       {a.state === 'on' && card(<>
         {head('Alerts are on', 'This phone gets your Driven Command alerts.')}
-        {fresh
-          ? <div class="note" style="margin-top:10px">Test requested at {clockOf(asked)}. It should arrive by {clockOf(asked + 6 * 60e3)}, even if you close the app. Nothing by then? Check the phone settings below.</div>
-          : <div class="btns" style="margin-top:10px"><button class="btn sm" onClick={test}>Send a test</button></div>}
+        <TestAlert busy={a.busy} reset={a.reset} />
         <div style="margin-top:10px"><button class="lnk mute" disabled={a.busy} onClick={a.turnOff}>Turn off alerts on this phone</button></div>
       </>)}
 

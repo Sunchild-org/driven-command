@@ -94,13 +94,18 @@ runRobot();
 const toAda = sent.filter((m) => m.token === 'tok-ada');
 const toOwner = sent.filter((m) => m.token === 'tok-owner');
 t('Ada gets her 1-hour alert', toAda.some((m) => /begins at/.test(m.webpush.data.title)), JSON.stringify(toAda.map((m) => m.webpush.data.title)));
-t('the owner hears that Ada has not confirmed', toOwner.some((m) => /Awaiting confirmation: Ada/.test(m.webpush.data.title)), JSON.stringify(toOwner.map((m) => m.webpush.data.title)));
+t('the owner hears that Ada has not confirmed', toOwner.some((m) => /Awaiting confirmation: Ada/.test(m.webpush.data.title + ' ' + m.webpush.data.body)), JSON.stringify(toOwner.map((m) => m.webpush.data.title)));
 t('the owner\'s phone gets the test it asked for', toOwner.some((m) => m.webpush.data.title === 'Alerts are on'));
 const h1 = toAda.find((m) => /begins at/.test(m.webpush.data.title));
 t('the alert expires if it cannot arrive in time', Number(h1.webpush.headers.TTL) > 60 && Number(h1.webpush.headers.TTL) <= 40 * 60, h1.webpush.headers.TTL);
 t('alerts for one session share a tag', /^pr\|p1\|ada\|l0$/.test(h1.webpush.data.tag), h1.webpush.data.tag);
 t('the robot remembers what it sent', Object.keys(props).some((k) => k.startsWith('a:')) && Object.keys(props).some((k) => k.startsWith('t:')));
 t('and keeps a snapshot for spotting changes', !!props['snap:n']);
+
+/* two alerts due together reach a phone as one notification */
+const both = toOwner.filter((m) => m.webpush.data.title !== 'Alerts are on');
+t('alerts due together are one notification', both.length === 1 && /alerts for you/.test(both[0].webpush.data.title), JSON.stringify(toOwner.map((m) => m.webpush.data.title)));
+t('and it carries each of them', /Awaiting confirmation: Ada/.test(both[0].webpush.data.body) && /Host needed/.test(both[0].webpush.data.body), both[0] && both[0].webpush.data.body);
 
 /* ---------- run 2: nothing new ---------- */
 const before = sent.length;
@@ -121,7 +126,7 @@ t('when Firebase is busy, it tries', sent.length > beforeBusy);
 fcmAnswer = () => ({ code: 200, text: '{}' });
 const beforeRetry = sent.length;
 runRobot();
-t('and sends again on the next run', sent.slice(beforeRetry).some((m) => m.token === 'tok-owner' && /begins at|New assignment/.test(m.webpush.data.title)), JSON.stringify(sent.slice(beforeRetry).map((m) => m.webpush.data.title)));
+t('and sends again on the next run', sent.slice(beforeRetry).some((m) => m.token === 'tok-owner' && /begins at|New assignment/.test(m.webpush.data.title + ' ' + m.webpush.data.body)), JSON.stringify(sent.slice(beforeRetry).map((m) => m.webpush.data.title)));
 
 t('the log says what happened', logs.some((l) => /Alerts: \d+ due now/.test(l)), logs[0]);
 console.log(bad ? bad + ' FAILED' : 'all passed');

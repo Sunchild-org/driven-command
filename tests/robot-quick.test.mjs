@@ -56,11 +56,20 @@ function fetchOne(url, opt = {}) {
   }
   if (url.includes('fcm.googleapis.com')) {
     const msg = JSON.parse(opt.payload).message;
-    sent.push({ at: clock.now, token: msg.token, title: msg.webpush.data.title, body: msg.webpush.data.body });
+    unjoin(msg.webpush.data).forEach((one) => sent.push({ at: clock.now, token: msg.token, ...one }));
     return reply(200, '{}');
   }
   throw new Error('unexpected fetch ' + url);
 }
+/* a joined notification is read back as the alerts inside it, so each can be checked on its own */
+const unjoin = ({ title, body }) => {
+  if (!/^\d+ alerts for you$/.test(title)) return [{ title, body }];
+  if (body.startsWith('• ')) return body.split('\n').map((line) => ({ title: line.slice(2), body: '' }));
+  return body.split('\n\n').map((part) => {
+    const [first, ...rest] = part.split('\n');
+    return { title: first, body: rest.join('\n') };
+  });
+};
 const props = { SERVICE_ACCOUNT: JSON.stringify({ client_email: 'robot@p.iam', private_key: 'k', project_id: 'driven-command' }), ENABLED: 'yes' };
 const cache = {};
 const logs = [];

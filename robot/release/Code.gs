@@ -1359,6 +1359,30 @@
       })
     };
   }
+  function joined(alerts, phone, now) {
+    if (alerts.length === 1) return alerts[0];
+    const list = alerts.slice().sort((a, b) => (a.sessionAt || 0) - (b.sessionAt || 0));
+    const inFull = list.length <= 2;
+    return {
+      id: "joined|" + phone.id + "|" + now,
+      until: Math.max.apply(null, list.map((a) => a.until)),
+      url: list.every((a) => a.url === list[0].url) ? list[0].url : "#/",
+      title: list.length + " alerts for you",
+      body: list.map((a) => inFull ? a.title + "\n" + a.body : "\u2022 " + a.title).join(inFull ? "\n\n" : "\n")
+    };
+  }
+  function pushesFor(jobs, now) {
+    const groups = /* @__PURE__ */ new Map();
+    jobs.forEach((job) => {
+      const key = job.phone.id + (job.alert.tokenId ? "|" + job.alert.id : "");
+      groups.set(key, (groups.get(key) || []).concat(job));
+    });
+    return Array.from(groups.values()).map((list) => ({
+      phone: list[0].phone,
+      alert: joined(list.map((job) => job.alert), list[0].phone, now),
+      jobs: list
+    }));
+  }
   function pushAll(jobs, now) {
     const out = [];
     for (let i = 0; i < jobs.length; i += 50) {
@@ -1383,24 +1407,27 @@
     const all = [];
     due.forEach((alert) => phonesOf(alert).filter((phone) => !reached(alert).includes(phone.id)).forEach((phone) => all.push({ alert, phone })));
     const jobs = all.slice(0, MAX_PUSHES);
-    const answers = pushAll(jobs, now);
+    const pushes = pushesFor(jobs, now);
+    const answers = pushAll(pushes, now);
     if (answers.some((a) => a.code === 401)) CACHE().remove("google-token-2");
     const updates = {};
     const results = new Map(due.map((alert) => [alert.id, { phones: 0, ok: [], waiting: [], problems: [] }]));
     all.forEach(({ alert }) => {
       results.get(alert.id).phones++;
     });
-    jobs.forEach(({ alert, phone }, i) => {
-      const r = results.get(alert.id);
+    pushes.forEach((push, i) => {
       const v = verdict(answers[i]);
-      if (v === "ok") r.ok.push(phone.id);
-      if (v === "retry") r.waiting.push(phone.id);
       if (v === "gone") {
-        updates["x:" + phone.id] = phone.token;
-        memory.dead[phone.id] = phone.token;
-        if (!memory.partial[alert.id]) r.waiting.push(phone.id);
+        updates["x:" + push.phone.id] = push.phone.token;
+        memory.dead[push.phone.id] = push.phone.token;
       }
-      if (v !== "ok") r.problems.push(v + " (" + answers[i].code + ") " + answers[i].text.replace(/\s+/g, " ").slice(0, 120));
+      push.jobs.forEach(({ alert, phone }) => {
+        const r = results.get(alert.id);
+        if (v === "ok") r.ok.push(phone.id);
+        if (v === "retry") r.waiting.push(phone.id);
+        if (v === "gone" && !memory.partial[alert.id]) r.waiting.push(phone.id);
+        if (v !== "ok") r.problems.push(v + " (" + answers[i].code + ") " + answers[i].text.replace(/\s+/g, " ").slice(0, 120));
+      });
     });
     all.slice(MAX_PUSHES).forEach(({ alert, phone }) => results.get(alert.id).waiting.push(phone.id));
     const finished = /* @__PURE__ */ new Set();
@@ -1617,22 +1644,31 @@
     const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
     const isTime = (!tick.full || started - tick.full >= FULL_EVERY_MS) && !resting;
     const hasSaved = tick.next && started >= tick.next;
+    const mayLook = tick.full && !resting && minutesUsed(tick) < SAVER_MINUTES && new Date(started).getHours() >= LOOK_FROM_HOUR;
     if (isTime || hasSaved) {
       tick.busy = started;
       writeTick(tick);
     }
-    if (hasSaved) tick.next = sendSaved(started, log);
-    const mayLook = tick.full && !resting && minutesUsed(tick) < SAVER_MINUTES && new Date(started).getHours() >= LOOK_FROM_HOUR;
-    if (!isTime && !(mayLook && somethingNew(tick, started, log))) return null;
+    const isFull = isTime || mayLook && somethingNew(tick, started, log);
+    if (!isFull) {
+      if (hasSaved) tick.next = sendSaved(started, log);
+      return null;
+    }
     if (!tick.busy) {
       tick.busy = started;
       writeTick(tick);
     }
     tick.failed = started;
-    const data = readData();
-    const check = checkDue(tick, started);
-    tick.next = sendAlerts(data, false, log, !!check);
-    if (check) tick.checked = check;
+    let data;
+    try {
+      data = readData();
+      const check = checkDue(tick, started);
+      tick.next = sendAlerts(data, false, log, !!check);
+      if (check) tick.checked = check;
+    } catch (e) {
+      if (hasSaved) tick.next = sendSaved(started, log);
+      throw e;
+    }
     tick.full = started;
     tick.seen = Object.fromEntries(Object.keys(WATCHED).map((col) => [col, Math.max((tick.seen || {})[col] || 0, started)]));
     delete tick.failed;

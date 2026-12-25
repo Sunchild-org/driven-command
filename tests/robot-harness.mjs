@@ -4,6 +4,15 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { doc, runQuery } from './fake-firestore.mjs';
 
+/* a joined notification is read back as the alerts inside it, so each can be checked on its own */
+const unjoin = ({ title, body }) => {
+  if (!/^\d+ alerts for you$/.test(title)) return [{ title, body }];
+  if (body.startsWith('• ')) return body.split('\n').map((line) => ({ title: line.slice(2), body: '' }));
+  return body.split('\n\n').map((part) => {
+    const [first, ...rest] = part.split('\n');
+    return { title: first, body: rest.join('\n') };
+  });
+};
 export { doc };
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -31,7 +40,7 @@ export function makeRobot(db, start) {
       if (answer) return reply(answer[0], answer[1]);
       if (isCheck) { r.checks++; return reply(200, '{}'); }
       r.order.push('push');
-      r.sent.push({ at: clock.now, token, ...webpush.data });
+      unjoin(webpush.data).forEach((one) => r.sent.push({ at: clock.now, token, ...webpush.data, ...one }));
       return reply(200, '{}');
     }
     if (r.fault.down) return reply(503, 'unavailable');

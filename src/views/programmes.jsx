@@ -52,7 +52,11 @@ export function ProgrammeList({ q: query = {} }) {
                     <span class="small mute">{range(p)} · {typeName(settings, p.typeId) || p.format}</span></span>
                   <YearBadge s={p.status} />
                 </div>
-                {cp && cp.all > 0 && (<>
+                {cp && cp.all > 0 && !full && (<>
+                  <Meter pc={cp.pc} />
+                  <div class="tiny mute">Preparation {cp.pc}%</div>
+                </>)}
+                {cp && cp.all > 0 && full && (<>
                   <Meter pc={cp.pc} />
                   <div class="tiny mute">{cp.done} of {cp.all} checklist items{cp.late.length ? <span style="color:var(--bad);font-weight:600"> · {cp.late.reduce((a, x) => a + x.open, 0)} overdue</span> : cp.next ? ' · next: ' + cp.next.name + ' (' + rel(cp.next.due) + ')' : ''}</div>
                 </>)}
@@ -97,6 +101,9 @@ export function NewProgramme({ onClose, start }) {
 }
 
 /* ---------------- detail ---------------- */
+/* Setman follows an event through these pages only: the checklist, tasks, day log, attendance and review stay with Operations. */
+const SETMAN_TABS = ['details', 'live', 'run', 'report'];
+
 const STAGES = {
   before: [['details', 'Details'], ['checklist', 'Checklist'], ['tasks', 'Tasks'], ['briefings', 'Briefings']],
   during: [['live', 'Live'], ['run', 'Plan'], ['series', 'Series days'], ['days', 'Day log'], ['attendance', 'Attendance'], ['issues', 'Issues']],
@@ -120,7 +127,7 @@ export function ProgrammeDetail({ id, q }) {
   const t0 = today();
   const onDay = !!prog.start && t0 >= prog.start && t0 <= (prog.end || prog.start);
   const stage = q.s || (onDay ? 'during' : 'before');
-  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || oldSeries).filter(([k]) => full || ['details', 'checklist', 'tasks', 'live', 'run', 'days', 'attendance', 'review', 'report'].includes(k));
+  const tabs = STAGES[stage].filter(([k]) => k !== 'series' || oldSeries).filter(([k]) => full || SETMAN_TABS.includes(k));
   const tab = tabs.some(([k]) => k === q.t) ? q.t : tabs[0][0];
   const nav = (s, t) => go(`programmes/${id}?s=${s}&t=${t || STAGES[s][0][0]}`);
   const p = { id, ...prog };

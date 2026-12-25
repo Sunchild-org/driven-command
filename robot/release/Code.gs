@@ -49,6 +49,7 @@
     });
     return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(", ") : who;
   };
+  var tookOver = (docs, email, session) => docs.some((d) => Object.values(d.covers || {}).some((c) => lower(c.email) === lower(email) && c.date === session.date && isForSession(c, session)));
   var slotId = (lead, i) => lead && lead.id ? "i" + lead.id : "l" + i;
   var isForSession = (saved, session) => saved.itemId === session.itemId || !!session.oldItemId && saved.itemId === session.oldItemId;
   var withPrayerCovers = (s) => {
@@ -386,20 +387,22 @@
     const progs = (data.progs || []).filter((p) => p.published === true);
     const prayers = (data.prayers || []).map(withPrayerCovers);
     const confirmations = data.confirmations || [];
+    const coverDocs = [...data.progs || [], ...data.prayers || []];
     const sessions = sessionsFrom(progs, prayers, 8).filter((s) => s.at.getTime() > now - HOUR).map((s) => {
       const { email, unclear } = reach(s.who, s.email);
       const answer = email ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && isForSession(c, s)) : null;
+      const covering = !!email && tookOver(coverDocs, email, s);
       return {
         ...s,
         at: s.at.getTime(),
         email,
         unclear,
         isHost: s.isHost === true,
-        status: answer ? answer.status : ""
+        status: answer ? answer.status : covering ? "ready" : ""
       };
     });
     const covers = [];
-    [...data.progs || [], ...data.prayers || []].forEach((doc) => {
+    coverDocs.forEach((doc) => {
       Object.entries(doc.covers || {}).forEach(([key, c]) => covers.push({ ...c, key }));
     });
     const tasks = data.tasks || [];
@@ -544,6 +547,16 @@
         until: s.at,
         title: "Cover needed: " + s.title,
         body: who + " is unable to " + verb + " at " + when(s.at, ctx.now) + ". Please arrange cover."
+      });
+      out.push({
+        id: "nocover|" + c.id + "|" + s.at,
+        to: without(ctx.managers, lower(c.email)),
+        sessionAt: s.at,
+        url: "#/reminders",
+        from: Math.max(s.at - 30 * MIN, (Number(c.at) || 0) + 10 * MIN),
+        until: s.at,
+        title: "Still no cover: " + s.title,
+        body: "Nobody has taken over from " + who + " yet. The session is at " + clock(s.at) + ". Please call someone, or take it yourself."
       });
       out.push({
         id: "cant|" + c.id + "|all",

@@ -194,6 +194,10 @@ export const withCover = (who, covers, date, itemId) => {
   return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(', ') : who;
 };
 
+/** Did this person take this session over from someone? Taking it is their confirmation. `docs` are the events and prayer sessions. */
+export const tookOver = (docs, email, session) =>
+  docs.some((d) => Object.values(d.covers || {}).some((c) => lower(c.email) === lower(email) && c.date === session.date && isForSession(c, session)));
+
 /**
  * What identifies one lead's slot inside a prayer session. The slot's own id, so changing the order of
  * the leads changes nothing for anyone; older slots without an id still go by their position.

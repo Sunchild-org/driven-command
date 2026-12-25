@@ -201,7 +201,7 @@ function Shell({ user, member }) {
   let view;
   if (page === 'today') view = full ? <Today /> : <MyTasks />;
   else if (page === 'overview' && (full || leader)) view = <Overview />;
-  else if (page === 'tasks' && (full || leader)) view = <AllTasks />;
+  else if (page === 'tasks' && full) view = <AllTasks />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList q={route.q} />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;

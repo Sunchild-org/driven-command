@@ -165,6 +165,14 @@ t('a cover: Bisi is told she is free', /Ada Obi is covering/.test((find(r.due, '
 t('and the owners are told who took over', !!find(r.due, 'cover|', 'owner@x.com'));
 t('the "first to tap" alert stops once covered', !r.due.some((a) => a.id.endsWith('|all')));
 
+const took = run(data({ prayers: [prayer({ covers })], confirmations: cant }), at(D1, 21, 50));
+t('taking a session over counts as confirmed', !took.due.some((a) => /^(ask|nudge|esc|late)\|/.test(a.id) && (a.to.includes('ada@x.com') || /Ada/.test(a.title))), ids(took.due));
+r = run(data({ confirmations: cant }), at(D1, 22, 2), { 'cant|c2|mgr': 1 });
+const stillOpen = find(r.due, 'nocover|', 'owner@x.com');
+t('30 minutes before with nobody: owners are told there is still no cover', !!stillOpen && /Still no cover/.test(stillOpen.title), ids(r.due));
+t('not earlier than that', !find(run(data({ confirmations: cant }), at(D1, 21, 45)).due, 'nocover|'));
+t('not once someone has taken it', !find(run(data({ prayers: [prayer({ covers })], confirmations: cant }), at(D1, 22, 5)).due, 'nocover|'));
+
 /* ---- weekly preview ---- */
 const sunday = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); while (d.getDay() !== 0) d.setDate(d.getDate() + 1); return d; })();
 const monday = new Date(sunday); monday.setDate(monday.getDate() + 1);

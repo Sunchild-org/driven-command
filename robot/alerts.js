@@ -27,6 +27,7 @@
       (Technical lead: hosts only). 45 minutes before: anyone still not confirmed.
     - A prayer session has no host 3 hours before.
     - Someone taps "Can't make it", and when someone covers for them.
+    - Nobody has taken it over 30 minutes before.
 
   Everyone who can cover
     - "X can't make it, first to tap takes it" from 1 hour before (the evening before for an early
@@ -64,7 +65,7 @@
 import { sessionsFrom, atTime, minsOf, coverOpensAt, eveningBefore } from '../src/lib/sessions.js';
 import { todayItems, clockMins, eventDates } from '../src/lib/plan.js';
 import { people, personFor, whoFits } from '../src/lib/people.js';
-import { withPrayerCovers, isForSession, isMeIn, lower, clean, iso, addDays, splitNames } from '../src/lib/util.js';
+import { withPrayerCovers, isForSession, tookOver, isMeIn, lower, clean, iso, addDays, splitNames } from '../src/lib/util.js';
 
 export const HOST_EARLY_MIN = 15;
 export const QUIET_FROM_HOUR = 23;
@@ -157,6 +158,7 @@ function makeContext(data, now) {
   const prayers = (data.prayers || []).map(withPrayerCovers);
   const confirmations = data.confirmations || [];
 
+  const coverDocs = [...(data.progs || []), ...(data.prayers || [])];
   const sessions = sessionsFrom(progs, prayers, 8)
     .filter((s) => s.at.getTime() > now - HOUR)
     .map((s) => {
@@ -164,18 +166,19 @@ function makeContext(data, now) {
       const answer = email
         ? confirmations.find((c) => lower(c.email) === email && c.date === s.date && isForSession(c, s))
         : null;
+      const covering = !!email && tookOver(coverDocs, email, s);
       return {
         ...s,
         at: s.at.getTime(),
         email,
         unclear,
         isHost: s.isHost === true,
-        status: answer ? answer.status : ''
+        status: answer ? answer.status : covering ? 'ready' : ''
       };
     });
 
   const covers = [];
-  [...(data.progs || []), ...(data.prayers || [])].forEach((doc) => {
+  coverDocs.forEach((doc) => {
     Object.entries(doc.covers || {}).forEach(([key, c]) => covers.push({ ...c, key }));
   });
 
@@ -299,6 +302,13 @@ function cantMakeIt(ctx) {
       from: Number(c.at) || ctx.now, until: s.at,
       title: 'Cover needed: ' + s.title,
       body: who + ' is unable to ' + verb + ' at ' + when(s.at, ctx.now) + '. Please arrange cover.'
+    });
+    /* still here means nobody has taken it: say so once more while there is time to act */
+    out.push({
+      id: 'nocover|' + c.id + '|' + s.at, to: without(ctx.managers, lower(c.email)), sessionAt: s.at, url: '#/reminders',
+      from: Math.max(s.at - 30 * MIN, (Number(c.at) || 0) + 10 * MIN), until: s.at,
+      title: 'Still no cover: ' + s.title,
+      body: 'Nobody has taken over from ' + who + ' yet. The session is at ' + clock(s.at) + '. Please call someone, or take it yourself.'
     });
     out.push({
       id: 'cant|' + c.id + '|all', to: without(ctx.coverers, lower(c.email)), sessionAt: s.at, url: '#/',

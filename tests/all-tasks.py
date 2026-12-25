@@ -1,4 +1,4 @@
-"""All tasks page: owner sees every task, filters, groups, searches, gives a task; Setman sees it read only; director cannot open it."""
+"""All tasks page: owner sees every task, filters, groups, searches, gives a task; Setman and directors cannot open it."""
 import asyncio, datetime, json
 from playwright.async_api import async_playwright
 D=datetime.date.today().isoformat()
@@ -47,8 +47,7 @@ async def main():
         chk(not errs,'no page errors (owner) '+str(errs[:1]))
         pg,errs=await page(b,'demo-lead','setman@demo.local','Setman')
         await pg.goto('http://localhost:4173/?demo#/tasks'); await pg.wait_for_timeout(1000)
-        chk(await pg.locator('h1',has_text='All tasks').count()==1,'Setman can open it')
-        chk(await pg.get_by_label('New task').count()==0,'Setman has no + button')
+        chk(await pg.get_by_text("isn't part of your view").count()==1,'Setman gets Not available')
         chk(not errs,'no page errors (Setman) '+str(errs[:1]))
         pg,errs=await page(b,'demo-tech','tech@demo.local','Tolu (Technical director)')
         await pg.goto('http://localhost:4173/?demo#/tasks'); await pg.wait_for_timeout(800)

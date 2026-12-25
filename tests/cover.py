@@ -28,6 +28,7 @@ async def main():
         await pg.get_by_role('button',name="I'll take it").click(); await pg.wait_for_timeout(800)
         chk('after taking it the banner is gone', await pg.locator('.snotice.cover').count()==0)
         chk('and the session is now his (he gets the leader notice)', await pg.locator('.snotice').count()>=1)
+        chk('taking it counts as confirmed, so he is not asked again', await pg.locator('.snotice').get_by_role('button',name="I'm ready").count()==0)
         await as_(pg,'ada','12:30')
         chk('the original person is told who took over', await pg.get_by_text('for you').count()==1)
         chk('another director no longer sees a banner', await pg.get_by_text("I'll take it").count()==0)

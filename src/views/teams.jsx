@@ -7,7 +7,7 @@ import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
 
 export function Teams() {
   const { settings, full, isOwner, leader } = useApp();
-  const [tasks] = useOpenTasks(full || leader); // the directory only counts open tasks
+  const [tasks] = useOpenTasks(full); // the directory only counts open tasks
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('teams');
   const t = today();
@@ -25,7 +25,7 @@ export function Teams() {
             return (
               <button class="li" onClick={() => go('teams/' + tm.id)}>
                 <span class="grow"><span class="t">{tm.name}</span><div class="s">{teamPeople(tm).map((p) => p.name).filter(Boolean).join(' · ') || 'No people added yet'}</div></span>
-                {(full || leader) && ts.length > 0 && <span class={'badge ' + (late ? 'bad' : '')}>{ts.length} open{late ? ', ' + late + ' late' : ''}</span>}
+                {full && ts.length > 0 && <span class={'badge ' + (late ? 'bad' : '')}>{ts.length} open{late ? ', ' + late + ' late' : ''}</span>}
                 <span class="chev"><Icon n="chev" /></span>
               </button>
             );
@@ -77,9 +77,9 @@ function Decisions() {
 }
 
 export function TeamDetail({ id }) {
-  const { settings, full, isOwner, leader, members } = useApp();
+  const { settings, full, isOwner, members } = useApp();
   const tm = settings.teams.find((x) => x.id === id);
-  const [tasks] = useCol(full || leader ? 'tasks' : null, [['teamId', '==', id]]);
+  const [tasks] = useCol(full ? 'tasks' : null, [['teamId', '==', id]]);
   const [progs] = useCol(full ? 'programmes' : null);
   const [open, setOpen] = useState(null);
   const [show, setShow] = useState('open');
@@ -105,7 +105,7 @@ export function TeamDetail({ id }) {
         {!teamPeople(tm).some((p) => p.name || p.phone) && <div class="li static mute">No contacts yet.{full ? ' Add them in Settings → Teams.' : ''}</div>}
       </div>
       {full && inTeam.length > 0 && <p class="small mute">Has access: {inTeam.map((m) => m.name || m.email).join(', ')}</p>}
-      {(full || leader) && (<>
+      {full && (<>
         <Sec title="Tasks across all events" count={plural(live.length, 'open')}>
           {full && live.length > 0 && teamLead(tm) && teamLead(tm).phone && <button class="btn sm wa" onClick={() => sendBundle(teamLead(tm), live)}><Icon n="wa" />Send list</button>}
         </Sec>

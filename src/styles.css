@@ -337,6 +337,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 18px 16px calc(var(--nav) + 1
 /* ---------- stats ---------- */
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 14px 0; }
 @media (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+.stats .stat:last-child:nth-child(3) { grid-column: 1 / -1; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
 .stat b { display: block; font: var(--hw) 1.6rem/1.1 var(--display); color: var(--acc); }
 .stat span { font-size: 0.76rem; color: var(--mute); }

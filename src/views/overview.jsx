@@ -11,7 +11,7 @@ export function Overview() {
   const { name, full, settings } = useApp();
   const t = today();
   const [progs] = useCol('programmes', [['start', '>=', addDays(t, -365)]]); // the last year onward, not every event ever
-  const [tasks] = useOpenTasks();
+  const [tasks] = useOpenTasks(full); // the open count is for the owner and co-owner
   const yr = new Date().getFullYear();
   const pub = progs.filter((p) => p.status !== 'idea');
   const upcoming = pub.filter((p) => p.start && (p.end || p.start) >= t).sort((a, b) => a.start.localeCompare(b.start));
@@ -30,7 +30,7 @@ export function Overview() {
         <div class="stat"><b>{thisYear.length}</b><span>Events in {yr}</span></div>
         <div class="stat"><b>{reviewed}</b><span>Reviewed</span></div>
         <div class="stat"><b>{upcoming.length}</b><span>Coming up</span></div>
-        <a class="stat" href="#/tasks" style="text-decoration:none;color:inherit"><b>{tasks.filter((x) => x.status !== 'done').length}</b><span>Open tasks</span></a>
+        {full && <a class="stat" href="#/tasks" style="text-decoration:none;color:inherit"><b>{tasks.filter((x) => x.status !== 'done').length}</b><span>Open tasks</span></a>}
       </div>
       {pub.filter((p) => runningNow(p, privOf(p.id))).map((p) => <LiveCard p={p} priv={privOf(p.id)} />)}
       <Sec title="Coming up" />
@@ -39,7 +39,7 @@ export function Overview() {
         return (
           <a class="card tap" href={'#/programmes/' + p.id} style="text-decoration:none;color:inherit">
             <div class="row at"><span class="grow"><span class="n">{p.name}</span><span class="small mute">{range(p)} · {rel(p.start)}</span></span><YearBadge s={p.status} /></div>
-            {cp && cp.all > 0 && <><Meter pc={cp.pc} /><TaskCount pc={cp.pc} id={p.id} /></>}
+            {cp && cp.all > 0 && <><Meter pc={cp.pc} />{full ? <TaskCount pc={cp.pc} id={p.id} /> : <div class="tiny mute">Preparation {cp.pc}%</div>}</>}
           </a>
         );
       })}</div>}

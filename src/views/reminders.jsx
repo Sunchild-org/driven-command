@@ -3,7 +3,7 @@ import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
 import { setDoc, getDoc, patchDoc, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel, tookOver } from '../lib/util.js';
 import { sessionsFrom, endOf, coverOpensAt } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
@@ -28,9 +28,12 @@ function useWorld() {
 /** This person's own answers: what they said for a session, and how to say it. */
 function useAnswers(conf) {
   const { name, email } = useApp();
-  const answerOf = (s) => conf.find((c) => lower(c.email) === email && c.progId === (s.progId || 'x') && c.date === s.date && isForSession(c, s));
+  const { progs, prayers } = useWorld();
+  const saved = (s) => conf.find((c) => lower(c.email) === email && c.progId === (s.progId || 'x') && c.date === s.date && isForSession(c, s));
+  /* whoever took a session over has already said yes to it */
+  const answerOf = (s) => saved(s) || (tookOver([...progs, ...prayers], email, s) ? { status: 'ready' } : undefined);
   const save = (s, status) => {
-    const old = answerOf(s);
+    const old = saved(s);
     return setDoc(P.confirm(old ? old.id : confId(s, email)), {
       email, name, progId: s.progId || 'x', date: s.date, itemId: s.itemId, item: s.title, status, at: Date.now()
     });
@@ -228,7 +231,8 @@ export function OwnerReminders({ part = 'all' }) {
   const hasAlerts = (p) => !!p && !!p.email && tokens.some((x) => lower(x.email) === lower(p.email) && now - (x.seen || x.at || 0) < 7 * 864e5);
   const all = sessionsFrom(progs, prayers, 2).filter((s) => s.at - now > -3 * 60e3);
   const person = (s) => personFor(s.who, s.email, everyone);
-  const answerOf = (s, p) => p && conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && isForSession(c, s) && c.progId === (s.progId || 'x'));
+  const answerOf = (s, p) => p && (conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && isForSession(c, s) && c.progId === (s.progId || 'x'))
+    || (tookOver([...progs, ...prayers], p.email, s) ? { status: 'ready' } : undefined));
   const cant = all.filter((s) => { const p = person(s); const a = answerOf(s, p); return a && a.status === 'cant'; });
   const soon = all.filter((s) => s.at - now <= 12 * 3600e3);
   const notReady = soon.filter((s) => { const p = person(s); return p && !answerOf(s, p); });

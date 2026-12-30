@@ -20,19 +20,40 @@ export async function initAuth() {
     return;
   }
   authMod = await import('firebase/auth');
-  auth = authMod.getAuth(getEngine().app);
-  try { await authMod.setPersistence(auth, authMod.browserLocalPersistence); } catch (e) {}
+  const app = getEngine().app;
+  const known = signedInBefore();
+  /* Google's pop-up scripts are only needed to sign in. Someone already signed in must not wait for them on weak data. */
+  auth = known
+    ? authMod.initializeAuth(app, { persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence] })
+    : authMod.getAuth(app);
+  const release = capGoogleChecks();
   authMod.onAuthStateChanged(auth, (u) => {
+    release();
+    if (u) remember('1');
+    else if (known) { remember(''); location.reload(); return; } // signed out elsewhere: start again, ready for the pop-up
     current = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), displayName: u.displayName || '', photo: u.photoURL || '' } : null;
     subs.forEach((f) => f(current));
   });
+}
+
+const KNOWN = 'dc-signed-in';
+const signedInBefore = () => { try { return localStorage.getItem(KNOWN) === '1'; } catch (e) { return false; } };
+const remember = (v) => { try { v ? localStorage.setItem(KNOWN, v) : localStorage.removeItem(KNOWN); } catch (e) { /* private mode */ } };
+
+/** While the app opens, Google gets 5 seconds to confirm the saved sign-in. No answer counts as no connection, and the app opens with it. */
+function capGoogleChecks() {
+  const real = window.fetch;
+  window.fetch = (url, options) => (/identitytoolkit|securetoken/.test(String(url && url.url ? url.url : url))
+    ? Promise.race([real(url, options), new Promise((_, no) => setTimeout(() => no(new TypeError('No answer from Google')), 5000))])
+    : real(url, options));
+  return () => { window.fetch = real; };
 }
 
 export const onUser = (f) => { subs.add(f); if (current !== undefined) f(current); return () => subs.delete(f); };
 
 /* What to tell someone when Google's window could not open. (The redirect way of signing in cannot work on GitHub Pages.) */
 const SIGN_IN_HELP = {
-  'auth/popup-blocked': 'This browser blocked the Google window. Allow pop-ups for this site, then tap the button again.',
+  'auth/popup-blocked': 'This browser blocked the Google window. Allow pop-ups for this site, then tap the button again. If you opened the link inside another app, use its menu to open it in Chrome or Safari.',
   'auth/operation-not-supported-in-this-environment': 'This browser cannot open Google sign-in. Open the app in Chrome (Android) or Safari (iPhone).',
   'auth/web-storage-unsupported': 'This browser is blocking storage. Open the app in Chrome or Safari, not in a private window.',
   'auth/network-request-failed': 'No connection. Check your data, then tap the button again.',
@@ -62,6 +83,7 @@ export async function signOut() {
   const eng = getEngine();
   if (eng && eng.wipe) await eng.wipe().catch(() => {});
   await authMod.signOut(auth);
+  remember('');
   location.reload();
 }
 

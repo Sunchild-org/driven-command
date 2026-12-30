@@ -6,7 +6,7 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Sec, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
-import { alertState, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
+import { alertState, refreshAlerts, isInstalled, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
@@ -53,6 +53,7 @@ function useAlerts() {
     } catch (e) {
       if (e.message === 'blocked') setState('blocked');
       else if (e.message === 'not-now') toast('Alerts are still off. Tap "Turn on" again and choose Allow.', true);
+      else if (/module/i.test(e.message)) { toast('Driven Command was updated. Opening the new version…'); setTimeout(() => location.reload(), 1200); }
       else toast(e.message || 'Could not turn alerts on. Try again.', true);
     } finally {
       setBusy(false);
@@ -96,6 +97,7 @@ const head = (title, text, button) => (
 
 /** What a phone needs to do before alerts can work, or null when there is nothing to do. */
 function Setup({ state, setState, busy, turnOn }) {
+  const { email, name } = useApp();
   if (state === 'add-to-home') {
     return card(<>
       {head('Get alerts on this iPhone', 'iPhones only allow alerts for apps on the Home Screen.')}
@@ -105,6 +107,7 @@ function Setup({ state, setState, busy, turnOn }) {
   const checkAgain = () => {
     const now = alertState();
     setState(now);
+    if (now === 'on') refreshAlerts({ email, name }); // blocking cancelled the old address
     if (now === 'blocked') toast('Still blocked on this phone. Follow the steps above, then close the app fully and open it again.', true);
   };
   if (state === 'blocked') {
@@ -123,6 +126,7 @@ function Setup({ state, setState, busy, turnOn }) {
     </>);
   }
   if (state === 'unsupported') {
+    if (isIphone() && isInstalled()) return card(head('Update your iPhone', 'Alerts need iOS 16.4 or newer. Open Settings, General, Software Update.'));
     return card(head('Alerts need Chrome', 'This browser cannot get alerts. Open the app in Chrome (Android) or Safari (iPhone).'));
   }
   if (state === 'off') {
@@ -173,7 +177,7 @@ function TestAlert({ busy, reset, fix }) {
   const send = async () => {
     if (!navigator.onLine) { toast('You are offline. Switch data on, then send the test.', true); return; }
     const at = Date.now();
-    await requestTest();
+    requestTest();
     try { localStorage.setItem(TEST_KEY, String(at)); } catch (e) { /* private mode */ }
     setAsked(at);
     setNow(at);

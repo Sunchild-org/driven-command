@@ -55,7 +55,9 @@ function SignIn() {
   const start = async () => {
     setBusy(true);
     setProblem('');
+    const again = setTimeout(() => setBusy(false), 8000); // coming back without finishing: the button works again
     try { await signIn(); } catch (e) { setProblem(e.message || 'Sign-in failed. Try again.'); }
+    clearTimeout(again);
     setBusy(false);
   };
   return (

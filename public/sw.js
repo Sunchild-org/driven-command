@@ -44,13 +44,17 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      try {
-        const res = await fetch(req);
-        if (res && res.ok) cache.put(PAGE, res.clone());
+      const isApp = url.href.split(/[?#]/)[0].replace(/index\.html$/, '') === self.registration.scope;
+      const saved = isApp ? await cache.match(PAGE) : null;
+      const fresh = fetch(req).then((res) => {
+        if (isApp && res && res.ok) cache.put(PAGE, res.clone());
         return res;
-      } catch (e) {
-        return (await cache.match(PAGE)) || Response.error();
-      }
+      });
+      if (!saved) return fresh.catch(() => Response.error());
+      /* signal but no working data: after 4 seconds the saved copy opens, and the new one is kept for next time */
+      event.waitUntil(fresh.catch(() => {}));
+      const slow = new Promise((done) => setTimeout(() => done(saved), 4000));
+      return Promise.race([fresh.catch(() => saved), slow]);
     })());
     return;
   }
@@ -119,7 +123,12 @@ self.addEventListener('notificationclick', (event) => {
     const app = open.find((c) => c.url.startsWith(self.registration.scope));
     if (app) {
       await app.focus();
-      return app.navigate ? app.navigate(target) : null;
+      try {
+        if (app.navigate) return await app.navigate(target);
+      } catch (e) {
+        /* some iPhones refuse to move an open app: open the page itself instead */
+      }
+      return self.clients.openWindow(target);
     }
     return self.clients.openWindow(target);
   })());

@@ -33,6 +33,14 @@
 </head>
 <body>
 <div id="app"><p style="margin:38vh 24px 0;text-align:center;font:500 16px system-ui,sans-serif">Opening Driven Command…</p></div>
+<script>
+  /* still not open after 25 seconds: say so, and give a way out */
+  setTimeout(function () {
+    var words = document.querySelector("#app > p:only-child");
+    if (!words || !/^Opening/.test(words.textContent)) return;
+    words.innerHTML = "This is taking long. Check your data, then <button style='font:inherit;padding:8px 14px;border-radius:10px;margin-top:12px' onclick='location.reload()'>try again</button>";
+  }, 25000);
+</script>
 <noscript>Driven Command needs JavaScript switched on.</noscript>
 <script type="module" src="/src/main.jsx"></script>
 </body>

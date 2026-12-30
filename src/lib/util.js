@@ -186,13 +186,32 @@ export const stageOf = (ms) => (ms <= 3600e3 ? 1 : ms <= 3 * 3600e3 ? 3 : ms <= 
 
 /** When someone cannot make a session and another director takes it, the cover is saved on the event as covers[key] = { from, name, ... }. */
 export const coverKey = (date, itemId, from) => date + '_' + itemId + '_' + lower(from).replace(/[^a-z0-9]/g, '');
+/**
+ * Who has a slot now, starting from the name on the plan. A cover can itself be covered: Ada cannot make it and
+ * Ben takes it, then Ben cannot make it and Cy takes it. Each cover is followed once, so it can never go round in circles.
+ * `ids` are the slot's id and, for older covers, its position. Returns the last cover, or null when nobody took over.
+ */
+export const lastCover = (covers, date, ids, name) => {
+  const used = new Set();
+  let last = null;
+  for (let who = name; who;) {
+    const next = ids.map((id) => covers[coverKey(date, id, who)]).find((c) => c && c.name && !used.has(c));
+    if (!next) return last;
+    used.add(next);
+    last = next;
+    who = next.name;
+  }
+  return last;
+};
 /** Swap the person who cannot make it for the one covering, in the "who leads it" text of one run-order item. */
 export const withCover = (who, covers, date, itemId) => {
   if (!covers || !who) return who;
   const names = splitNames(who);
-  const out = names.map((n) => { const c = covers[coverKey(date, itemId, n)]; return c && c.name ? c.name : n; });
+  const out = names.map((n) => { const c = lastCover(covers, date, [itemId], n); return c ? c.name : n; });
   return out.some((n, i) => n !== names[i]) ? out.filter((n, i) => out.indexOf(n) === i).join(', ') : who;
 };
+/** The person who took this cover has since been covered too, so it no longer says who has the session. */
+export const isSuperseded = (covers, cover) => !!lastCover(covers || {}, cover.date, [cover.itemId], cover.name);
 
 /** Did this person take this session over from someone? Taking it is their confirmation. `docs` are the events and prayer sessions. */
 export const tookOver = (docs, email, session) =>
@@ -211,9 +230,44 @@ export const isForSession = (saved, session) =>
 export const withPrayerCovers = (s) => {
   if (!s || !s.covers) return s;
   const leads = (s.leads || []).map((l, i) => {
-    const c = s.covers[coverKey(s.date, s.id + slotId(l, i), l.name)] || s.covers[coverKey(s.date, s.id + 'l' + i, l.name)];
+    const c = lastCover(s.covers, s.date, [s.id + slotId(l, i), s.id + 'l' + i], l.name);
     return c ? { ...l, name: c.name, email: c.email || '' } : l;
   });
-  const hc = s.host ? s.covers[coverKey(s.date, s.id + 'host', s.host)] : null;
+  const hc = s.host ? lastCover(s.covers, s.date, [s.id + 'host'], s.host) : null;
   return { ...s, leads, host: hc ? hc.name : s.host, hostEmail: hc ? lower(hc.email) : '' };
+};
+
+/** The covers saved for one slot of a prayer session, oldest first: [[key, cover], ...]. */
+export const slotCovers = (s, tag, oldTag = tag) =>
+  Object.entries(s.covers || {})
+    .filter(([, c]) => c.itemId === s.id + tag || c.itemId === s.id + oldTag)
+    .sort((a, b) => a[1].at - b[1].at);
+
+/** The rota as it was planned, before anyone covered. Used when a session is copied to another day: a cover is for one day only. */
+export const withoutCovers = (s) => {
+  const { covers, hostEmail, ...rest } = s;
+  if (!covers) return rest;
+  const leads = (s.leads || []).map((l, i) => {
+    const first = slotCovers(s, slotId(l, i), 'l' + i)[0];
+    return first ? { ...l, name: first[1].from, email: first[1].fromEmail || '' } : l;
+  });
+  const host = slotCovers(s, 'host')[0];
+  return { ...rest, leads, host: host ? host[1].from : s.host };
+};
+
+/**
+ * What to save on a prayer session when a cover is undone. Normally the plan still holds the first person, so removing the
+ * cover is enough. If the session was edited after the cover, the plan holds the person who covered: the first person goes back in.
+ */
+export const undoOnRota = (s, key) => {
+  const cover = s.covers[key];
+  const covers = { ...s.covers };
+  delete covers[key];
+  const nameNow = (id, name) => (lastCover(covers, s.date, [cover.itemId, id], name) || { name }).name;
+  if (cover.itemId === s.id + 'host') return lower(nameNow(cover.itemId, s.host)) === lower(cover.from) ? {} : { host: cover.from };
+  const at = (s.leads || []).findIndex((l, i) => cover.itemId === s.id + slotId(l, i) || cover.itemId === s.id + 'l' + i);
+  if (at < 0) return {};
+  const lead = s.leads[at];
+  if (lower(nameNow(s.id + slotId(lead, at), lead.name)) === lower(cover.from)) return {};
+  return { leads: s.leads.map((l, i) => (i === at ? { ...l, name: cover.from, email: cover.fromEmail || '' } : l)) };
 };

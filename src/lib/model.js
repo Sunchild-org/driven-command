@@ -11,7 +11,7 @@
 // prayers/{id}                          prayer rota sessions
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
-import { setDoc, patchDoc, delDoc, batch, getDoc, watchCol } from './db.js';
+import { setDoc, patchDoc, replaceDoc, delDoc, batch, getDoc, watchCol } from './db.js';
 import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
@@ -64,9 +64,10 @@ export function newProgramme(settings, fields = {}) {
   return { id, main, priv };
 }
 
-export async function createProgramme(settings, fields) {
+/* Creating never waits for the server: with no signal the save sits on the phone, and the screen must still move on. */
+export function createProgramme(settings, fields) {
   const { id, main, priv } = newProgramme(settings, fields);
-  await batch([
+  batch([
     { op: 'set', path: P.prog(id), data: main },
     { op: 'set', path: P.priv(id), data: priv }
   ]);
@@ -80,8 +81,10 @@ export const saveProg = (id, data) => {
   return patchDoc(P.prog(id), d);
 };
 export const savePriv = (id, data) => patchDoc(P.priv(id), data);
+/** Live mode's own save. It replaces the running day, so yesterday's start times never carry into today. */
+export const saveLive = (id, data) => replaceDoc(P.priv(id), data);
 /** What directors may see of a running day: order, leaders and start times. Kept in the published event so no private data is opened up. */
-export const saveBoard = (id, board) => patchDoc(P.prog(id), { board, updatedAt: Date.now() });
+export const saveBoard = (id, board) => replaceDoc(P.prog(id), { board, updatedAt: Date.now() });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
 
 /** Read a collection once (not live). */
@@ -89,6 +92,8 @@ export const readOnce = (col, filters = []) => new Promise((res) => {
   let un = null, done = false;
   un = watchCol(col, filters, (d) => { if (done) return; done = true; res(d || []); setTimeout(() => un && un(), 0); });
 });
+/** Up to 400 changes at a time, without waiting for the server between them. */
+function sendChunks(ops) { for (let i = 0; i < ops.length; i += 400) batch(ops.slice(i, i + 400)); }
 async function runChunks(ops) { for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400)); }
 
 /** A team is being removed: its tasks keep their person but lose the team, and people lose it from their teams. */
@@ -116,7 +121,7 @@ export async function deleteProgramme(id, tasks) {
 }
 
 /** Copy a programme (or a whole year's plan) into a new date, resetting everything that happened. */
-export async function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
+export function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
   const id = uid();
   const start = prog.start ? addDays(prog.start, shiftDays) : '';
   const end = prog.end ? addDays(prog.end, shiftDays) : start;
@@ -128,7 +133,7 @@ export async function duplicateProgramme(settings, prog, priv, shiftDays = 0, ov
   delete main.id; delete main._path;
   main.published = isPublished(main.status);
   const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map((i) => ({ ...i, id: uid(), d: false })) }));
-  await batch([
+  batch([
     { op: 'set', path: P.prog(id), data: main },
     { op: 'set', path: P.priv(id), data: { checklist, briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' } }
   ]);
@@ -160,9 +165,9 @@ export function newTask(fields) {
     assigneeEmail: lower(fields && fields.assigneeEmail)
   };
 }
-export async function addTask(fields) {
+export function addTask(fields) {
   const id = uid();
-  await setDoc(P.task(id), newTask(fields));
+  setDoc(P.task(id), newTask(fields));
   return id;
 }
 export const saveTask = (id, data) => patchDoc(P.task(id), { ...data, updatedAt: Date.now() });
@@ -234,23 +239,21 @@ export function newSession(settings, fields = {}) {
 export const saveSession = (id, data) => patchDoc(P.prayer(id), { ...data, updatedAt: Date.now() });
 export const delSession = (id) => delDoc(P.prayer(id));
 /** Change or delete many sessions at once: [{ id, data }] to change, [id] to delete. */
-export async function changeSessions(list) {
+export function changeSessions(list) {
   const ops = list.map((x) => ({ op: 'patch', path: P.prayer(x.id), data: { ...x.data, updatedAt: Date.now() } }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+  sendChunks(ops);
 }
-export async function delSessions(ids) {
-  const ops = ids.map((id) => ({ op: 'del', path: P.prayer(id) }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+export function delSessions(ids) {
+  sendChunks(ids.map((id) => ({ op: 'del', path: P.prayer(id) })));
 }
-export async function addSessions(list) {
-  const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: { ...s, updatedAt: Date.now() } }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+export function addSessions(list) {
+  sendChunks(list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: { ...s, updatedAt: Date.now() } })));
 }
 
 /* ---------- unavailable dates ---------- */
-export async function addUnavailable(list) {
+export function addUnavailable(list) {
   const ops = list.map((u) => ({ op: 'set', path: P.unav(uid()), data: { ...u, createdAt: Date.now() } }));
-  await batch(ops);
+  batch(ops);
 }
 export const delUnavailable = (id) => delDoc(P.unav(id));
 

@@ -90,6 +90,13 @@ function localEngine() {
       for (const k in data) setPath(cur, k, data[k] === DELETE ? DELETE : clone(data[k]));
       store[path] = cur; persist(); notify();
     },
+    async replace(path, data) { store[path] = { ...(store[path] || {}), ...clone(data) }; persist(); notify(); },
+    async takeCover(path, key, cover) {
+      const covers = (store[path] && store[path].covers) || {};
+      if (covers[key]) return covers[key];
+      await api.patch(path, { ['covers.' + key]: cover });
+      return null;
+    },
     async del(path) {
       Object.keys(store).forEach((p) => { if (p === path || p.startsWith(path + '/')) delete store[p]; });
       persist(); notify();
@@ -142,6 +149,20 @@ async function firestoreEngine() {
     async get(path) { const d = await fs.getDoc(fs.doc(db, path)); return d.exists() ? { id: d.id, ...d.data() } : null; },
     set(path, data) { return fs.setDoc(fs.doc(db, path), strip(data)); },
     patch(path, data) { return fs.setDoc(fs.doc(db, path), patchData(data), { merge: true }); },
+    /** Like patch, but each field sent takes the place of the old one, so an emptied map really becomes empty. */
+    replace(path, data) { return fs.setDoc(fs.doc(db, path), strip(data), { mergeFields: Object.keys(data) }); },
+    /** Add a cover only if the slot is still free. It asks the server, so two people can never both be told they have it. Returns the cover already there, or null. */
+    takeCover(path, key, cover) {
+      const ref = fs.doc(db, path);
+      return fs.runTransaction(db, async (tx) => {
+        const now = await tx.get(ref);
+        if (!now.exists()) throw new Error('gone');
+        const covers = now.data().covers || {};
+        if (covers[key]) return covers[key];
+        tx.set(ref, { covers: { [key]: strip(cover) } }, { merge: true });
+        return null;
+      });
+    },
     del(path) { return fs.deleteDoc(fs.doc(db, path)); },
     batch(ops) {
       const b = fs.writeBatch(db);
@@ -176,6 +197,9 @@ export const watchGroup = (n, f, cb) => engine.watchGroup(n, f || [], cb);
 export const getDoc = (p) => engine.get(p);
 export const setDoc = (p, d) => track(engine.set(p, d), 'Saving');
 export const patchDoc = (p, d) => track(engine.patch(p, d), 'Saving');
+export const replaceDoc = (p, d) => track(engine.replace(p, d), 'Saving');
+/** Not tracked: whoever calls it needs to know when it fails. */
+export const takeCover = (p, key, cover) => engine.takeCover(p, key, cover);
 export const delDoc = (p) => track(engine.del(p), 'Deleting');
 export const batch = (ops) => track(engine.batch(ops), 'Saving');
 export { setPath, getField };

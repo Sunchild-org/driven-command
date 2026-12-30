@@ -60,7 +60,7 @@ function Structure() {
 }
 
 function Decisions() {
-  const { settings, full, isOwner } = useApp();
+  const { settings, isOwner } = useApp();
   const d = settings.decisions || {};
   const L = ({ title, text }) => (
     <div class="card"><b>{title}</b><ul style="margin:8px 0 0;padding-left:20px">{String(text || '').split('\n').filter((x) => x.trim()).map((x) => <li class="small">{x}</li>)}</ul>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, Text, Confirm } from '../ui.jsx';
 import { savePriv, saveBoard, saveLiveParts, saveBoardParts } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
-import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
+import { uid, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 import { PersonText } from './person.jsx';
 import { settleNames } from '../lib/people.js';
@@ -54,6 +54,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const rehearsal = !prog.start || t < prog.start || t > (prog.end || prog.start);
   const [tick, setTick] = useState(Date.now());
   const [sheet, setSheet] = useState(null);
+  const lastTap = useRef(-1e6); // a quick second tap must not start the item after it
 
   useEffect(() => {
     const h = setInterval(() => setTick(Date.now()), 1000);
@@ -142,8 +143,6 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
   /* The item the big button starts: the one running now if nobody has tapped it yet, else the next one (-1 when everything has started). */
   const ti = now_ && !live.started[now_.id] ? cur : next ? cur + 1 : -1;
-  /* a quick second tap must not start the item after it */
-  const lastTap = useRef(-1e6);
   const startNext = () => {
     if (performance.now() - lastTap.current < 2000) return;
     lastTap.current = performance.now();

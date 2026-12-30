@@ -1,5 +1,5 @@
 import { todayItems, clockMins, clockIndex, liveDate, minutesOn, runningNow, finishState } from '../lib/plan.js';
-import { today, hm, toMin } from '../lib/util.js';
+import { hm, toMin } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 import { useLinkedPrayer } from '../lib/hooks.js';
 

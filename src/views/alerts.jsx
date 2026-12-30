@@ -11,7 +11,7 @@ import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
 import { personFor, whoFits } from '../lib/people.js';
-import { firstName, lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
+import { firstName, lower, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
 
 const ANDROID_TIPS = [
   'Long-press the Chrome icon, tap App info, then Battery, and choose Unrestricted (or "Allow background activity").',

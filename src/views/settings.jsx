@@ -6,7 +6,7 @@ import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, roleName, defaultTypes, upgradeTypes, upgradableTypes, CHECKLIST_VERSION } from '../lib/defaults.js';
 import { FOR, itemFor } from '../lib/checklists.js';
 import { DEMO } from '../config.js';
-import { cleanEmail, uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
+import { cleanEmail, clean, uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
 import { exportAll, importBackup, checkBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
 import { AlertStatus } from './alerts.jsx';

@@ -16,9 +16,10 @@ eq('multi-day at 00:23 is the new day', liveDate(multi, null, at(30, 0, 23)), '2
 // several-day event whose evening runs past midnight, yesterday not ended
 const multiLate = { start: '2026-11-28', end: '2026-11-30', runOrder: [it('21:00', '22:00'), it('23:00', '01:00')] };
 eq('multi-day with a late night is still yesterday at 00:30', liveDate(multiLate, null, at(30, 0, 30)), '2026-11-29');
-// owner tapped End programme: the next day is the new day
+// owner tapped End programme: half an hour to undo it, then the next day is the new day
 const ended = { live: { date: '2026-11-29', ended: '00:20', started: {} } };
-eq('ended programme at 00:30 is the new day', liveDate(night, ended, at(30, 0, 30)), '2026-11-30');
+eq('ended programme at 00:30 can still be undone', liveDate(night, ended, at(30, 0, 30)), '2026-11-29');
+eq('ended programme at 00:51 is the new day', liveDate(night, ended, at(30, 0, 51)), '2026-11-30');
 // an event with no run order never holds yesterday
 eq('no run order is the new day', liveDate({ start: '2026-11-29', end: '2026-11-29' }, null, at(30, 0, 30)), '2026-11-30');
 // pushed past midnight in "Adjust today", or running late: the owner and the directors both stay on last night

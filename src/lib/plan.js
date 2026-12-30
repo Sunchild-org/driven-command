@@ -38,7 +38,7 @@ export function inOrder(items) {
   const placed = items.map((r, i) => {
     const m = toMin(r.time);
     if (m != null) {
-      const followsNight = overnightEnd != null && m >= overnightEnd && m < before; // 18:00 to 06:00, then 06:00
+      const followsNight = overnightEnd != null && m >= overnightEnd && m <= overnightEnd + 180 && m < before; // 18:00 to 06:00, then 06:00
       if (before != null && (before - m > 720 || followsNight)) day += 1440;
       else if (before != null && m - before > 720 && day) day -= 1440;
       before = m;
@@ -49,6 +49,15 @@ export function inOrder(items) {
     return { r, i, at };
   });
   return placed.sort((a, b) => a.at - b.at || a.i - b.i).map((x) => x.r);
+}
+/** The event's saved lists put in time order, as { runOrder, specialDays } with only what changes. The robot reads them as saved. */
+export function sortedPlan(prog) {
+  const isSorted = (list) => inOrder(list).every((r, i) => r === list[i]);
+  const out = {};
+  const usual = prog.runOrder || [], special = prog.specialDays || [];
+  if (!isSorted(usual)) out.runOrder = inOrder(usual);
+  if (special.some((d) => !isSorted(d.items || []))) out.specialDays = special.map((d) => ({ ...d, items: inOrder(d.items || []) }));
+  return out;
 }
 /** Put prayer items into the day in time order. A plan item that is the same prayer session (named prayer, same start) is replaced. */
 function mergePrayer(items, pr) {
@@ -292,16 +301,19 @@ export const FINISH_GRACE = 30; // minutes after the expected end before the day
  */
 export function expectedEnd(items, live) {
   const mins = clockMins(items);
-  const li = mins.findLastIndex((m) => m != null); // "Closing" with no time at the end says nothing about when the day ends
+  const li = mins.reduce((at, m, i) => (m == null ? at : i), -1); // "Closing" with no time at the end says nothing about when the day ends
   if (li < 0) return null;
   const last = items[li];
   const len = toMin(last.end) != null ? (toMin(last.end) - toMin(last.time) + 1440) % 1440 : 60;
   const started = (live && live.started) || {};
   const shift = (i) => { const st = toMin(started[items[i].id]); if (st == null || mins[i] == null) return 0; return ((st - (mins[i] % 1440) + 1440 + 720) % 1440) - 720; };
-  if (started[last.id]) return mins[li] + shift(li) + len;
+  /* an untimed item after it, once started, gets an hour */
+  const extra = items.slice(li + 1).map((r) => toMin(started[r.id])).filter((m) => m != null)
+    .map((m) => mins[li] + ((m - (mins[li] % 1440) + 1440) % 1440) + 60);
   let delay = 0;
   items.forEach((r, i) => { if (started[r.id]) delay = shift(i); });
-  return mins[li] + Math.max(0, delay) + len;
+  const end = mins[li] + (started[last.id] ? shift(li) : Math.max(0, delay)) + len;
+  return Math.max(end, ...extra);
 }
 
 /**

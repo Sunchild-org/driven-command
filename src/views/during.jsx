@@ -220,6 +220,18 @@ export function RunSheet({ prog, priv, readOnly }) {
   const nSpecial = (prog.specialDays || []).length;
   const oneDay = planFor(useLinkedPrayer(prog), null, prog.start).items; // with covers and linked prayer
   const isAdjusted = !!priv && !!priv.live && priv.live.date === today() && Array.isArray(priv.live.items);
+  /* items typed out of order are put in time order when you leave the plan, not while you are typing */
+  useEffect(() => {
+    if (readOnly) return;
+    const tidy = () => setTimeout(async () => {
+      const saved = await getDoc(P.prog(prog.id)).catch(() => null);
+      const sorted = saved ? sortedPlan(saved) : {};
+      if (Object.keys(sorted).length) saveProg(prog.id, sorted);
+    }, 50); // after the last box being typed in has saved
+    const onHide = () => document.visibilityState === 'hidden' && tidy();
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('visibilitychange', onHide); tidy(); };
+  }, [prog.id, readOnly]);
   return (
     <div>
       <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? plural(ro.length, 'item') : null} />
@@ -396,6 +408,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     const live = priv.live && priv.live.date === date ? priv.live : null;
     return finishState(todayItems(prog, priv, date).items, live, minutesOn(date)).done;
   };
+  const isPlanned = (s) => !!s.pid && !s.own; // from the plan, not typed here
   const clock24 = (t) => (t === '24:00' ? '23:59' : t);
   const filled = (s) => {
     if (s.skip || !s.ps) return s;
@@ -452,7 +465,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                   </div>
                 )}
                 {!readOnly && <Text label="Note" value={s.note} onSave={(v) => setS(di, si, { note: v })} />}
-                {!readOnly && !s.skip && <button class="lnk" style="color:var(--bad)" onClick={() => (s.pid ? setS(di, si, { skip: true, as: '', ae: '', est: false, estEnd: false }, true) : save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) }))))}>{s.pid ? 'It did not run' : 'Remove session'}</button>}
+                {!readOnly && !s.skip && <button class="lnk" style="color:var(--bad)" onClick={() => (isPlanned(s) ? setS(di, si, { skip: true, as: '', ae: '', est: false, estEnd: false }, true) : save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) }))))}>{isPlanned(s) ? 'It did not run' : 'Remove session'}</button>}
               </div>
             );
           })}

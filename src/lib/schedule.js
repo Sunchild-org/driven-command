@@ -4,7 +4,7 @@
   The rule for everything here: read what is certain, and hand back every line that is not, with the reason.
   Nothing is guessed, because a wrong name or day on the rota is worse than a line that must be corrected.
 */
-import { addDays, clean, lower, splitNames, toMin, fromMin } from './util.js';
+import { addDays, clean, lower, parseDate, splitNames, toMin, fromMin } from './util.js';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = '(?:jan[uary]{0,6}|feb[ruary]{0,6}|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -43,10 +43,19 @@ const FULL_DATES = [ // each with where its year, month and day are
   [re('^(' + MONTH + ')\\.?[\\s-]*(\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.]\\d)(?:,?\\s+(\\d{4})\\b)?'), (m) => [m[3], monthNo(m[1]), m[2]]]
 ];
 const LIST_NUMBER = /^\d{1,2}\s*[.):](?:\s+|(?!\d))/;
-const DAY_ONLY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b[.):,]?|[.):](?!\d)|(?=\s|$))/i; // "1." "1st" "1 "
+const DAY_ONLY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b[.):,]?|[.):](?!\d)|-(?!\s*\d)|(?=\s|$))/i; // "1." "1-" "1st" "1 "
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const DAY_N = re('^day\\s*(\\d{1,2}|' + NUMBERS.join('|') + ')\\b[\\s.,:)-]*'); // "Day 1" is the first day of the run
 const DATE_INSIDE = re('\\b\\d{1,2}(?:st|nd|rd|th)?[\\s-]*(?:of\\s+)?' + MONTH + '\\b|\\b' + MONTH + '[\\s.-]*\\d{1,2}(?:st|nd|rd|th)?\\b(?![:.]\\d)|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b\\d{1,2}/\\d{1,2}\\b');
+
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+/** The day of the week written at the start of the text ("Fri 1 Jan", "1. Fri", "(Friday)"), as 'fri', or ''. */
+const weekdaySaid = (text) => {
+  const m = WEEKDAY.exec(withoutLabel(text).replace(LIST_NUMBER, '').replace(/^[\s:,(|.-]+/, ''));
+  return m ? lower(m[0]).slice(0, 3) : '';
+};
+const fullDay = (date) => parseDate(date).toLocaleDateString('en-GB', { weekday: 'long' });
+const say = (date) => +date.slice(8) + ' ' + MONTHS[+date.slice(5, 7) - 1].replace(/^./, (c) => c.toUpperCase());
 
 /** A date with its month at the start of the text: { day, month, year, rest }, or null. */
 function fullDate(text) {
@@ -54,6 +63,7 @@ function fullDate(text) {
     const m = pattern.exec(text);
     if (!m) continue;
     const [year, month, day] = parts(m);
+    if (month < 1 || month > 12) continue; // "17.00-18" is a time
     return { year: yearNo(year), month, day: +day, rest: text.slice(m[0].length) };
   }
   return null;
@@ -262,12 +272,13 @@ export function parseByDate(text, from, to, within) {
   let dated = 0, lastDay = 0;
   let under = null, waiting = null, gap = false; // the date being filled from the lines below it, a time waiting for its name, a blank line passed
 
-  const findDate = ({ count, day, month, year }) => {
-    if (count) return addDays(from, count - 1);
+  const findDates = ({ count, day, month, year }) => {
+    if (count) return [addDays(from, count - 1)];
+    const found = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {
-      if (+d.slice(8) === day && (!month || +d.slice(5, 7) === month) && (!year || +d.slice(0, 4) === year)) return d;
+      if (+d.slice(8) === day && (!month || +d.slice(5, 7) === month) && (!year || +d.slice(0, 4) === year)) found.push(d);
     }
-    return '';
+    return found;
   };
   const rowOf = (date) => {
     if (!rows.has(date)) rows.set(date, { date, names: [], leads: [], host: '', moderator: '' });
@@ -304,11 +315,14 @@ export function parseByDate(text, from, to, within) {
     }
     if (d) {
       dated++;
-      const date = findDate(d);
+      const [date, another] = findDates(d);
       lastDay = d.day || 0;
       waiting = null;
+      if (another && !d.month) { refuse(line, 'this day comes twice between From and To: write the month beside it'); under = null; continue; }
       if (!date || date < from || date > to) { unmatched.push(line); under = null; continue; }
       const rest = d.rest.replace(/^[\s:,()|\].-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=[a-z]+day\s*\))/i, '').replace(WEEKDAY, '');
+      const said = weekdaySaid(line) || weekdaySaid(d.rest);
+      if (said && said !== DAYS[parseDate(date).getDay()]) { refuse(line, say(date) + ' is a ' + fullDay(date), date); under = null; continue; }
       if (clean(rest).replace(/[()\s]/g, '')) { under = null; if (NOTE_LABEL.test(rest)) { under = date; rowOf(date); titles.push(line); } else if (!fill(date, rest, line) && !refused.has(date)) under = date; }
       else { under = date; rowOf(date); }
       continue;
@@ -319,7 +333,7 @@ export function parseByDate(text, from, to, within) {
       else refuse(line, 'no date');
       continue;
     }
-    const bare = line.replace(/^\d{1,2}\s*[.)]\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!(?:am|pm|to|o.?clock|hrs?|hours?)\b)/iu, '');
+    const bare = line.replace(/^\d{1,2}\s*(?:[.)]|-(?!\s*\d))\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!(?:am|pm|to|o.?clock|hrs?|hours?)\b)/iu, '');
     if (afterGap && rowOf(under).leads.length && !timesIn(bare, placer(within), within).length && !waiting && !HOST_LABEL.test(bare) && !MODERATOR_LABEL.test(bare)) { refuse(line, 'no date'); continue; }
     fill(under, bare, line);
   }
@@ -328,7 +342,6 @@ export function parseByDate(text, from, to, within) {
   /* a numbered list of names whose numbers are not dates in this run is just a list */
   if (!monthly && !rows.size && !unread.length) return null;
   const list = [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
-  const say = (date) => +date.slice(8) + ' ' + MONTHS[+date.slice(5, 7) - 1].replace(/^./, (c) => c.toUpperCase());
   list.forEach((r) => {
     if (!r.leads.length && refused.has(r.date)) return;
     if (!r.leads.length) refuse(say(r.date), 'no name for this date');
@@ -349,7 +362,7 @@ export function parseList(text, within) {
   for (const line of tidy(text).split('\n').map(tidyLine).filter(Boolean)) {
     if (HEADING.test(line) || HEADING_WORDS.test(line) || HOURS_HEADING.test(line) || NOTE_LABEL.test(line)) { out.titles.push(line); continue; }
     if (DATE_INSIDE.test(line)) { out.unread.push({ line, why: 'the date must come first on the line, such as "1 Jan Nifemi"' }); continue; }
-    const got = readLine(line.replace(/^\d{1,2}\s*[.)]\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, ''), within);
+    const got = readLine(line.replace(/^\d{1,2}\s*(?:[.)]|-(?!\s*\d))\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, ''), within);
     if (got.why) { out.unread.push({ line, why: got.why }); continue; }
     if (waiting && got.leads.length && got.leads.every((l) => !l.start)) got.leads.forEach((l) => Object.assign(l, slot(l.name, waiting)));
     else if (waiting) out.unread.push({ line, why: 'the time above it has no name' });

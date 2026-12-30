@@ -363,10 +363,15 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const beforeTimes = useRef(null);
   const setLeads = (l) => { beforeTimes.current = null; up({ leads: l }); };
   /* a cleared box is someone still choosing: a session with no date or time would vanish from the rota */
-  const setDate = (v) => { if (v && v !== d.date) saveSlot({ date: v }, Object.fromEntries(Object.keys(d.covers || {}).map((k) => ['covers.' + k, DELETE]))); };
+  const setDate = (v) => {
+    if (!v || v === d.date) return;
+    const first = withoutCovers(d); // a cover is for one day only, so the first people come back
+    saveSlot({ date: v, ...(d.covers ? { leads: first.leads, host: first.host } : {}) }, Object.fromEntries(Object.keys(d.covers || {}).map((k) => ['covers.' + k, DELETE])));
+  };
   const setTime = (v) => {
     if (!Object.values(v)[0]) return;
-    if (!beforeTimes.current) beforeTimes.current = { start: d.start, end: d.end, leads };
+    const box = Object.keys(v)[0];
+    if (!beforeTimes.current || beforeTimes.current.box !== box) beforeTimes.current = { box, start: d.start, end: d.end, leads };
     const next = { start: d.start, end: d.end, ...v };
     up({ ...v, ...(next.start && next.end ? { leads: moveLeads(beforeTimes.current, next.start, next.end) } : {}) });
   };
@@ -486,7 +491,7 @@ function PasteLeads({ within, onClose, onAdd }) {
       <p class="small mute">One lead per line, with times if you have them: <b>05:00-05:20 Sis. Joy</b>. Without times, use Split time afterwards.</p>
       <textarea rows="10" value={t} onInput={(e) => setT(e.target.value)} placeholder={'05:00-05:20 Sis. Joy\n05:20-05:40 Bro. Femi\n05:40-06:00 Pastor Ade'} />
       <Unread list={list.unread} />
-      {parsed.length > 0 && <div class="note">{parsed.map((l) => <div class="small">{leadText(l)}</div>)}</div>}
+      {parsed.length > 0 && <div class="note">{parsed.map((l) => <div class="small">{leadText(l)}</div>)}<NotUsed titles={list.titles} /></div>}
       <UnclearNames names={list.leads.map((l) => l.name)} />
       <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length || list.unread.length > 0} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
     </Sheet>
@@ -564,6 +569,13 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
   );
 }
 
+/** Headings and notes that were passed over, so a person called "June" is not dropped unseen. */
+function NotUsed({ titles }) {
+  const all = [...new Set(titles)];
+  if (!all.length) return null;
+  return <div class="small" style="margin-top:4px">Not used: {all.slice(0, 6).join('; ')}{all.length > 6 ? ' and more' : ''}</div>;
+}
+
 /** What was understood from a schedule written by date, every date of it with the names as they will be saved. */
 function DatesRead({ byDate }) {
   const { everyone } = useApp();
@@ -577,7 +589,7 @@ function DatesRead({ byDate }) {
       <b>By date:</b> {plural(rows.length, 'date')} read.
       {shown.map((r) => <div class="small">{fmtDay(r.date)}: {r.leads.map(saved).join(', ')}{extra(r)}</div>)}
       {rows.length > 3 && <button class="lnk" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + rows.length + ' to check'}</button>}
-      {titles.length > 0 && <div class="small" style="margin-top:4px">Not used: {[...new Set(titles)].slice(0, 6).join('; ')}{new Set(titles).size > 6 ? ' and more' : ''}</div>}
+      <NotUsed titles={titles} />
       {unmatched.length > 0 && <div style="color:var(--bad);margin-top:4px">Not between From and To, so left out: {unmatched.slice(0, 3).join('; ')}{unmatched.length > 3 ? ' and ' + (unmatched.length - 3) + ' more' : ''}</div>}
     </div>
   );

@@ -186,7 +186,10 @@ export function CoverNotice() {
   [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).filter(([, c]) => c && c.name).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) {
     /* if the first person to take it later could not make it either, name whoever has it now; if it came back to you, there is nothing to say */
     const holder = lastCover(p.covers, c.date, [c.itemId], c.from) || c;
-    if (lower(holder.email) !== email) forYou.push({ ...c, name: holder.name, k });
+    if (lower(holder.email) !== email) {
+      const stillOn = (p.leads || []).some((l) => lower(l.email) === email) || (!!p.host && !p.hostEmail && !!p.leads && isMySession({ who: p.host }, email, names, everyone));
+      forYou.push({ ...c, name: holder.name, k, time: coverTime(p, c), stillOn });
+    }
   } }));
   if (!hits.length && !forYou.length) return null;
   const take = async (h) => {
@@ -203,14 +206,14 @@ export function CoverNotice() {
       if (saidNo) setDoc(P.confirm(saidNo.id), { email, name: names[0], progId: saidNo.progId, date: saidNo.date, itemId: saidNo.itemId, item: saidNo.item, status: 'ready', at: Date.now() });
       toast('You are now ' + (h.s.isHost ? 'hosting ' : 'leading ') + h.s.event + '.');
     } catch (e) {
-      toast(/permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);
+      toast(e.message === 'gone' ? 'This session was just removed.' : /permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);
     } finally { setBusy(false); }
   };
   return [...forYou.slice(0, 2).map((c) => (
     <div class="snotice" key={c.k}>
       <div class="row" style="align-items:flex-start">
         <Icon n="bell" />
-        <span class="grow"><b>{c.name} is {coverText(c.item)} for you</b><div class="small">{fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}. You are free.</div></span>
+        <span class="grow"><b>{c.name} is {coverText(c.item)} for you</b><div class="small">{fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}. {c.stillOn ? 'You still have another part in it.' : 'You are free.'}</div></span>
         <button class="icon" aria-label="Dismiss" onClick={() => { dismiss({ key: c.k }, 'cv'); bump((x) => x + 1); }}><Icon n="x" /></button>
       </div>
     </div>
@@ -258,7 +261,7 @@ export function OwnerReminders({ part = 'all' }) {
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone && !hasAlerts(person(s)); });
   const notReadyOnly = notReady.filter((s) => !unsent.includes(s));
   const covered = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).filter(([, c]) => c && c.name).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, replaced: isSuperseded(p.covers, c) || (!!p.leads && lower(holderOf(p, c)) !== lower(c.name)) }); }));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).filter(([, c]) => c && c.name).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, time: coverTime(p, c), replaced: isSuperseded(p.covers, c) || (!!p.leads && lower(holderOf(p, c)) !== lower(c.name)) }); }));
   const coveredNow = covered.filter((c) => !c.replaced);
   coveredNow.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   /* Once "Adjust today" is used, the day's own list holds the person who covered. The first person goes back there too. */
@@ -276,7 +279,10 @@ export function OwnerReminders({ part = 'all' }) {
     put(c.ref, 'board');
     put(c.ref + '/private/main', 'live');
   };
+  const lastUndo = useRef(-1e6); // the list moves up after a tap, and a second quick tap would land on someone else
   const undo = async (c) => {
+    if (performance.now() - lastUndo.current < 1000) return;
+    lastUndo.current = performance.now();
     const isRota = c.ref.startsWith('prayers/');
     const saved = isRota ? await getDoc(c.ref).catch(() => null) : null;
     const plan = saved && saved.covers && saved.covers[c.k] ? undoOnRota(saved, c.k) : {};

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
 import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';

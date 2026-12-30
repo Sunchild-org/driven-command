@@ -189,6 +189,8 @@ function LinkPrayer({ prog }) {
   const mine = inRange.filter((s) => s.programmeId === prog.id);
   const free = inRange.filter((s) => !s.programmeId);
   if (!full || (!mine.length && !free.length)) return null;
+  /* a typed "Prayer" item with a leader, at the same time as a linked session: two people would each be told they lead */
+  const doubled = (prog.runOrder || []).filter((r) => clean(r.who) && /prayer/i.test(r.item) && mine.some((s) => s.start === r.time));
   const link = () => { free.forEach((s) => saveSession(s.id, { programmeId: prog.id })); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
   const unlink = () => { mine.forEach((s) => saveSession(s.id, { programmeId: '' })); toast('Unlinked.'); };
   return (
@@ -199,6 +201,7 @@ function LinkPrayer({ prog }) {
         {free.length > 0 && <button class="btn sm pri" onClick={link}>Link {free.length} prayer session{free.length > 1 ? 's' : ''} in these dates</button>}
         {mine.length > 0 && <button class="btn sm ghost" onClick={unlink}>Unlink all</button>}
       </div>
+      {doubled.map((r) => <div class="warn small">The plan also names <b>{r.who}</b> for {r.item}, {hm(r.time)}. The rota decides who leads it, so clear that name.</div>)}
     </div>
   );
 }
@@ -278,6 +281,7 @@ export function RunSheet({ prog, priv, readOnly }) {
 }
 
 function PasteRun({ onClose, onAdd }) {
+  const { everyone } = useApp();
   const [t, setT] = useState('');
   const parse = () => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
     const to24 = (hh, mm, ap) => { let h = +hh; ap = (ap || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return String(h).padStart(2, '0') + ':' + mm; };
@@ -289,7 +293,7 @@ function PasteRun({ onClose, onAdd }) {
     else if (m) { time = to24(m[1], m[2], m[3]); rest = l.slice(m[0].length); }
     rest = rest.replace(/^\d{1,2}[:.]\d{2}\s*(am|pm)?\s*[-–]\s*/i, '');
     const [item, who] = rest.split(/\s+[-–|]\s+|\s*\|\s*/);
-    return { id: uid(), time, end, item: clean(item), who: clean(who || '') };
+    return { id: uid(), time, end, item: clean(item), who: settleNames(who || '', everyone).text };
   });
   return (
     <Sheet title="Paste a run order" onClose={onClose}>

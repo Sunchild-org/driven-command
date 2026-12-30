@@ -98,7 +98,7 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
         <Select label="Event" value={t.programmeId} onSave={pickProg} options={[['', 'Not tied to an event'], ...(t.programmeId && !prog ? [[t.programmeId, t.programmeName || 'Its event']] : []), ...programmes.map((p) => [p.id, p.name || 'Untitled'])]} />
       )}
       <div class="g2">
-        <Select label="Team" value={t.teamId} onSave={(v) => up({ teamId: v })} options={[['', 'No team'], ...settings.teams.map((x) => [x.id, x.name])]} />
+        <Select label="Team" value={t.teamId} onSave={(v) => (t.assigneeEmail || t.assigneeName ? up : giveTo)({ teamId: v })} options={[['', 'No team'], ...settings.teams.map((x) => [x.id, x.name])]} />
         <Text label="Deadline" type="date" value={t.deadline} onSave={(v) => up({ deadline: v })} />
       </div>
       <Select label="Person responsible" value={other ? '__other' : personKey} onSave={pickPerson}

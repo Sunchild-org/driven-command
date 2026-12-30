@@ -25,7 +25,7 @@ import { AlertsPage } from './views/alerts.jsx';
 import { AllTasks } from './views/alltasks.jsx';
 import { Overview } from './views/overview.jsx';
 import { SessionNotice, CoverNotice } from './views/reminders.jsx';
-import { people } from './lib/people.js';
+import { people, withGmails } from './lib/people.js';
 
 export function App() {
   const [user, setUser] = useState(undefined);

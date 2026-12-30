@@ -290,7 +290,8 @@ export function AlertHealth() {
  */
 export function RobotQuiet({ isPrayerDay }) {
   const [last, setLast] = useState(0);
-  const now = useNow(60000);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), 60e3); return () => clearInterval(h); }, []);
   useEffect(() => { lastAlertAt().then(setLast); }, [now]);
   const brief = new Date(now).setHours(7, 0, 0, 0);
   if (!isPrayerDay || alertState() !== 'on' || !last || last >= brief || now < brief + 3600e3) return null;

@@ -320,7 +320,7 @@ export function parseByDate(text, from, to, within) {
       waiting = null;
       if (another && !d.month) { refuse(line, 'this day comes twice between From and To: write the month beside it'); under = null; continue; }
       if (!date || date < from || date > to) { unmatched.push(line); under = null; continue; }
-      const rest = d.rest.replace(/^[\s:,()|\].-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=[a-z]+day\s*\))/i, '').replace(WEEKDAY, '');
+      const rest = d.rest.replace(/^[\s:,()|\].-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*\))/i, '').replace(WEEKDAY, '');
       const said = weekdaySaid(line) || weekdaySaid(d.rest);
       if (said && said !== DAYS[parseDate(date).getDay()]) { refuse(line, say(date) + ' is a ' + fullDay(date), date); under = null; continue; }
       if (clean(rest).replace(/[()\s]/g, '')) { under = null; if (NOTE_LABEL.test(rest)) { under = date; rowOf(date); titles.push(line); } else if (!fill(date, rest, line) && !refused.has(date)) under = date; }

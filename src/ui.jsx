@@ -166,8 +166,8 @@ export function Confirm({ children, onYes, className, confirmText }) {
   const askedAt = useRef(0);
   /* a double tap is one tap: the second must come after the question has been seen */
   const tap = () => {
-    if (!ask) { askedAt.current = Date.now(); setAsk(true); return; }
-    if (Date.now() - askedAt.current < 500) return;
+    if (!ask) { askedAt.current = performance.now(); setAsk(true); return; }
+    if (performance.now() - askedAt.current < 500) return;
     setAsk(false);
     onYes();
   };

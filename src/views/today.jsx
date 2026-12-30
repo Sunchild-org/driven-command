@@ -6,7 +6,7 @@ import { sessionsFrom, sessionsOn } from '../lib/sessions.js';
 import { personFor } from '../lib/people.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
-import { today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
+import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, useMySessions, MySessions } from './reminders.jsx';
 import { AlertsCard, AlertHealth } from './alerts.jsx';
@@ -26,6 +26,7 @@ export function Today() {
   const live = tasks.filter((x) => x.status !== 'done');
   const flagged = live.filter((x) => x.flag && x.flag.open).sort(taskSort);
   const overdue = live.filter((x) => x.deadline && x.deadline < t && !(x.flag && x.flag.open)).sort(taskSort);
+  const late = live.filter((x) => x.deadline && x.deadline < t).length; // flagged ones too, as on the Tasks page
   const blocked = live.filter((x) => x.status === 'blocked' && !(x.flag && x.flag.open) && !(x.deadline && x.deadline < t));
   const week = live.filter((x) => x.deadline && x.deadline >= t && x.deadline <= wk && x.status !== 'blocked' && !(x.flag && x.flag.open)).sort(taskSort);
   const doneRecent = tasks.filter((x) => x.status === 'done' && (x.updatedAt || 0) > Date.now() - 3 * 864e5).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -54,11 +55,11 @@ export function Today() {
   const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   return (
     <div>
-      <h1 class="greet">{hello}, {clean(name).split(' ')[0]}<small>{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</small></h1>
+      <h1 class="greet">{hello}, {firstName(name)}<small>{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</small></h1>
 
       <div class="strip">
         <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>
-        <div class={overdue.length ? 'bad' : ''}><b>{overdue.length}</b><span>Overdue</span></div>
+        <div class={late ? 'bad' : ''}><b>{late}</b><span>Overdue</span></div>
         <div class="hot"><b>{week.length}</b><span>This week</span></div>
         <div><b>{doneRecent.length}</b><span>Done, 3 days</span></div>
       </div>
@@ -91,14 +92,14 @@ export function Today() {
       {(clashes.length > 0 || noHostLater.length > 0) && (
         <div class="warn"><b>Rota needs attention</b> (tap one to fix it)
           {noHostLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">No host yet · {x.title || 'Prayer'} · {x.date === t ? 'today' : fmtDay(x.date)} →</a>)}
-          {clashes.slice(0, 8).map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} is leading but unavailable · {c.kind === 'prayer' ? c.title : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
+          {clashes.map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} is {c.isHost ? 'hosting' : 'leading'} but unavailable · {c.kind === 'prayer' ? c.event : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
         </div>
       )}
       <MySessions list={mySessions} max={3} />
       {mineTasks.length > 0 && (
         <div>
           <Sec title="Your own tasks" count={mineTasks.length} />
-          <div class="list">{mineTasks.slice(0, 4).map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
+          <div class="list">{mineTasks.map((x) => <NeedRow t={x} onOpen={setOpen} settings={settings} members={members} today={t} />)}</div>
         </div>
       )}
 
@@ -114,7 +115,7 @@ export function Today() {
           const cp = checkpoint(p, privOf(p.id));
           return (
             <a class="li" href={'#/programmes/' + p.id}>
-              <span class="grow"><span class="t">{p.name}</span><div class="s">{range(p)} · {rel(p.start)}{cp && cp.late.length ? ' · ' + cp.late.reduce((a, x) => a + x.open, 0) + ' checklist items late' : ''}</div></span>
+              <span class="grow"><span class="t">{p.name}</span><div class="s">{range(p)} · {rel(p.start)}{cp && cp.late.length ? ' · ' + plural(cp.late.reduce((a, x) => a + x.open, 0), 'checklist item') + ' late' : ''}</div></span>
               <YearBadge s={p.status} />
             </a>
           );
@@ -147,16 +148,20 @@ export function Today() {
   );
 }
 
+let lastDone = -1e6;
 /** One row in "Needs you": the task, why it needs attention, and two quick actions. */
 function NeedRow({ t, onOpen, settings, members, today: day }) {
   const flagged = t.flag && t.flag.open;
   const late = t.deadline && t.deadline < day ? daysBetween(t.deadline, day) : 0;
   const contact = taskContact(t, settings, members);
   const nudge = () => {
-    if (!contact.phone) { toast('No WhatsApp number for ' + (contact.name || 'this person') + ' yet. Add one in Teams.', true); return; }
+    if (!contact.phone) { toast('No WhatsApp number for ' + (contact.name || 'this person') + ' yet.', true); return; }
     openWA(contact.phone, reminderMessage(t, settings, contact));
   };
   const done = () => {
+    /* the list moves up when a row goes: a second quick tap must not finish the next task */
+    if (performance.now() - lastDone < 700) return;
+    lastDone = performance.now();
     saveTask(t.id, { status: 'done', flag: t.flag ? { ...t.flag, open: false } : null });
     toast('Marked done');
   };

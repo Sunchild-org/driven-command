@@ -11,7 +11,7 @@ import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
 import { personFor, whoFits } from '../lib/people.js';
-import { lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
+import { firstName, lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
 
 const ANDROID_TIPS = [
   'Long-press the Chrome icon, tap App info, then Battery, and choose Unrestricted (or "Allow background activity").',
@@ -88,7 +88,7 @@ function useAlerts() {
 const card = (children) => <div class="card" style="margin:12px 0;padding:12px 14px">{children}</div>;
 const head = (title, text, button) => (
   <div style="display:flex;align-items:center;gap:12px">
-    <span style="color:var(--gold)"><Icon n="bell" /></span>
+    <span style="color:var(--gold-ink)"><Icon n="bell" /></span>
     <span class="grow"><b>{title}</b><div class="small mute">{text}</div></span>
     {button}
   </div>
@@ -298,7 +298,7 @@ function phoneState(phones) {
 }
 
 const alertsHelp = (name, isOn) =>
-  'Hi ' + (clean(name).split(' ')[0] || 'there') + ', ' +
+  'Hi ' + (firstName(name) || 'there') + ', ' +
   (isOn
     ? 'please open Driven Command so your phone alerts keep working: '
     : 'please turn on your Driven Command alerts so you do not miss a session. Open this, then tap Turn on: ') +

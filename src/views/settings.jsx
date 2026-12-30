@@ -6,8 +6,8 @@ import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, roleName, defaultTypes, upgradeTypes, upgradableTypes, CHECKLIST_VERSION } from '../lib/defaults.js';
 import { FOR, itemFor } from '../lib/checklists.js';
 import { DEMO } from '../config.js';
-import { uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
-import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
+import { cleanEmail, uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
+import { exportAll, importBackup, checkBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
 import { AlertStatus } from './alerts.jsx';
 
@@ -78,7 +78,7 @@ function People() {
   const [bulk, setBulk] = useState(false);
   const sorted = [...members].sort((a, b) => ROLES.findIndex((r) => r[0] === a.role) - ROLES.findIndex((r) => r[0] === b.role) || (a.name || '').localeCompare(b.name || ''));
   /* team people with an email who cannot sign in yet, or who are not yet linked to this team */
-  const contacts = settings.teams.flatMap((t) => teamPeople(t).map((p) => ({ ...p, teamId: t.id, team: t.name, k: p.title }))).filter((c) => { if (!c.email) return false; const m = members.find((x) => x.email === lower(c.email)); return !m || !(m.teamIds || []).includes(c.teamId); });
+  const contacts = settings.teams.flatMap((t) => teamPeople(t).map((p) => ({ ...p, teamId: t.id, team: t.name, k: p.title }))).filter((c) => { if (!cleanEmail(c.email)) return false; const m = members.find((x) => x.email === lower(c.email)); return !m || !(m.teamIds || []).includes(c.teamId); });
   return (
     <div>
       <div class="note">Everyone signs in with their Google (Gmail) account. Add their exact Gmail address here first, or they'll see "no access". Directors only ever see their own tasks, approved events, the year plan and the prayer rota.</div>
@@ -107,7 +107,7 @@ function People() {
               if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
               else saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
             }
-            toast(plural(Object.keys(by).length, 'person') + ' can now sign in'); setBulk(false);
+            toast(plural(Object.keys(by).length, 'person', 'people') + ' can now sign in'); setBulk(false);
           }}>Give access</button>
         </Sheet>
       )}
@@ -128,7 +128,7 @@ function MemberSheet({ m, myRole, me, onClose }) {
   const invite = () => openWA(f.phone, inviteMessage(settings, { name: f.name, email: f.email }));
   return (
     <Sheet title={isNew ? 'Add a person' : f.name || f.email} onClose={onClose}>
-      {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: lower(v) })} /> : <p class="small mute">{f.email}</p>}
+      {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: v })} /> : <p class="small mute">{f.email}</p>}
       <Text label="Name" value={f.name} onSave={(v) => up({ name: v })} />
       <Text label="WhatsApp number" type="tel" value={f.phone} onSave={(v) => up({ phone: v })} hint="Used for one-tap task messages. 080… numbers are fine." />
       <Select label="Role" value={f.role} disabled={!canEdit || self} onSave={(v) => up({ role: v })} options={roles} />
@@ -142,8 +142,9 @@ function MemberSheet({ m, myRole, me, onClose }) {
       {!isNew && !self && canEdit && <Toggle label="Access paused" hint="Keeps their record but stops them signing in." on={f.active === false} onChange={(v) => up({ active: !v })} />}
       {isNew ? (
         <button class="btn pri block" onClick={() => {
-          const e = lower(f.email);
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('Enter a valid email address.', true); return; }
+          const e = cleanEmail(f.email);
+          if (!e) { toast('Enter a valid email address.', true); return; }
+          if (!clean(f.name)) { toast('Add their name, as you write it on the rota.', true); return; }
           const known = members.find((x) => lower(x.email) === e);
           if (known) { toast((known.name || e) + ' is already on the list. Close this and tap their name to change anything.', true); return; }
           saveMember(e, { ...f, email: e, addedAt: Date.now() });
@@ -192,7 +193,8 @@ function TeamSheet({ t, teams, save, onClose }) {
   const setP = (j, v) => up({ people: arr.set(people, j, v) });
   const access = (p) => { const m = p.email && (members || []).find((x) => x.email === lower(p.email)); return !m ? 'none' : (m.teamIds || []).includes(t.id) ? 'yes' : 'other'; };
   const give = (p) => {
-    const e = lower(p.email), m = (members || []).find((x) => x.email === e);
+    const e = cleanEmail(p.email), m = (members || []).find((x) => x.email === e);
+    if (!e) { toast('That Gmail is not complete. Check it first.', true); return; }
     if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
     else saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
     toast((p.name || e) + ' can now see ' + t.name + ' tasks');
@@ -221,7 +223,7 @@ function TeamSheet({ t, teams, save, onClose }) {
         </div>
       ))}
       <div class="btns"><button class="btn" onClick={() => up({ people: [...people, { id: uid(), title: people.length ? '' : 'Director', name: '', phone: '', email: '' }] })}><Icon n="plus" />Add a person</button></div>
-      <Confirm onYes={async () => { const n = await detachTeam(t.id, isOwner ? members : []); save(arr.del(teams, i)); onClose(); toast(n ? plural(n, 'task') + ' kept, now with no team. Find them in All tasks under No team.' : 'Team removed'); }} confirmText="Tap again: remove team (its tasks stay, with no team)">Remove team</Confirm>
+      <Confirm onYes={async () => { let n; try { n = await detachTeam(t.id, isOwner ? members : []); } catch (e) { toast('Connect to the internet first, then remove the team.', true); return; } save(arr.del(teams, i)); onClose(); toast(n ? plural(n, 'task') + ' kept, now with no team. Find them in All tasks under No team.' : 'Team removed'); }} confirmText="Tap again: remove team (its tasks stay, with no team)">Remove team</Confirm>
     </Sheet>
   );
 }
@@ -393,6 +395,7 @@ function Data() {
   const { settings } = useApp();
   const [busy, setBusy] = useState('');
   const [oldPrev, setOldPrev] = useState(null);
+  const [restore, setRestore] = useState(null);
   const readJSON = (file) => file.text().then((t) => JSON.parse(t));
   const exp = async () => { setBusy('exp'); try { const d = await exportAll(); download('driven-command-backup-' + today() + '.json', 'application/json', JSON.stringify(d, null, 1)); patchDoc(P.settings, { lastBackup: Date.now() }); toast('Backup downloaded'); } catch (e) { toast('Export failed: ' + e.message, true); } setBusy(''); };
   return (
@@ -403,9 +406,22 @@ function Data() {
       <p class="small mute" style="margin-top:-4px">Writes everything from a Driven Command backup file back in. People and access are left as they are.</p>
       <label class="btn" style="cursor:pointer"><Icon n="upload" />Choose backup file<input type="file" accept="application/json,.json" hidden onChange={async (e) => {
         const f = e.target.files[0]; if (!f) return;
-        try { const n = await importBackup(await readJSON(f)); toast(plural(n, 'record') + ' restored'); } catch (err) { toast(err.message, true); }
+        try { setRestore(checkBackup(await readJSON(f))); } catch (err) { toast(err.message, true); }
         e.target.value = '';
       }} /></label>
+      {restore && (
+        <Sheet title="Restore this backup?" onClose={() => setRestore(null)}>
+          <p>Made on <b>{new Date(restore.at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b>, with {plural(Object.keys(restore.docs).length, 'record')}.</p>
+          <div class="warn err">Every event, task, session and team in the file goes back to how it was then. Changes made to them since are lost.</div>
+          <Confirm className="btn pri block" confirmText="Tap again: restore over what is here" onYes={async () => {
+            if (busy) return;
+            if (!navigator.onLine) { toast('Connect to the internet first.', true); return; }
+            setBusy('restore');
+            try { const n = await importBackup(restore); toast(plural(n, 'record') + ' restored'); setRestore(null); } catch (err) { toast('Restore did not finish: ' + err.message, true); }
+            setBusy('');
+          }}>{busy === 'restore' ? 'Restoring. Keep this open…' : 'Restore'}</Confirm>
+        </Sheet>
+      )}
       <Sec title="Import from the old Operations Hub" />
       <p class="small mute" style="margin-top:-4px">In the old Hub, open Settings and tap Export backup. Then choose that file here. Programmes, checklists, tasks, day logs, attendance totals, reviews and finance come across. The old Hub isn't changed.</p>
       <label class="btn" style="cursor:pointer"><Icon n="upload" />Choose old Hub backup<input type="file" accept="application/json,.json" hidden onChange={async (e) => {
@@ -419,7 +435,7 @@ function Data() {
           <p class="small mute">Old task owners come across as names. Pick the right person on each task to send WhatsApp messages.</p>
           <button class="btn pri block" disabled={busy === 'old'} onClick={async () => {
             setBusy('old');
-            try { if (oldPrev.teams.length !== settings.teams.length) await patchDoc(P.settings, { teams: oldPrev.teams }); await runOps(oldPrev.ops); toast('Imported ' + plural(oldPrev.count, 'programme')); setOldPrev(null); go('programmes'); }
+            try { await runOps(oldPrev.ops); if (oldPrev.teams.length !== settings.teams.length) patchDoc(P.settings, { teams: oldPrev.teams }); toast('Imported ' + plural(oldPrev.count, 'programme')); setOldPrev(null); go('programmes'); }
             catch (err) { toast('Import failed: ' + err.message, true); }
             setBusy('');
           }}>{busy === 'old' ? 'Importing…' : 'Import'}</button>

@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Toggle, Seg, Empty, Sec, Confirm, toast, ar
 import { useDoc, useLinkedPrayer } from '../lib/hooks.js';
 import { P, savePriv, saveFin, saveProg, checkpoint } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
-import { uid, today, num, sum, money, range, fmtDate, fmtShort, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
+import { firstName, uid, today, num, sum, money, range, fmtDate, fmtShort, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
 import { dayLogTiming, planFor, isMulti } from '../lib/plan.js';
@@ -24,7 +24,7 @@ export function Review({ prog, priv, notes, tasks, readOnly }) {
     const lead = teamLead(t), ph = lead && lead.phone;
     if (!ph) { toast('No WhatsApp number for anyone in ' + t.name + '.', true); return; }
     const tpl = (settings.templates || []).find((x) => x.name === 'Team note request');
-    openWA(ph, fillTpl(tpl ? tpl.text : 'Hi {name}, please add your team note for {event}: {link}', { name: (lead.name || '').split(' ')[0], event: prog.name, link: appUrl() + '#/programmes/' + prog.id }));
+    openWA(ph, fillTpl(tpl ? tpl.text : 'Hi {name}, please add your team note for {event}: {link}', { name: firstName(lead.name), event: prog.name, link: appUrl() + '#/programmes/' + prog.id }));
   };
   const markDone = (v) => { s('done')(v); if (v && prog.status !== 'reviewed') saveProg(prog.id, { status: 'reviewed' }); };
   return (
@@ -135,9 +135,9 @@ export const teamFunds = (f, teamId) => {
 
 export function Finance({ prog }) {
   const { settings } = useApp();
-  const [f0, ok] = useDoc(P.fin(prog.id));
+  const [f0, ok, sure] = useDoc(P.fin(prog.id));
   const [tab, setTab] = useState('sum');
-  if (!ok) return <p class="mute">Loading…</p>;
+  if (!ok || (!f0 && !sure)) return <Empty title="Getting the figures…">They are not on this phone yet. This needs a connection the first time.</Empty>;
   const f = f0 || {};
   const cur = settings.currency || '₦';
   const M = (n) => money(n, cur);

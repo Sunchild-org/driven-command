@@ -2,7 +2,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
 import { saveProg, savePriv, addTask } from '../lib/model.js';
-import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, fromMin, clean, lower, openWA, num, plural, isMeIn } from '../lib/util.js';
+import { firstName, uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, fromMin, clean, lower, openWA, num, plural, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
 import { PersonText } from './person.jsx';
@@ -171,7 +171,7 @@ function Leaders({ prog, priv }) {
           <Toggle label="Reminder sent" on={!!(info[d] && info[d].reminded)} onChange={(v) => setInfo(d, { reminded: v })} />
           <div class="btns">{dayLeaders(items, leaders[d]).map(({ name, item }) => {
             const p = ppl.find((x) => lower(x.name) === lower(name));
-            return p && p.phone ? <button class="btn sm wa" onClick={() => { openWA(p.phone, sessionMessage(settings, { name: p.name, event: item.item === prog.name ? prog.name : prog.name + ' (' + item.item + ')', date: d, time: item.time ? span(item.time, item.end) : '', questions: (info[d] && info[d].questions) || '' })); setInfo(d, { reminded: true }); }}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button> : null;
+            return p && p.phone ? <button class="btn sm wa" onClick={() => { openWA(p.phone, sessionMessage(settings, { name: p.name, event: item.item === prog.name ? prog.name : prog.name + ' (' + item.item + ')', date: d, time: item.time ? span(item.time, item.end) : '', questions: (info[d] && info[d].questions) || '' })); setInfo(d, { reminded: true }); }}><Icon n="wa" />Remind {firstName(p.name)}</button> : null;
           })}</div>
         </div>
       ))}
@@ -341,7 +341,7 @@ export function SeriesTracker({ prog, priv, readOnly }) {
                 <Text label="Quiz or discussion questions" multiline value={d.quiz} onSave={(v) => save(arr.set(days, i, { quiz: v }))} />
                 <Toggle label="Reminder sent" on={!!d.reminder} onChange={(v) => save(arr.set(days, i, { reminder: v }))} />
                 <div class="btns">
-                  {p && p.phone && <button class="btn sm wa" onClick={() => openWA(p.phone, `Hi ${p.name.split(' ')[0]}, a reminder that you are leading ${prog.name} on ${fmtDay(d.date)}${d.topic ? ' (' + d.topic + ')' : ''}. God bless you.`)}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button>}
+                  {p && p.phone && <button class="btn sm wa" onClick={() => openWA(p.phone, `Hi ${firstName(p.name)}, a reminder that you are leading ${prog.name} on ${fmtDay(d.date)}${d.topic ? ' (' + d.topic + ')' : ''}. God bless you.`)}><Icon n="wa" />Remind {firstName(p.name)}</button>}
                   <Confirm className="btn sm dng" onYes={() => save(arr.del(days, i))}>Remove day</Confirm>
                 </div>
               </div>
@@ -413,7 +413,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished day is missing its actual times.');
     return n;
   };
-  const pending = !readOnly && days.some((d) => d.sessions.some((s) => isOpen(d, s)));
+  const pending = !readOnly && prog.linkedReady && days.some((d) => d.sessions.some((s) => isOpen(d, s)));
   useEffect(() => { if (pending) assumed(true); }, [pending, days.length]);
   const setS = (di, si, v, asIs) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, !asIs && ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
   return (
@@ -586,7 +586,7 @@ export function Issues({ prog, priv, readOnly, tasks = [] }) {
     const id = addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
       assigneeName: who ? who.name : clean(x.owner), assigneeEmail: who ? who.email : '', teamId: who ? who.teamId : '' });
     save(arr.set(list, i, { taskId: id }));
-    toast(who ? 'Task given to ' + who.name.split(' ')[0] : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');
+    toast(who ? 'Task given to ' + firstName(who.name) : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');
   };
   return (
     <div>

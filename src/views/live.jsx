@@ -143,10 +143,10 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /* The item the big button starts: the one running now if nobody has tapped it yet, else the next one (-1 when everything has started). */
   const ti = now_ && !live.started[now_.id] ? cur : next ? cur + 1 : -1;
   /* a quick second tap must not start the item after it */
-  const lastTap = useRef(0);
+  const lastTap = useRef(-1e6);
   const startNext = () => {
-    if (Date.now() - lastTap.current < 2000) return;
-    lastTap.current = Date.now();
+    if (performance.now() - lastTap.current < 2000) return;
+    lastTap.current = performance.now();
     startAt(nowHM());
   };
   const startOnTime = () => {

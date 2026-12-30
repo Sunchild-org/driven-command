@@ -1,7 +1,7 @@
 import { useState, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, toast, arr, RowTools } from '../ui.jsx';
 import { useCol, usePrayers, go } from '../lib/hooks.js';
-import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
+import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers } from '../lib/util.js';
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
@@ -39,7 +39,7 @@ export function Rhythms({ q }) {
   const dates = [...new Set(list.map((s) => s.date))];
   const isMine = (l) => isMySession({ who: l.name, email: l.email }, email, names, everyone);
   const series = progs.filter((p) => { const ty = settings.types.find((x) => x.id === p.typeId); return ty && ty.series && (p.end || p.start) >= addDays(t, -7); }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-  const needs = (s) => !clean(s.host) || !(s.leads || []).length || leadGaps(s).length > 0;
+  const needs = (s) => !clean(s.host) || someUntimed(s) || !(s.leads || []).length || leadGaps(s).length > 0;
   const gaps = list.filter((s) => view !== 'past' && needs(s));
   const canOpen = full || techLead;
   const onSession = (s) => canOpen && setOpen(s);
@@ -283,7 +283,7 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
                 const un = isUnavailable(l, s.date, unav);
                 return (
                   <div class={'tl-item' + (isMine(l) ? ' me' : '') + (un ? ' bad' : '')}>
-                    <span class="tl-time">{l.start ? hm(l.start) : hm(s.start)}</span>
+                    <span class="tl-time">{l.start ? hm(l.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
                     <span class="tl-body"><b>{l.name || 'Unnamed lead'}{isMine(l) ? ' (you)' : ''}</b>{l.start && l.end && <span class="small mute"> · {span(l.start, l.end)}</span>}{un && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</span>
                   </div>
                 );
@@ -396,6 +396,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const copyToNextDay = () => {
     const { id, ...plan } = withoutCovers(d);
     const date = addDays(d.date, 1);
+    if (all.some((x) => x.date === date && x.start === d.start && lower(x.title) === lower(d.title))) { toast(fmtDay(date) + ' already has this session.', true); return; }
     setDoc(P.prayer(uid()), { ...plan, date, headcount: '', note: '', createdAt: Date.now(), updatedAt: Date.now() });
     setCopied(true);
     toast('Copied to ' + fmtDay(date));
@@ -432,6 +433,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
         <button class="btn sm" onClick={() => setPaste(true)}>Paste</button>
         {leads.length > 1 && <button class="btn sm" onClick={() => setLeads(splitEvenly(d))} title="Share the time equally">Split time</button>}
       </div>
+      {someUntimed(d) && <div class="warn"><b>Some leads have no time.</b> Set it, or tap <b>Split time</b> to share the session equally. Until then they are told it begins at {hm(d.start)}.</div>}
       <div class="card" style="padding:2px 12px;margin-top:8px">
         {!leads.length && <p class="small mute">No leads yet. Add them one by one, or paste the prayer team's schedule.</p>}
         {leads.map((l, i) => (
@@ -588,7 +590,7 @@ function PlanSessions({ progs, onClose }) {
   const [f, setF] = useState({ from: t, to: addDays(t, 6), days: [0, 1, 2, 3, 4, 5, 6], start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', host: '', moderator: '', note: '', leads: '', programmeId: '', split: true, mode: '' });
   const [busy, setBusy] = useState(false);
   const up = (v) => setF({ ...f, ...v });
-  const [existing, known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to)); // to leave days that already have this session
+  const [existing, , known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to), true); // to leave days that already have this session
   const byDate = parseByDate(f.leads, f.from, f.to, { start: f.start, end: f.end });
   const list = byDate ? null : parseList(f.leads, { start: f.start, end: f.end });
   const lines = list ? list.lines : []; // one line is one turn, even when it names two people
@@ -619,7 +621,7 @@ function PlanSessions({ progs, onClose }) {
     <Sheet title="Plan sessions" onClose={onClose}>
       <Text label="Title" value={f.title} onSave={(v) => up({ title: v })} />
       <div class="g2">
-        <Text label="From" type="date" value={f.from} onSave={(v) => up({ from: v })} />
+        <Text label="From" type="date" value={f.from} onSave={(v) => v && up({ from: v, to: addDays(v, Math.max(0, daysBetween(f.from, f.to) || 0)) })} />
         <Text label="To" type="date" value={f.to} onSave={(v) => up({ to: v })} />
         <Text label="Starts" type="time" value={f.start} onSave={(v) => up({ start: v })} />
         <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
@@ -647,7 +649,7 @@ function PlanSessions({ progs, onClose }) {
       <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Prayer focus" hint="Goes on every session made here. To give each weekday its own focus, use Select afterwards." />
       <Select label="Part of an event (optional)" value={f.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="note">{plural(rows.length, 'session')} will be created.{skipped.length ? ' ' + plural(skipped.length, 'date') + ' already ' + (skipped.length === 1 ? 'has' : 'have') + ' this session and will be left as they are (' + skipped.slice(0, 4).map(fmtShort).join(', ') + (skipped.length > 4 ? ' …' : '') + '). To redo them, delete them first with Select.' : ''}</div>
-      <button class="btn pri block" disabled={!rows.length || busy || !known || fix} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : 'Create ' + plural(rows.length, 'session')}</button>
+      <button class="btn pri block" disabled={!rows.length || busy || !known || fix} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : !known ? 'Checking the rota. This needs a connection…' : 'Create ' + plural(rows.length, 'session')}</button>
     </Sheet>
   );
 }

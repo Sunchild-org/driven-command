@@ -77,6 +77,7 @@ export function NewProgramme({ onClose, start }) {
   const up = (v) => setF({ ...f, ...v });
   const create = () => {
     if (!clean(f.name)) { toast('Give the event a name.', true); return; }
+    if (f.start && f.end && f.end < f.start) { toast('The event ends before it starts. Check the dates.', true); return; }
     const id = createProgramme(settings, { ...f, end: f.end || f.start });
     onClose();
     go('programmes/' + id);
@@ -114,12 +115,15 @@ export function ProgrammeDetail({ id, q }) {
   const app = useApp();
   const { full, leader, settings } = app;
   const [prog, ok] = useDoc(P.prog(id));
-  const [priv] = useDoc(full || leader ? P.priv(id) : null);
+  const [priv, , privSure] = useDoc(full || leader ? P.priv(id) : null);
   const [tasks] = useCol(full || leader ? 'tasks' : null, [['programmeId', '==', id]]);
   const [notes] = useCol(full || leader ? P.notes(id) : null);
   if (!ok) return <p class="mute">Loading…</p>;
   if (!prog) return <Empty title="Event not found">It may have been deleted, or it isn't shared with you yet.<div class="btns"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
   if (!full && !leader) return <DirectorEvent prog={{ id, ...prog }} />;
+
+  /* The checklist, Day log and issues are not on this phone yet. Showing them as empty would let a tap overwrite the real ones. */
+  if (!priv && !privSure) return <Empty title="Getting this event…">Its checklist and records are not on this phone yet. This needs a connection the first time.<div class="btns" style="justify-content:center"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
 
   const type = settings.types.find((t) => t.id === prog.typeId);
   /* Series days now live in the Plan. The old tab only appears while an older series list has not been moved over yet. */
@@ -200,6 +204,12 @@ function Details({ prog, priv, tasks, readOnly }) {
   const [formatKey, setFormatKey] = useState(0);
   const s = (v) => saveProg(prog.id, v);
   const physical = prog.format !== 'Online';
+  const [endKey, setEndKey] = useState(0);
+  const setEnd = (v) => {
+    if (!v || !prog.start || v >= prog.start) { s({ end: v }); return; }
+    toast('The end cannot be before the start.', true);
+    setEndKey(endKey + 1); // shows the saved date again
+  };
 
   /* A new format can mean a different checklist: ask before changing it. */
   const changeFormat = (format) => {
@@ -230,7 +240,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => s({ name: v })} />
       <div class="g2">
         <Text label="Starts" type="date" value={prog.start} onSave={(v) => s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) })} />
-        <Text label="Ends" type="date" value={prog.end || prog.start} onSave={(v) => s({ end: v })} />
+        <Text key={endKey} label="Ends" type="date" value={prog.end || prog.start} onSave={setEnd} />
       </div>
       <div class="g2">
         <Select label="Status" value={prog.status} onSave={(v) => s({ status: v })} options={YEAR_STATUS} />
@@ -260,7 +270,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <div class="btns">
         <button class="btn" onClick={() => setDup(true)}><Icon n="copy" />Duplicate</button>
         <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
-        {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
+        {isOwner && <Confirm onYes={() => deleteProgramme(prog.id, tasks).then(() => { go('programmes'); toast('Event deleted'); }).catch(() => toast('Connect to the internet first, then delete.', true))} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
       </div>
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
       {swap && (

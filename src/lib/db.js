@@ -19,8 +19,10 @@ const reportError = (e, what) => {
 const track = (p, what) => {
   status.pending++;
   emitStatus();
+  /* true once the server has it; false when it was refused (the reason is shown on screen) */
   return Promise.resolve(p)
-    .catch((e) => reportError(e, what))
+    .then(() => true)
+    .catch((e) => { reportError(e, what); return false; })
     .finally(() => { status.pending--; emitStatus(); });
 };
 
@@ -83,6 +85,8 @@ function localEngine() {
       subs.add(s); s.run();
       return () => subs.delete(s);
     },
+    async list(col, filters) { return Object.keys(store).filter((p) => isChildOf(p, col) && match(store[p], filters)).map((p) => ({ id: p.split('/').pop(), ...clone(store[p]) })); },
+    async getFresh(path) { return api.get(path); },
     async get(path) { return store[path] ? { id: path.split('/').pop(), ...clone(store[path]) } : null; },
     async set(path, data) { store[path] = clone(data); persist(); notify(); },
     async patch(path, data) {
@@ -138,18 +142,34 @@ async function firestoreEngine() {
     return o;
   };
   // Dotted keys ("a.b") become nested maps; setDoc with merge then merges maps deeply and replaces arrays.
-  const patchData = (data) => { const r = {}; for (const k in data) setPath(r, k, data[k] === DELETE ? fs.deleteField() : strip(data[k])); return r; };
+  const patchData = (data) => { const r = {}; for (const k in data) if (data[k] !== undefined) setPath(r, k, data[k] === DELETE ? fs.deleteField() : strip(data[k])); return r; };
   return {
     app,
     watchDoc(path, cb) {
-      return fs.onSnapshot(fs.doc(db, path), (d) => cb(d.exists() ? { id: d.id, ...d.data() } : null), (e) => { reportError(e, 'Reading ' + path); cb(null, e); });
+      /* "not there" from the phone's own copy may only mean "not downloaded yet", so that answer is marked and the server's follows */
+      let last = '';
+      return fs.onSnapshot(fs.doc(db, path), { includeMetadataChanges: true }, (d) => {
+        const data = d.exists() ? { id: d.id, ...d.data() } : null;
+        const unsure = !data && d.metadata.fromCache;
+        const now = data ? JSON.stringify(data) : 'none' + unsure;
+        if (now === last) return;
+        last = now;
+        cb(data, { unsure });
+      }, (e) => { reportError(e, 'Reading ' + path); cb(null, { unsure: true, error: e }); });
     },
-    watchCol(col, filters, cb) {
-      return fs.onSnapshot(toQ(fs.collection(db, col), filters), (sn) => cb(snapDocs(sn)), (e) => { reportError(e, 'Reading ' + col); cb([], e); });
+    watchCol(col, filters, cb, needAll) {
+      const fail = (e) => { reportError(e, 'Reading ' + col); cb([], { unsure: true, error: e }); };
+      /* `needAll`: also say when the list is complete, not only the part this phone had saved */
+      return fs.onSnapshot(toQ(fs.collection(db, col), filters), { includeMetadataChanges: !!needAll }, (sn) => cb(snapDocs(sn), { unsure: sn.metadata.fromCache }), fail);
     },
     watchGroup(name, filters, cb) {
       return fs.onSnapshot(toQ(fs.collectionGroup(db, name), filters), (sn) => cb(snapDocs(sn)), (e) => { reportError(e, 'Reading ' + name); cb([], e); });
     },
+    /** Straight from the server, all of it. These fail with no connection instead of giving the part this phone has. */
+    async list(col, filters) { return snapDocs(await fs.getDocsFromServer(toQ(fs.collection(db, col), filters))); },
+    async getFresh(path) { const d = await fs.getDocFromServer(fs.doc(db, path)); return d.exists() ? { id: d.id, ...d.data() } : null; },
+    /** Changes made before the app was closed that have not reached the server yet. */
+    unsent() { return fs.waitForPendingWrites(db).catch(() => {}); },
     async get(path) { const d = await fs.getDoc(fs.doc(db, path)); return d.exists() ? { id: d.id, ...d.data() } : null; },
     set(path, data) { return fs.setDoc(fs.doc(db, path), strip(data)); },
     patch(path, data) { return fs.setDoc(fs.doc(db, path), patchData(data), { merge: true }); },
@@ -195,21 +215,67 @@ async function firestoreEngine() {
 export async function initDb() {
   if (engine) return engine;
   engine = DEMO ? localEngine() : await firestoreEngine();
+  if (engine.unsent) track(engine.unsent(), 'Saving'); // so "Synced" is never shown while something still waits
   return engine;
 }
 export const getEngine = () => engine;
 
 // Public API. Writes never block the screen: they apply locally at once and sync in the background.
-export const watchDoc = (p, cb) => engine.watchDoc(p, cb);
-export const watchCol = (c, f, cb) => engine.watchCol(c, f || [], cb);
+/*
+  A screen sees its own change at once. The database answers a moment later, and in that moment a second tap
+  (typing an amount, then "+ Add row") would otherwise work from the old list and wipe the first change.
+*/
+const open = new Map(); // path -> the screens showing it
+export const watchDoc = (p, cb) => {
+  const screen = { data: null, cb };
+  if (!open.has(p)) open.set(p, new Set());
+  open.get(p).add(screen);
+  const stop = engine.watchDoc(p, (d, info) => { screen.data = d; cb(d, info); });
+  return () => { open.get(p).delete(screen); stop(); };
+};
+const deepMerge = (a, b) => {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || b === DELETE || !a || typeof a !== 'object' || Array.isArray(a)) return clone(b);
+  const out = { ...a };
+  for (const k in b) { if (b[k] === DELETE) delete out[k]; else if (b[k] !== undefined) out[k] = deepMerge(a[k], b[k]); }
+  return Object.keys(b).length ? out : {};
+};
+const showNow = (p, change) => (open.get(p) || []).forEach((screen) => {
+  if (!screen.data) return;
+  const next = clone(screen.data);
+  change(next);
+  screen.data = next;
+  screen.cb(next, {});
+});
+export const watchCol = (c, f, cb, needAll) => engine.watchCol(c, f || [], cb, needAll);
 export const watchGroup = (n, f, cb) => engine.watchGroup(n, f || [], cb);
 export const getDoc = (p) => engine.get(p);
 export const setDoc = (p, d) => track(engine.set(p, d), 'Saving');
-export const patchDoc = (p, d) => track(engine.patch(p, d), 'Saving');
-export const replaceDoc = (p, d) => track(engine.replace(p, d), 'Saving');
+export const getFresh = (p) => engine.getFresh(p);
+export const listDocs = (c, f) => engine.list(c, f || []);
+export const patchDoc = (p, d) => {
+  const saving = track(engine.patch(p, d), 'Saving');
+  showNow(p, (doc) => { for (const k in d) if (d[k] !== undefined) setPath(doc, k, d[k] === DELETE ? DELETE : deepMerge(getField(doc, k), d[k])); });
+  return saving;
+};
+export const replaceDoc = (p, d) => {
+  const saving = track(engine.replace(p, d), 'Saving');
+  showNow(p, (doc) => Object.assign(doc, clone(d)));
+  return saving;
+};
 /** Not tracked: whoever calls it needs to know when it fails. */
 export const addCover = (p, cover, place) => engine.addCover(p, cover, place);
-export const replaceParts = (p, parts) => (Object.keys(parts).length ? track(engine.replaceParts(p, parts), 'Saving') : Promise.resolve());
+export const replaceParts = (p, parts) => {
+  if (!Object.keys(parts).length) return Promise.resolve(true);
+  const saving = track(engine.replaceParts(p, parts), 'Saving');
+  showNow(p, (doc) => { for (const k in parts) setPath(doc, k, clone(parts[k])); });
+  return saving;
+};
+/** Many changes at once, for restoring or importing a file. It waits for the server and throws when anything is refused. */
+export const batchOrFail = (ops) => {
+  const parts = [];
+  for (let i = 0; i < ops.length; i += 400) parts.push(engine.batch(ops.slice(i, i + 400)));
+  return Promise.all(parts);
+};
 export const delDoc = (p) => track(engine.del(p), 'Deleting');
 export const batch = (ops) => track(engine.batch(ops), 'Saving');
 export { setPath, getField };

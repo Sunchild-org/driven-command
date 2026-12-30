@@ -51,7 +51,7 @@ export function sessionsFrom(progs, prayers, days = 2) {
 /** The same prayer can be on the rota and in an event's plan. The rota's own entry counts; the plan's copy for the same person and time is dropped. */
 function withoutDoubles(list) {
   const slots = list.filter((s) => s.kind === 'prayer' && !s.isHost);
-  return list.filter((s) => s.kind !== 'event' ||
+  return list.filter((s) => s.kind !== 'event' || !/prayer/i.test(s.item) && !String(s.itemId).startsWith('pr-') ||
     !slots.some((x) => x.at.getTime() === s.at.getTime() && (isMeIn(s.who, x.who) || isMeIn(x.who, s.who))));
 }
 

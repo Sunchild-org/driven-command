@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { refreshAlerts } from './lib/push.js';
-import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
+import { onStatus, onError, getDoc, getFresh, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
 import { pageFor, navFor } from './lib/routes.js';
@@ -177,8 +177,12 @@ function Shell({ user, member }) {
     if (!full || !doneT.length) return;
     const byId = {};
     syncIds.forEach((id) => { if (syncPrivs[P.priv(id)]) byId[id] = syncPrivs[P.priv(id)]; });
-    const plan = syncPlan(doneT, byId);
-    Object.entries(plan).forEach(([id, upd]) => savePriv(id, upd));
+    /* this phone's copy only says there may be something to tick; what is saved comes from the newest one, or the other owner's work is lost */
+    Object.keys(syncPlan(doneT, byId)).forEach(async (id) => {
+      const newest = await getFresh(P.priv(id)).catch(() => null);
+      const upd = newest && syncPlan(doneT, { [id]: newest })[id];
+      if (upd) savePriv(id, upd);
+    });
   }, [full, doneT.map((x) => x.id).join(), syncPrivs]);
   /* a finished repeating task gets its next copy from the owner's or co-owner's phone (directors cannot create tasks) */
   const repeatDue = recentT.filter((x) => x.status === 'done' && x.repeat && !x.nextId);
@@ -222,6 +226,15 @@ function Shell({ user, member }) {
     scrollTo(0, 0);
     document.body.classList.remove('scroll-down');
   }, [path]);
+
+  /* a screen left open overnight must not go on showing yesterday */
+  const [day, setDay] = useState(today());
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible' && !document.querySelector('.scrim')) setDay(today()); };
+    const timer = setInterval(check, 30e3);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, []);
 
   /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
   useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
@@ -271,7 +284,7 @@ function Shell({ user, member }) {
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
       <PeopleList />
-      <main><SessionNotice compact={page !== 'today'} /><CoverNotice />{view}</main>
+      <main><SessionNotice compact={page !== 'today'} /><CoverNotice /><div key={day}>{view}</div></main>
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>

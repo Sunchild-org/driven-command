@@ -102,9 +102,10 @@ export const initials = (s) =>
 export const waNumber = (phone) => {
   let d = String(phone || '').replace(/[^0-9+]/g, '');
   if (!d) return '';
-  if (d.startsWith('+')) return d.slice(1);
-  if (d.startsWith('00')) return d.slice(2);
+  d = d.replace(/^\+/, '').replace(/^00/, '').replace(/\+/g, '');
+  if (d.startsWith('2340')) return '234' + d.slice(4); // +234 0803…
   if (d.startsWith('0') && d.length === 11) return '234' + d.slice(1);
+  if (/^[789]\d{9}$/.test(d)) return '234' + d; // 803… without its 0
   return d;
 };
 export const waLink = (phone, text) => {
@@ -150,6 +151,19 @@ export const copyText = async (t) => {
     ta.remove();
     return ok;
   }
+};
+
+/** An email as it must be saved: no capitals, spaces or the invisible marks that copied contacts carry. '' when it is not an email. */
+export const cleanEmail = (e) => {
+  const x = lower(e).replace(/[\s\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '');
+  return /^[^@]+@[^@]+\.[^@]+$/.test(x) ? x : '';
+};
+/** How to greet someone: "Ada Obi" is Ada, and "Sis. Joy Ade" is Sis. Joy, not "Sis.". */
+export const firstName = (name) => {
+  const parts = clean(name).split(' ');
+  let n = 0;
+  while (n < parts.length - 1 && titlesIn(parts[n]).length) n++;
+  return parts.slice(0, n + 1).join(' ');
 };
 
 /** Fill {placeholders} in a template string. */
@@ -226,7 +240,7 @@ export const isSuperseded = (covers, cover) => !!lastCover(covers, cover.date, [
 
 /** Did this person take this session over from someone? Taking it is their confirmation. `docs` are the events and prayer sessions. */
 export const tookOver = (docs, email, session) =>
-  docs.some((d) => Object.values(d.covers || {}).some((c) => lower(c.email) === lower(email) && c.date === session.date && isForSession(c, session)));
+  docs.some((d) => Object.values(d.covers || {}).some((c) => c && lower(c.email) === lower(email) && c.date === session.date && isForSession(c, session)));
 
 /**
  * What identifies one lead's slot inside a prayer session. The slot's own id, so changing the order of
@@ -251,7 +265,7 @@ export const withPrayerCovers = (s) => {
 /** The covers saved for one slot of a prayer session, oldest first: [[key, cover], ...]. */
 export const slotCovers = (s, tag, oldTag = tag) =>
   Object.entries(s.covers || {})
-    .filter(([, c]) => c.itemId === s.id + tag || c.itemId === s.id + oldTag)
+    .filter(([, c]) => c && (c.itemId === s.id + tag || c.itemId === s.id + oldTag))
     .sort((a, b) => a[1].at - b[1].at);
 
 /** The rota as it was planned, before anyone covered. Used when a session is copied to another day: a cover is for one day only. */
@@ -299,7 +313,7 @@ export const holderOf = (s, cover) => {
  */
 export const placeCover = (doc, cover) => {
   const covers = doc.covers || {};
-  const all = Object.values(covers);
+  const all = Object.values(covers).filter(Boolean);
   if (doc.leads) {
     const holder = holderOf(withPrayerCovers({ ...doc, id: doc.id }), cover);
     if (lower(holder) !== lower(cover.from)) return { taken: holder || 'someone else' };

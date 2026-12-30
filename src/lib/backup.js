@@ -1,37 +1,42 @@
 // Export, import, and the one-time import from the old Driven Operations Hub.
-import { watchCol, getDoc, batch } from './db.js';
+import { getFresh, listDocs, batchOrFail } from './db.js';
 import { P, isPublished } from './model.js';
 import { buildChecklist } from './defaults.js';
 import { uid, num, clean, lower } from './util.js';
 
-const once = (col, filters = []) => new Promise((res) => { let un = null, done = false; un = watchCol(col, filters, (d) => { if (done) return; done = true; res(d || []); setTimeout(() => un && un(), 0); }); });
-
+/** Everything, straight from the server. With no connection it fails, rather than saving a file with parts missing. */
 export async function exportAll() {
   const out = { kind: 'driven-command-backup', version: 1, at: new Date().toISOString(), docs: {} };
   const put = (path, d) => { if (!d) return; const { id, _path, ...rest } = d; out.docs[path] = rest; };
-  put(P.settings, await getDoc(P.settings));
-  put(P.library, await getDoc(P.library));
-  for (const m of await once('members')) put(P.member(m.id), m);
-  for (const t of await once('tasks')) put(P.task(t.id), t);
-  for (const s of await once('prayers')) put(P.prayer(s.id), s);
-  for (const u of await once('unavailable')) put(P.unav(u.id), u);
-  for (const p of await once('programmes')) {
+  put(P.settings, await getFresh(P.settings));
+  put(P.library, await getFresh(P.library));
+  for (const m of await listDocs('members')) put(P.member(m.id), m);
+  for (const t of await listDocs('tasks')) put(P.task(t.id), t);
+  for (const s of await listDocs('prayers')) put(P.prayer(s.id), s);
+  for (const u of await listDocs('unavailable')) put(P.unav(u.id), u);
+  for (const c of await listDocs('confirmations')) put(P.confirm(c.id), c);
+  for (const p of await listDocs('programmes')) {
     put(P.prog(p.id), p);
-    put(P.priv(p.id), await getDoc(P.priv(p.id)));
-    put(P.fin(p.id), await getDoc(P.fin(p.id)));
-    for (const n of await once(P.notes(p.id))) put(P.note(p.id, n.id), n);
+    put(P.priv(p.id), await getFresh(P.priv(p.id)));
+    put(P.fin(p.id), await getFresh(P.fin(p.id)));
+    for (const n of await listDocs(P.notes(p.id))) put(P.note(p.id, n.id), n);
   }
   return out;
 }
 
+export function checkBackup(data) {
+  if (!data || data.kind !== 'driven-command-backup' || !data.docs) throw new Error("That file isn't a Driven Command backup.");
+  return data;
+}
+
 /** Restore a Driven Command backup. Never touches members/owner records unless asked. */
 export async function importBackup(data, { includeMembers = false } = {}) {
-  if (!data || data.kind !== 'driven-command-backup') throw new Error("That file isn't a Driven Command backup.");
+  checkBackup(data);
   const ops = Object.entries(data.docs)
     .filter(([path]) => includeMembers || !path.startsWith('members/'))
     .filter(([path]) => path !== P.boot)
     .map(([path, d]) => ({ op: 'set', path, data: d }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+  await batchOrFail(ops);
   return ops.length;
 }
 
@@ -140,6 +145,4 @@ export function convertOldHub(data, settings) {
   return { ops, teams, count: progs.length, tasks: ops.filter((o) => o.path.startsWith('tasks/')).length };
 }
 
-export async function runOps(ops) {
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
-}
+export const runOps = (ops) => batchOrFail(ops);

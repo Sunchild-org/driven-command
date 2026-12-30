@@ -56,10 +56,10 @@ is('May is a month, Mayowa is a person', show(jan('1 Mayowa\n2 Junior\n3 Marcus'
 const heads = jan('30 DAYS OF PRAYER\nJANUARY 2027\nWeek 1\n1 Jan Nifemi\nWeek 2: 8-14 Jan\n8 Jan Julius');
 is('headings are never names', show(heads) + ' / ' + heads.titles.length + ' / ' + heads.unread.length, '01 Nifemi | 08 Julius / 4 / 0');
 const mix = jan('1 Jan Nifemi\nJulius\n3 Jan Ada');
-is('a line with no date is reported, not spread over every day', show(mix) + ' / ' + mix.unread.join(), '01 Nifemi | 03 Ada / Julius');
+is('a line with no date is reported, not spread over every day', show(mix) + ' / ' + mix.unread.map((u) => u.line).join(), '01 Nifemi | 03 Ada / Julius');
 is('a time outside the session is reported', jan('1 Jan 2pm-4pm Nifemi').unread.length + '', '1');
-is('a date with nobody under it is reported', jan('1 Jan\n2 Jan Ada').unread.join(), '1 Jan (no name)');
-is('a range of dates is reported', jan('1 Jan Ada\n2-4 Jan Ben').unread.join(), '2-4 Jan Ben');
+is('a date with nobody under it is reported', jan('1 Jan\n2 Jan Ada').unread.map((u) => u.line + ' ' + u.why).join(), '1 Jan no name for this date');
+is('a range of dates is reported', jan('1 Jan Ada\n2-4 Jan Ben').unread.map((u) => u.line).join(), '2-4 Jan Ben');
 t('"5 pm Nifemi" is a time, not the 5th', jan('5 pm Nifemi\n7 pm Julius') === null);
 t('a numbered list whose numbers are not dates stays a list', parseByDate('1. A\n2. B', '2027-01-10', '2027-01-20') === null);
 

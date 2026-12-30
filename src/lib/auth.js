@@ -35,7 +35,8 @@ const SIGN_IN_HELP = {
   'auth/popup-blocked': 'This browser blocked the Google window. Allow pop-ups for this site, then tap the button again.',
   'auth/operation-not-supported-in-this-environment': 'This browser cannot open Google sign-in. Open the app in Chrome (Android) or Safari (iPhone).',
   'auth/web-storage-unsupported': 'This browser is blocking storage. Open the app in Chrome or Safari, not in a private window.',
-  'auth/network-request-failed': 'No connection. Check your data, then tap the button again.'
+  'auth/network-request-failed': 'No connection. Check your data, then tap the button again.',
+  'auth/internal-error': 'Google could not be reached. Check your data, then tap the button again.'
 };
 const CLOSED = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'];
 

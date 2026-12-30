@@ -4,18 +4,18 @@ import { parseDate, toMin, fromMin } from './util.js';
 export { parseByDate, parseList } from './schedule.js';
 
 /**
- * Which leads each date gets when planning a run of sessions.
+ * Which leads each date gets when planning a run of sessions. `turns` are the pasted lines, each a list of leads.
  *   mode 'date':  from a by-date schedule (only the dates listed)
- *   mode 'turns': one lead per date, in order; the turn follows the date, so a date that is
+ *   mode 'turns': one line per date, in order; the turn follows the date, so a date that is
  *                 skipped (already on the rota) never pushes the names after it onto the wrong day
  *   mode 'all':   every lead on every date
- * Returns [{ date, names: [..] }] for the dates that will be created (existing dates left out).
+ * Returns [{ date, leads: [..] }] for the dates that will be created (existing dates left out).
  */
-export function planRota({ dates, names, mode, byDate, existing = new Set() }) {
+export function planRota({ dates, turns = [], mode, byDate, existing = new Set() }) {
   let rows;
   if (mode === 'date' && byDate) rows = byDate.rows;
-  else if (mode === 'turns' && names.length) rows = dates.map((d, i) => ({ date: d, names: [names[i % names.length]] }));
-  else rows = dates.map((d) => ({ date: d, names: [...names] }));
+  else if (mode === 'turns' && turns.length) rows = dates.map((d, i) => ({ date: d, leads: turns[i % turns.length] }));
+  else rows = dates.map((d) => ({ date: d, leads: turns.flat() }));
   return rows.filter((r) => !existing.has(r.date));
 }
 
@@ -52,7 +52,12 @@ export function moveLeads(session, start, end) {
     if (fits) return place(cut);
   }
   const step = newLen / Math.max(1, leads.length) >= 15 ? 5 : 1;
-  return place((x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen / step) * step));
+  const share = (x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen / step) * step);
+  const moved = place(share);
+  /* nobody is left with no time at all: a slot too short to keep its share is measured to the minute */
+  const isEmpty = (l) => l.start && l.end && l.start === l.end && newLen < 1440;
+  if (!moved.some(isEmpty)) return moved;
+  return place((x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen)));
 }
 
 /** Sessions on these weekdays (0 = Sunday). */

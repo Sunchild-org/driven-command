@@ -1,4 +1,4 @@
-import { lower, clean, teamPeople, isMeIn, splitNames } from './util.js';
+import { lower, clean, teamPeople, isMeIn, splitNames, nameTokens, titlesIn } from './util.js';
 
 /**
  * Everyone who can be given a task or a session: people with access plus team contacts from Settings.
@@ -55,6 +55,24 @@ export function isMySession(session, email, names, everyone) {
   return isMeIn(session.who, names);
 }
 
+/**
+ * Is it safe to write this person's full name in place of what was typed? Only when everything typed is part of their name:
+ * "Ada" may become "Ada Obi", but "Ada Bello" is never shortened to "Ada", nor "Mrs Ade" turned into "Pst. Ade".
+ */
+function isShortFor(typed, person) {
+  const want = nameTokens(typed), title = titlesIn(typed);
+  return want.length > 0 && person.names.some((n) => {
+    const has = nameTokens(n), theirs = titlesIn(n);
+    return want.every((w) => has.includes(w)) && (!title.length || !theirs.length || title.some((t) => theirs.includes(t)));
+  });
+}
+/** What to save for one typed name: the person's own name and email when it is certainly them, else the name as typed. */
+export function nameToSave(typed, everyone) {
+  const p = personFor(typed, '', everyone);
+  const isThem = p && (isShortFor(typed, p) || p.names.some((n) => lower(n) === lower(typed)));
+  return isThem ? { name: p.name, email: p.email } : { name: typed, email: '' };
+}
+
 /** Typed names put in full where only one person fits ("Ada, Julius" becomes "Ada Obi, Julius Eze"), and the first name that fits several. */
 export function settleNames(text, everyone) {
   let unclear = null;
@@ -62,7 +80,7 @@ export function settleNames(text, everyone) {
   const full = splitNames(text).map((name) => {
     const fits = whoFits(name, everyone);
     if (fits.length > 1 && !unclear) unclear = { name, fits };
-    if (fits.length !== 1 || fits[0].names.some((n) => lower(n) === lower(name))) return name;
+    if (fits.length !== 1 || fits[0].names.some((n) => lower(n) === lower(name)) || !isShortFor(name, fits[0])) return name;
     changed = true;
     return fits[0].name;
   });

@@ -11,7 +11,7 @@
 // prayers/{id}                          prayer rota sessions
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
-import { setDoc, patchDoc, replaceDoc, delDoc, batch, getDoc, watchCol } from './db.js';
+import { setDoc, patchDoc, replaceDoc, replaceParts, delDoc, batch, getDoc, watchCol } from './db.js';
 import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
@@ -81,8 +81,12 @@ export const saveProg = (id, data) => {
   return patchDoc(P.prog(id), d);
 };
 export const savePriv = (id, data) => patchDoc(P.priv(id), data);
-/** Live mode's own save. It replaces the running day, so yesterday's start times never carry into today. */
-export const saveLive = (id, data) => replaceDoc(P.priv(id), data);
+/**
+ * Live mode's save: { live: {...} } replaces the whole day, so yesterday's start times never carry into today.
+ * During the day only what changed is sent ('live.started.i1'), so two phones running it do not undo each other's taps.
+ */
+export const saveLiveParts = (id, parts) => replaceParts(P.priv(id), parts);
+export const saveBoardParts = (id, parts) => replaceParts(P.prog(id), { ...parts, updatedAt: Date.now() });
 /** What directors may see of a running day: order, leaders and start times. Kept in the published event so no private data is opened up. */
 export const saveBoard = (id, board) => replaceDoc(P.prog(id), { board, updatedAt: Date.now() });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
@@ -288,20 +292,6 @@ export function leadGaps(session) {
   }
   if (cur < b) gaps.push({ start: f(cur), end: f(b) });
   return gaps.filter((g) => g.start !== g.end);
-}
-
-/** Parse pasted lead lines: "05:00-05:30 Jane Doe", "Jane Doe 05:00", or just "Jane Doe". */
-export function parseLeads(text) {
-  return String(text || '').split('\n').map((l) => l.replace(/^\s*\d+\s*[.)\-]\s+/, '').trim()).filter(Boolean).map((l) => {
-    const m = /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
-    const one = /(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
-    const t24 = (h, mm, ap) => { h = +h; if (ap) { ap = ap.toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; } return String(h).padStart(2, '0') + ':' + mm; };
-    let start = '', end = '', name = l;
-    if (m) { start = t24(m[1], m[2], m[3]); end = t24(m[4], m[5], m[6]); name = l.replace(m[0], ''); }
-    else if (one) { start = t24(one[1], one[2], one[3]); name = l.replace(one[0], ''); }
-    name = clean(name.replace(/^[\s:,\-–]+|[\s:,\-–]+$/g, ''));
-    return { id: uid(), name, start, end, email: '' };
-  }).filter((x) => x.name);
 }
 
 /** Split a session evenly between its leads. */

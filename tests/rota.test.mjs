@@ -19,12 +19,12 @@ const g = parseByDate('5 Jan Ade', '2026-12-01', '2026-12-31');
 t('a month that is not in the range is reported, not misplaced', g === null || (g.rows.length === 0 || g.unmatched.length === 1));
 // the turns bug: a skipped date must not move the names after it
 const dates = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
-const p = planRota({ dates, names: ['A', 'B', 'C', 'D'], mode: 'turns', existing: new Set(['2026-12-02']) });
-t('turns: skipping 2 Dec keeps C on 3 Dec', p.map((x) => x.date + x.names[0]).join() === '2026-12-01A,2026-12-03C,2026-12-04D');
-const pd = planRota({ dates, names: [], mode: 'date', byDate: r, existing: new Set(['2026-12-01']) });
+const p = planRota({ dates, turns: ['A', 'B', 'C', 'D'].map((name) => [{ name }]), mode: 'turns', existing: new Set(['2026-12-02']) });
+t('turns: skipping 2 Dec keeps C on 3 Dec', p.map((x) => x.date + x.leads[0].name).join() === '2026-12-01A,2026-12-03C,2026-12-04D');
+const pd = planRota({ dates, mode: 'date', byDate: r, existing: new Set(['2026-12-01']) });
 t('by date: existing dates are left out, the rest keep their names', pd.length === 30 && pd[0].date === '2026-12-02' && pd[0].names[0] === 'Ibironke');
-const pa = planRota({ dates, names: ['A', 'B'], mode: 'all' });
-t('all: every lead on every date', pa.length === 4 && pa.every((x) => x.names.length === 2));
+const pa = planRota({ dates, turns: [[{ name: 'A' }], [{ name: 'B' }]], mode: 'all' });
+t('all: every lead on every date', pa.length === 4 && pa.every((x) => x.leads.length === 2));
 const s = { start: '22:00', end: '22:30', leads: [{ name: 'A', start: '22:00', end: '22:30' }] };
 t('time change: a whole-session lead follows', JSON.stringify(moveLeads(s, '21:30', '22:15').map((l) => [l.start, l.end])) === '[["21:30","22:15"]]');
 const s2 = { start: '22:00', end: '23:00', leads: [{ name: 'A', start: '22:00', end: '22:30' }, { name: 'B', start: '22:30', end: '23:00' }] };

@@ -91,11 +91,15 @@ function localEngine() {
       store[path] = cur; persist(); notify();
     },
     async replace(path, data) { store[path] = { ...(store[path] || {}), ...clone(data) }; persist(); notify(); },
-    async takeCover(path, key, cover) {
-      const covers = (store[path] && store[path].covers) || {};
-      if (covers[key]) return covers[key];
-      await api.patch(path, { ['covers.' + key]: cover });
-      return null;
+    async replaceParts(path, parts) {
+      const cur = clone(store[path] || {});
+      for (const k in parts) setPath(cur, k, clone(parts[k]));
+      store[path] = cur; persist(); notify();
+    },
+    async addCover(path, cover, place) {
+      const spot = place({ id: path.split('/').pop(), ...clone(store[path]) }, cover);
+      if (!spot.taken) await api.patch(path, { ['covers.' + spot.key]: { ...cover, at: spot.at } });
+      return spot;
     },
     async del(path) {
       Object.keys(store).forEach((p) => { if (p === path || p.startsWith(path + '/')) delete store[p]; });
@@ -151,16 +155,21 @@ async function firestoreEngine() {
     patch(path, data) { return fs.setDoc(fs.doc(db, path), patchData(data), { merge: true }); },
     /** Like patch, but each field sent takes the place of the old one, so an emptied map really becomes empty. */
     replace(path, data) { const d = strip(data); return fs.setDoc(fs.doc(db, path), d, { mergeFields: Object.keys(d) }); },
-    /** Add a cover only if the slot is still free. It asks the server, so two people can never both be told they have it. Returns the cover already there, or null. */
-    takeCover(path, key, cover) {
+    /** The same for parts of a document: { 'live.started.i1': '17:02' } changes that one start and leaves the others alone. */
+    replaceParts(path, parts) {
+      const d = {};
+      for (const k in parts) setPath(d, k, strip(parts[k]));
+      return fs.setDoc(fs.doc(db, path), d, { mergeFields: Object.keys(parts) });
+    },
+    /** Add a cover only if the slot is still free. It asks the server, so two people can never both be told they have it. `place` decides (see placeCover). */
+    addCover(path, cover, place) {
       const ref = fs.doc(db, path);
       return fs.runTransaction(db, async (tx) => {
         const now = await tx.get(ref);
         if (!now.exists()) throw new Error('gone');
-        const covers = now.data().covers || {};
-        if (covers[key]) return covers[key];
-        tx.set(ref, { covers: { [key]: strip(cover) } }, { merge: true });
-        return null;
+        const spot = place({ id: now.id, ...now.data() }, cover);
+        if (!spot.taken) tx.set(ref, { covers: { [spot.key]: strip({ ...cover, at: spot.at }) } }, { merge: true });
+        return spot;
       });
     },
     del(path) { return fs.deleteDoc(fs.doc(db, path)); },
@@ -199,7 +208,8 @@ export const setDoc = (p, d) => track(engine.set(p, d), 'Saving');
 export const patchDoc = (p, d) => track(engine.patch(p, d), 'Saving');
 export const replaceDoc = (p, d) => track(engine.replace(p, d), 'Saving');
 /** Not tracked: whoever calls it needs to know when it fails. */
-export const takeCover = (p, key, cover) => engine.takeCover(p, key, cover);
+export const addCover = (p, cover, place) => engine.addCover(p, cover, place);
+export const replaceParts = (p, parts) => track(engine.replaceParts(p, parts), 'Saving');
 export const delDoc = (p) => track(engine.del(p), 'Deleting');
 export const batch = (ops) => track(engine.batch(ops), 'Saving');
 export { setPath, getField };

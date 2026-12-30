@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, Text, Confirm } from '../ui.jsx';
-import { savePriv, saveLive, saveBoard } from '../lib/model.js';
+import { savePriv, saveBoard, saveLiveParts, saveBoardParts } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
@@ -29,6 +29,19 @@ const clock = (secs) => {
   return (h ? h + ':' + pad(m) : m) + ':' + pad(x);
 };
 
+/** Only what is different, as { 'live.started.i1': '17:02' }. Start times and leaders go one by one; everything else as a whole. */
+const partsOf = (name, next, old) => {
+  const parts = {};
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  Object.keys(next).forEach((k) => {
+    if (same(next[k], old[k])) return;
+    const byItem = (k === 'started' || k === 'who') && old[k];
+    if (byItem) Object.keys(next[k]).forEach((id) => { if (next[k][id] !== old[k][id]) parts[name + '.' + k + '.' + id] = next[k][id]; });
+    else parts[name + '.' + k] = next[k];
+  });
+  return parts;
+};
+
 export function Live({ prog: progIn, priv, readOnly, me }) {
   const prog = useLinkedPrayer(progIn);
   const { name } = useApp();
@@ -50,14 +63,18 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /* Saving can also write into the Day log, so the log fills itself while the day runs. */
   const save = (patch, days, extra) => {
     const next = { ...live, ...patch };
-    if (rehearsal) return saveLive(prog.id, { live: next });
-    const p = saveLive(prog.id, { live: next, ...(days ? { days } : {}), ...(extra || {}) });
+    const isRunning = !!priv.live && priv.live.date === t;
+    const parts = isRunning ? partsOf('live', patch, live) : { live: next };
+    if (rehearsal) return saveLiveParts(prog.id, parts);
+    const p = saveLiveParts(prog.id, { ...parts, ...(days ? { days } : {}), ...(extra || {}) });
     /* share the running order with directors: only when something differs from the plan or has started */
     const base = planFor(prog, priv, t).items;
     const cur = Array.isArray(next.items) ? next.items : base;
     const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
     const differs = JSON.stringify(withWho) !== JSON.stringify(base);
-    saveBoard(prog.id, { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, items: differs ? withWho : null });
+    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, items: differs ? withWho : null };
+    if (isRunning && prog.board && prog.board.date === t) saveBoardParts(prog.id, partsOf('board', board, prog.board));
+    else saveBoard(prog.id, board);
     return p;
   };
   const dayLabel = () => {

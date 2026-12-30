@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
-import { setDoc, getDoc, patchDoc, takeCover, DELETE } from '../lib/db.js';
+import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
 import { sessionsFrom, endOf, coverOpensAt } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
@@ -191,8 +191,11 @@ export function CoverNotice() {
     try {
       const cover = { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref };
       const noAnswer = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20e3));
-      const other = await Promise.race([takeCover(h.s.ref, coverKey(h.s.date, h.s.itemId, h.s.who), cover), noAnswer]);
-      if (other) { toast(other.email === email ? 'You already have this session.' : 'Already taken by ' + other.name + '.', true); return; }
+      const spot = await Promise.race([addCover(h.s.ref, cover, placeCover), noAnswer]);
+      if (spot.taken) { toast(names.some((n) => lower(n) === lower(spot.taken)) ? 'You already have this session.' : 'Already taken by ' + spot.taken + '.', true); return; }
+      /* taking back a session you had said no to is a yes */
+      const saidNo = cants.find((c) => lower(c.email) === email && c.progId === (h.s.progId || 'x') && c.date === h.s.date && isForSession(c, h.s));
+      if (saidNo) setDoc(P.confirm(saidNo.id), { email, name: names[0], progId: saidNo.progId, date: saidNo.date, itemId: saidNo.itemId, item: saidNo.item, status: 'ready', at: Date.now() });
       toast('You are now ' + (h.s.isHost ? 'hosting ' : 'leading ') + h.s.event + '.');
     } catch (e) {
       toast(/permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);
@@ -249,14 +252,30 @@ export function OwnerReminders({ part = 'all' }) {
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone && !hasAlerts(person(s)); });
   const notReadyOnly = notReady.filter((s) => !unsent.includes(s));
   const covered = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, replaced: isSuperseded(p.covers, c) }); }));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, replaced: isSuperseded(p.covers, c) || (!!p.leads && lower(holderOf(p, c)) !== lower(c.name)) }); }));
   const coveredNow = covered.filter((c) => !c.replaced);
   coveredNow.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  /* Once "Adjust today" is used, the day's own list holds the person who covered. The first person goes back there too. */
+  const giveBackOnTheDay = async (c) => {
+    const swap = (who) => splitNames(who).map((n) => (lower(n) === lower(c.name) ? c.from : n)).join(', ');
+    const put = async (path, field) => {
+      const d = await getDoc(path).catch(() => null);
+      const day = d && d[field];
+      if (!day || day.date !== c.date) return;
+      const patch = {};
+      if (Array.isArray(day.items)) patch[field + '.items'] = day.items.map((r) => (r.id === c.itemId ? { ...r, who: swap(r.who) } : r));
+      if (day.who && day.who[c.itemId]) patch[field + '.who.' + c.itemId] = swap(day.who[c.itemId]);
+      if (Object.keys(patch).length) patchDoc(path, patch);
+    };
+    put(c.ref, 'board');
+    put(c.ref + '/private/main', 'live');
+  };
   const undo = async (c) => {
     const isRota = c.ref.startsWith('prayers/');
     const saved = isRota ? await getDoc(c.ref).catch(() => null) : null;
     const plan = saved && saved.covers && saved.covers[c.k] ? undoOnRota(saved, c.k) : {};
     patchDoc(c.ref, { ...plan, ['covers.' + c.k]: DELETE });
+    if (!isRota) giveBackOnTheDay(c);
     toast('Back to ' + c.from + '.');
   };
   const top = part !== 'later', later = part !== 'top';

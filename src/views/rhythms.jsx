@@ -1,13 +1,13 @@
 import { useState, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, toast, arr, RowTools } from '../ui.jsx';
 import { useCol, usePrayers, go } from '../lib/hooks.js';
-import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
+import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers } from '../lib/util.js';
-import { personFor, isMySession, settleNames, whoFits } from '../lib/people.js';
+import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { PersonText } from './person.jsx';
-import { parseByDate, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
+import { parseByDate, parseList, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -322,7 +322,7 @@ function Unavailable({ unav, seeAll, full, email, onMark }) {
 function MarkUnavailable({ full, onClose }) {
   const { email, name, everyone: ppl } = useApp();
   const t = today();
-  const [f, setF] = useState({ who: email, from: addDays(t, 1), to: '', note: '' });
+  const [f, setF] = useState({ who: full ? '' : email, from: addDays(t, 1), to: '', note: '' });
   const up = (v) => setF({ ...f, ...v });
   const person = full ? ppl.find((p) => (p.email || p.name) === f.who) : null;
   const save = () => {
@@ -338,7 +338,7 @@ function MarkUnavailable({ full, onClose }) {
   };
   return (
     <Sheet title={full ? 'Mark someone unavailable' : 'Mark dates you cannot serve'} onClose={onClose}>
-      {full && <Select label="Who" value={f.who === email ? '' : f.who} onSave={(v) => up({ who: v })} options={[['', 'Choose a person'], ...ppl.map((p) => [p.email || p.name, p.name])]} />}
+      {full && <Select label="Who" value={f.who} onSave={(v) => up({ who: v })} options={[['', 'Choose a person'], ...ppl.map((p) => [p.email || p.name, p.name])]} />}
       <div class="g2">
         <Text label={f.to ? 'From' : 'Date'} type="date" value={f.from} onSave={(v) => up({ from: v })} />
         <Text label="Until (optional)" type="date" value={f.to} onSave={(v) => up({ to: v })} />
@@ -362,7 +362,10 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   /* while a time is being typed, slots are worked out from how they were before it, so "1", "18", "18:00" never pile up */
   const beforeTimes = useRef(null);
   const setLeads = (l) => { beforeTimes.current = null; up({ leads: l }); };
+  /* a cleared box is someone still choosing: a session with no date or time would vanish from the rota */
+  const setDate = (v) => { if (v && v !== d.date) saveSlot({ date: v }, Object.fromEntries(Object.keys(d.covers || {}).map((k) => ['covers.' + k, DELETE]))); };
   const setTime = (v) => {
+    if (!Object.values(v)[0]) return;
     if (!beforeTimes.current) beforeTimes.current = { start: d.start, end: d.end, leads };
     const next = { start: d.start, end: d.end, ...v };
     up({ ...v, ...(next.start && next.end ? { leads: moveLeads(beforeTimes.current, next.start, next.end) } : {}) });
@@ -370,6 +373,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   /* naming someone yourself settles the slot, so a cover saved for it earlier no longer applies */
   const dropCovers = (tag, oldTag) => Object.fromEntries(slotCovers(d, tag, oldTag).map(([k]) => ['covers.' + k, DELETE]));
   const saveSlot = (v, dropped) => {
+    beforeTimes.current = null;
     const covers = { ...(d.covers || {}) };
     Object.keys(dropped).forEach((k) => delete covers[k.slice('covers.'.length)]);
     setD({ ...d, ...v, ...(d.covers ? { covers } : {}) });
@@ -378,10 +382,16 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const phoneOf = (l) => (personFor(l.name, l.email, everyone) || {}).phone;
   /* a new name on a slot brings that person's own email, never the last one's */
   const setName = (i, name) => {
-    const p = personFor(name, '', everyone);
-    saveSlot({ leads: arr.set(leads, i, { name, email: p ? p.email : '' }) }, dropCovers(slotId(leads[i], i), 'l' + i));
+    saveSlot({ leads: arr.set(leads, i, { name, email: nameToSave(name, everyone).email }) }, dropCovers(slotId(leads[i], i), 'l' + i));
   };
-  const setHost = (v) => { if (clean(v) !== clean(d.host)) saveSlot({ host: clean(v) }, full ? dropCovers('host') : {}); };
+  const setHost = (v) => {
+    const host = clean(v);
+    if (host === clean(d.host)) return;
+    if (full) { saveSlot({ host }, dropCovers('host')); return; }
+    up({ host });
+    /* the Technical lead cannot remove a cover, so the person who took it would still show */
+    if (slotCovers(d, 'host').some(([, c]) => lower(c.from) === lower(host))) toast('Someone is covering for ' + host + '. Ask Operations to tap Undo.', true);
+  };
   const [copied, setCopied] = useState(false);
   const copyToNextDay = () => {
     const { id, ...plan } = withoutCovers(d);
@@ -400,7 +410,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
-        <PersonText label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <PersonText label="Host (Technical)" value={d.host} onSave={setHost} />
         <Text label="Headcount (optional)" inputMode="numeric" value={d.headcount} onSave={(v) => up({ headcount: v })} hint="One number, if you glanced at the participant count. Never required." />
         <p class="small mute">Leads: {leads.map((l) => l.name).join(', ') || 'none yet'}</p>
       </Sheet>
@@ -410,7 +420,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
     <Sheet title={isNew ? 'New prayer session' : 'Prayer session'} onClose={onClose}>
       <Text label="Title" value={d.title} onSave={(v) => up({ title: v })} />
       <div class="g3">
-        <Text label="Date" type="date" value={d.date} onSave={(v) => up({ date: v })} />
+        <Text label="Date" type="date" value={d.date} onSave={setDate} />
         <Text label="Starts" type="time" value={d.start} onSave={(v) => setTime({ start: v })} />
         <Text label="Ends" type="time" value={d.end} onSave={(v) => setTime({ end: v })} />
       </div>
@@ -437,7 +447,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
             <div class="acts row" style="gap:0">
               {phoneOf(l) && <button class="icon" aria-label={'WhatsApp ' + l.name} onClick={() => openWA(phoneOf(l), leadMessage(settings, l, d))}><Icon n="wa" /></button>}
               {!isNew && <button class="icon" aria-label="Swap with another lead" onClick={() => setSwap(i)}><Icon n="swap" /></button>}
-              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => { beforeTimes.current = null; saveSlot({ leads: arr.del(leads, i) }, dropCovers(slotId(leads[i], i), 'l' + i)); }} />
+              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => { saveSlot({ leads: arr.del(leads, i) }, dropCovers(slotId(leads[i], i), 'l' + i)); }} />
             </div>
           </div>
         ))}
@@ -454,38 +464,61 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
           <Confirm onYes={() => { delSession(d.id); onClose(); }}>Delete</Confirm>
         </div>
       )}
-      {paste && <PasteLeads onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} />}
-      {swap != null && <SwapSheet s={d} i={swap} all={all} onClose={() => setSwap(null)} onSwapped={(nl) => setD({ ...d, leads: nl })} />}
+      {paste && <PasteLeads within={{ start: d.start, end: d.end }} onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} />}
+      {swap != null && <SwapSheet s={d} i={swap} all={all} onClose={() => setSwap(null)} onSwapped={(nl) => {
+        const settled = slotCovers(d, slotId(leads[swap], swap), 'l' + swap).map(([k]) => k);
+        beforeTimes.current = null;
+        setD({ ...d, leads: nl, ...(d.covers ? { covers: Object.fromEntries(Object.entries(d.covers).filter(([k]) => !settled.includes(k))) } : {}) });
+      }} />}
     </Sheet>
   );
 }
 
-function PasteLeads({ onClose, onAdd }) {
+function PasteLeads({ within, onClose, onAdd }) {
   const { everyone } = useApp();
   const [t, setT] = useState('');
-  const parsed = parseLeads(t).map((l) => ({ ...l, ...named(l.name, everyone) }));
+  const list = parseList(t, within);
+  const parsed = list.leads.map((l) => ({ id: uid(), ...l, ...nameToSave(l.name, everyone) }));
   return (
     <Sheet title="Paste leads" onClose={onClose}>
       <p class="small mute">One lead per line, with times if you have them: <b>05:00-05:20 Sis. Joy</b>. Without times, use Split time afterwards.</p>
       <textarea rows="10" value={t} onInput={(e) => setT(e.target.value)} placeholder={'05:00-05:20 Sis. Joy\n05:20-05:40 Bro. Femi\n05:40-06:00 Pastor Ade'} />
-      <UnclearNames names={parsed.map((l) => l.name)} />
-      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
+      <Unread list={list.unread} />
+      {parsed.length > 0 && <div class="note">{parsed.map((l) => <div class="small">{leadText(l)}</div>)}</div>}
+      <UnclearNames names={list.leads.map((l) => l.name)} />
+      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length || list.unread.length > 0} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
     </Sheet>
   );
 }
 
-/** The full name and email of the one person a typed name fits; otherwise the name as typed. */
-const named = (name, everyone) => {
-  const p = personFor(name, '', everyone);
-  return p ? { name: p.name, email: p.email } : { name, email: '' };
-};
+const leadText = (l) => l.name + (l.start ? ' ' + span(l.start, l.end) : '');
+
+/** Pasted lines that could not be read, each with the reason. Nothing is added while one is left. */
+function Unread({ list }) {
+  if (!list.length) return null;
+  return (
+    <div class="warn err" role="alert">
+      <b>{plural(list.length, 'line')} to correct:</b>
+      {list.map((u) => <div class="small" style="overflow-wrap:anywhere;margin-top:4px"><span style="color:var(--bad);font-weight:600">{u.line}</span><div class="mute">{u.why}</div></div>)}
+    </div>
+  );
+}
 
 /** Pasted names that alerts cannot reach: those that fit two people, and those that fit nobody. */
 function UnclearNames({ names }) {
   const { everyone } = useApp();
   const unclear = [...new Map(names.map((n) => settleNames(n, everyone).unclear).filter(Boolean).map((u) => [lower(u.name), u])).values()];
   const unknown = [...new Map(names.filter((n) => clean(n) && !whoFits(n, everyone).length).map((n) => [lower(n), clean(n)])).values()];
+  /* "Ada Bello" when People only has "Ada": it may be her, or somebody else */
+  const close = [...new Map(names.filter((n) => personFor(n, '', everyone) && !nameToSave(n, everyone).email && lower(personFor(n, '', everyone).name) !== lower(n)).map((n) => [lower(n), n])).values()];
   return (<>
+    {close.length > 0 && (
+      <div class="warn">
+        <b>Is this the same person?</b>
+        {close.map((n) => <div class="small">{n}: the closest in People is {personFor(n, '', everyone).name}, who would get the alerts.</div>)}
+        <div class="small mute">If it is the same person, write the name as it is in People. If not, add them in People first.</div>
+      </div>
+    )}
     {unclear.length > 0 && (
       <div class="warn">
         <b>Write these names in full</b>, so the alerts reach the right person:
@@ -529,28 +562,23 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
   );
 }
 
-/** What was understood from a schedule written by date, every date of it, and the lines that were not. */
+/** What was understood from a schedule written by date, every date of it with the names as they will be saved. */
 function DatesRead({ byDate }) {
+  const { everyone } = useApp();
   const [all, setAll] = useState(false);
-  const { rows, unmatched, unread, titles } = byDate;
+  const { rows, unmatched, titles } = byDate;
   const shown = all ? rows : rows.slice(0, 3);
-  const lead = (l) => l.name + (l.start ? ' ' + span(l.start, l.end) : '');
-  return (<>
-    {unread.length > 0 && (
-      <div class="warn err" role="alert">
-        <b>{plural(unread.length, 'line')} could not be read:</b>
-        {unread.map((l) => <div class="small" style="color:var(--bad);overflow-wrap:anywhere">{l}</div>)}
-        <div class="small mute" style="margin-top:4px">Each line needs a date and a name, and any time must fall inside the session. Correct {unread.length === 1 ? 'it' : 'them'} above, then create.</div>
-      </div>
-    )}
+  const saved = (l) => leadText({ ...l, name: nameToSave(l.name, everyone).name });
+  const extra = (r) => (r.host ? ' · Host: ' + nameToSave(r.host, everyone).name : '') + (r.moderator ? ' · Moderator: ' + nameToSave(r.moderator, everyone).name : '');
+  return (
     <div class="note">
       <b>By date:</b> {plural(rows.length, 'date')} read.
-      {shown.map((r) => <div class="small">{fmtDay(r.date)}: {r.leads.map(lead).join(', ')}</div>)}
+      {shown.map((r) => <div class="small">{fmtDay(r.date)}: {r.leads.map(saved).join(', ')}{extra(r)}</div>)}
       {rows.length > 3 && <button class="lnk" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + rows.length + ' to check'}</button>}
-      {titles.length > 0 && <div class="small" style="margin-top:4px">Headings passed over: {titles.join('; ')}</div>}
+      {titles.length > 0 && <div class="small" style="margin-top:4px">Not used: {[...new Set(titles)].slice(0, 6).join('; ')}{new Set(titles).size > 6 ? ' and more' : ''}</div>}
       {unmatched.length > 0 && <div style="color:var(--bad);margin-top:4px">Not between From and To, so left out: {unmatched.slice(0, 3).join('; ')}{unmatched.length > 3 ? ' and ' + (unmatched.length - 3) + ' more' : ''}</div>}
     </div>
-  </>);
+  );
 }
 
 /** Create a run of sessions at once: the same lead(s) every day, leads taking turns, or a schedule written by date. */
@@ -562,24 +590,23 @@ function PlanSessions({ progs, onClose }) {
   const up = (v) => setF({ ...f, ...v });
   const [existing, known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to)); // to leave days that already have this session
   const byDate = parseByDate(f.leads, f.from, f.to, { start: f.start, end: f.end });
-  const names = byDate ? [] : parseLeads(f.leads);
-  const mode = byDate ? 'date' : f.mode === 'turns' && names.length > 1 ? 'turns' : 'all';
+  const list = byDate ? null : parseList(f.leads, { start: f.start, end: f.end });
+  const lines = list ? list.lines : []; // one line is one turn, even when it names two people
+  const mode = byDate ? 'date' : f.mode === 'turns' && lines.length > 1 ? 'turns' : 'all';
+  const unread = (byDate || list).unread;
   const dates = [];
   for (let d = f.from; d && f.to && d <= f.to && dates.length < 370; d = addDays(d, 1)) if (f.days.includes(parseDate(d).getDay())) dates.push(d);
   const clash = new Set(existing.filter((s) => s.start === f.start && lower(s.title) === lower(f.title)).map((s) => s.date));
-  const fix = mode === 'date' && byDate.unread.length > 0;
-  const rows = planRota({ dates, names: names.map((l) => l.name), mode, byDate, existing: clash });
+  const fix = unread.length > 0;
+  const rows = planRota({ dates, turns: lines, mode, byDate, existing: clash });
   const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
-  const lead = (name) => {
-    const timed = names.find((l) => l.name === name);
-    return { id: uid(), ...named(name, everyone), start: timed ? timed.start : '', end: timed ? timed.end : '' };
-  };
   const make = () => {
     setBusy(true); // a second tap must not make a second set
     const list = rows.map((r) => {
-      let leads = r.leads ? r.leads.map((l) => ({ id: uid(), ...named(l.name, everyone), start: l.start, end: l.end })) : r.names.map(lead);
+      let leads = r.leads.map((l) => ({ id: uid(), ...nameToSave(l.name, everyone), start: l.start, end: l.end }));
       if (leads.length === 1 && !leads[0].start) leads = [{ ...leads[0], start: f.start, end: f.end }];
-      const s = newSession(settings, { date: r.date, start: f.start, end: f.end, title: f.title, host: clean(f.host), moderator: clean(f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
+      const who = (typed) => (clean(typed) ? nameToSave(clean(typed), everyone).name : '');
+      const s = newSession(settings, { date: r.date, start: f.start, end: f.end, title: f.title, host: who(r.host || (list && list.host) || f.host), moderator: who(r.moderator || (list && list.moderator) || f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
       if (f.split && leads.length > 1 && leads.every((l) => !l.start)) s.leads = splitEvenly(s);
       return s;
     });
@@ -607,18 +634,20 @@ function PlanSessions({ progs, onClose }) {
       </div>
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
         hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
+      <Unread list={unread} />
       {mode === 'date' && <DatesRead byDate={byDate} />}
-      {mode !== 'date' && names.length > 1 && (
+      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => l.map(leadText).join(' & ')).join('; ')}</div>}
+      {mode !== 'date' && lines.length > 1 && (
         <div class="chips">
-          <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {names.length} lead every session</button>
+          <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {list.leads.length} lead every session</button>
           <button class={'chip' + (mode === 'turns' ? ' on' : '')} onClick={() => up({ mode: 'turns' })}>Take turns, one per day</button>
         </div>
       )}
-      <UnclearNames names={byDate ? byDate.rows.flatMap((r) => r.names) : names.map((l) => l.name)} />
+      <UnclearNames names={byDate ? byDate.rows.flatMap((r) => [...r.names, r.host, r.moderator]).filter(Boolean) : list.leads.map((l) => l.name)} />
       <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Prayer focus" hint="Goes on every session made here. To give each weekday its own focus, use Select afterwards." />
       <Select label="Part of an event (optional)" value={f.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="note">{plural(rows.length, 'session')} will be created.{skipped.length ? ' ' + plural(skipped.length, 'date') + ' already ' + (skipped.length === 1 ? 'has' : 'have') + ' this session and will be left as they are (' + skipped.slice(0, 4).map(fmtShort).join(', ') + (skipped.length > 4 ? ' …' : '') + '). To redo them, delete them first with Select.' : ''}</div>
-      <button class="btn pri block" disabled={!rows.length || busy || !known || fix} onClick={make}>{fix ? 'Fix the red ' + (byDate.unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : 'Create ' + plural(rows.length, 'session')}</button>
+      <button class="btn pri block" disabled={!rows.length || busy || !known || fix} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : 'Create ' + plural(rows.length, 'session')}</button>
     </Sheet>
   );
 }

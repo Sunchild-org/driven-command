@@ -4,7 +4,7 @@ import { addDays, parseDate, clean, lower, splitNames, toMin, fromMin } from './
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const monthNo = (w) => MONTHS.indexOf(lower(w).slice(0, 3)) + 1;
-const WEEKDAY = /^(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b[\s.,:\-–—]*/i;
+const WEEKDAY = /^(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b[\s.,:)\-–—]*/i;
 
 /* ---------- reading a date at the start of a line ---------- */
 const ISO = /^(\d{4})-(\d{2})-(\d{2})\b/;
@@ -147,7 +147,7 @@ export function parseByDate(text, from, to, within) {
       continue;
     }
     dated++;
-    rest = rest.replace(/^[\s:,\-–—.)]+/, '').replace(WEEKDAY, '');
+    rest = rest.replace(/^[\s:,()\-–—.]+/, '').replace(WEEKDAY, '');
     if (!date || date < from || date > to) { unmatched.push(line); under = null; continue; }
     under = clean(rest) ? null : date;
     if (under) { if (!rows.has(date)) rows.set(date, { date, names: [], leads: [] }); continue; }

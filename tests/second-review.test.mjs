@@ -1,0 +1,54 @@
+/* Faults found in the second review before January 2027, kept fixed. Run with TZ=Africa/Lagos. */
+import { isMySession, people, personFor } from '../src/lib/people.js';
+import { parseByDate, parseList } from '../src/lib/schedule.js';
+import { inOrder, expectedEnd, liveDate, todayItems, sortedPlan, dayLogTiming, followPlan } from '../src/lib/plan.js';
+import { coverTime } from '../src/lib/sessions.js';
+
+let failed = 0;
+const t = (name, ok, got) => { console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' ' + JSON.stringify(got))); if (!ok) failed++; };
+const evening = { start: '17:00', end: '23:00' };
+const read = (text, from = '2027-01-01', to = '2027-01-30') => parseByDate(text, from, to, evening);
+
+/* whose session it is */
+const me = [{ name: 'Pastor Ade', names: ['Pastor Ade'], email: 'ade@x' }];
+t('a slot with an email belongs to that person only', !isMySession({ who: 'Sis. Joy Ade', email: 'joy@x' }, 'ade@x', ['Pastor Ade'], me) && isMySession({ who: 'Sis. Joy Ade', email: 'joy@x' }, 'joy@x', ['Joy'], []));
+t('a slot with no email still goes by name', isMySession({ who: 'Pastor Ade', email: '' }, 'ade@x', ['Pastor Ade'], me));
+const everyone = people({ teams: [{ id: 't', name: 'Music', people: [{ name: 'Bisi', phone: '080', email: '' }] }] }, [{ name: 'Bisi', email: 'bisi@x' }]);
+t('a team contact with no email is the member of the same name', everyone.length === 1 && personFor('Bisi', '', everyone).email === 'bisi@x' && everyone[0].phone === '080', everyone);
+
+/* pasted schedules */
+const january = read('1. Ada\n28. Ben', '2026-12-28', '2027-01-30');
+t('a day that comes twice in the run is asked about', january.rows.length === 1 && january.unread.length === 1, january);
+t('a wrong weekday is asked about', read('Sat 1 Jan Ada').unread.length === 1 && read('Fri 1 Jan Ada').rows.length === 1);
+t('"1- Ada" is read', read('1- Ada\n2- Ben').rows.length === 2 && parseList('1- Ada\n2- Ben', evening).leads.length === 2);
+t('"5 - 7pm Ada" is still a time', parseList('5 - 7pm Ada\n7-9pm Ben', evening).leads[0].start === '17:00');
+t('17.00-18 is a time, not a date', read('1 Jan\n17.00-18.00 Ada\n18.00-19.00 Ben').rows[0].leads.length === 2);
+
+/* the order and the end of a day */
+const item = (id, time, end = '') => ({ id, time, end, item: 'Item ' + id, who: 'Ada' });
+const times = (list) => list.map((r) => r.time).join();
+t('an item after a whole night stays after it', times(inOrder([item(1, '18:00', '06:00'), item(2, '06:00')])) === '18:00,06:00');
+t('a misplaced item still goes first', times(inOrder([item(1, '22:00', '02:00'), item(2, '12:00')])) === '12:00,22:00');
+const night = [item(1, '21:00', '22:00'), item(2, '23:30', '00:45'), item(3, '')];
+t('an untimed closing item does not hide when the day ends', expectedEnd(night, {}) === 1440 + 45, expectedEnd(night, {}));
+t('just after midnight the night programme is still on', liveDate({ start: '2027-01-04', end: '2027-01-04', runOrder: night }, {}, new Date(2027, 0, 5, 0, 10)) === '2027-01-04');
+const sorted = sortedPlan({ runOrder: [item(1, '17:00'), item(2, '18:00'), item(3, '16:45')], specialDays: [] });
+t('a plan typed out of order is put in order for the robot', times(sorted.runOrder) === '16:45,17:00,18:00' && !('specialDays' in sorted));
+t('a plan already in order is not saved again', !Object.keys(sortedPlan({ runOrder: [item(1, '17:00'), item(2, '')] })).length);
+
+/* prayer inside an adjusted day follows the rota */
+const rota = [{ id: 'p1', date: '2027-01-04', start: '18:00', end: '19:00', title: 'Prayer', leads: [{ id: 'a', name: 'Tolu', start: '18:00', end: '19:00' }] }];
+const live = { date: '2027-01-04', items: [item(1, '17:10'), { id: 'pr-p1-a', time: '18:00', item: 'Prayer', who: 'Ada', prayer: true }], adjusted: true };
+const shown = todayItems({ runOrder: [], linkedPrayer: rota, linkedReady: true }, { live }, '2027-01-04').items;
+t('the person now on the rota is shown', shown.length === 2 && shown[1].who === 'Tolu', shown);
+
+/* the Day log */
+const day = (sessions) => ({ days: [{ date: '2027-01-04', sessions }] });
+t('nobody tapped End: no word on when it ended', dayLogTiming(day([{ ps: '17:00', pe: '18:00', as: '17:00', ae: '18:00' }, { ps: '18:00', pe: '19:00', as: '18:00', ae: '' }])).end === null);
+const log = followPlan([], '2027-01-04', [item(1, '17:00'), item(2, '17:00'), item(3, '17:30')]);
+t('two items at the same time both end at the next later one', log[0].sessions[0].pe === '17:30' && log[0].sessions[1].pe === '17:30', log);
+
+/* covers */
+t('a cover shows the time the slot has now', coverTime({ id: 'p1', start: '17:00', leads: [{ id: 'a', start: '18:30' }] }, { itemId: 'p1ia', date: '2027-01-04', time: '17:00' }) === '18:30');
+
+process.exit(failed ? 1 : 0);

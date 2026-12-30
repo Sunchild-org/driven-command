@@ -189,12 +189,18 @@ const words = (x) => lower(x).normalize('NFD').replace(/\p{M}/gu, '').replace(/[
 export const nameTokens = (x) => words(x).filter((w) => !HONORIFICS.includes(w));
 export const titlesIn = (x) => words(x).filter((w) => HONORIFICS.includes(w));
 /** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
-/* Each person named must match fully: "Ada" matches Ada Obi, but "Ada Bello" does not match Ada Obi. A short name on either side still matches a longer one. */
+/* Each person named must match fully: "Ada" matches Ada Obi, but "Ada Bello" does not match Ada Obi. A short name on either side still matches a longer one,
+   but "Sis. Joy Ade" is not "Pastor Ade": a longer name with another title is another person. */
 export const isMeIn = (who, name) => {
-  const segs = splitNames(who).map(nameTokens).filter((t) => t.length);
+  const segs = splitNames(who).filter((s) => nameTokens(s).length);
   return (Array.isArray(name) ? name : [name]).some((n) => {
     const mine = nameTokens(n);
-    return mine.length > 0 && segs.some((t) => t.every((w) => mine.includes(w)) || mine.every((w) => t.includes(w)));
+    const myTitles = titlesIn(n);
+    return mine.length > 0 && segs.some((s) => {
+      const t = nameTokens(s), theirs = titlesIn(s);
+      const isOtherTitle = theirs.length > 0 && myTitles.length > 0 && !theirs.some((w) => myTitles.includes(w));
+      return t.every((w) => mine.includes(w)) || (mine.every((w) => t.includes(w)) && !isOtherTitle);
+    });
   });
 };
 

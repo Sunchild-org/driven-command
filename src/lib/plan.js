@@ -209,7 +209,9 @@ export function liveDate(p, priv, now = new Date()) {
     const nowMin = now.getHours() * 60 + now.getMinutes();
     if (covers(p, y) && lv && lv.ended && !startedToday) {
       const end = toMin(lv.ended);
-      if (end != null && end < EARLY * 60 && nowMin >= end && nowMin - end <= FINISH_GRACE) return y; // ended a moment ago: "Undo end" is still there
+      const first = clockMins(todayItems(p, lv ? { ...priv, live: lv } : priv, y).items).find((m) => m != null);
+      const isPastMidnight = end != null && first != null && end < first; // not a morning that ended at 8:00
+      if (isPastMidnight && end < EARLY * 60 && nowMin >= end && nowMin - end <= FINISH_GRACE) return y; // ended a moment ago: "Undo end" is still there
     }
     if (covers(p, y) && !(lv && lv.ended) && !startedToday) {
       /* only while yesterday's own order is still going: later than planned, pushed back in "Adjust today" or kept live all count.

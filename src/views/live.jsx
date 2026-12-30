@@ -181,7 +181,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const rest = items.filter((r, i) => i > lastOn && !live.started[r.id]);
     const tappedAt = now_ && live.started[now_.id] ? toMin(live.started[now_.id]) : null;
     const began = tappedAt == null ? null : Math.max(...[tappedAt, tappedAt + 1440].filter((m) => m <= nowMin), tappedAt); // when the item on now really began
-    const couldRun = (i) => i === cur || mins[i] == null || began == null || mins[i] >= began;
+    const couldRun = (i) => i === cur || mins[i] == null || began == null || mins[i] > began || mins[i] === mins[cur];
     const missed = items.filter((r, i) => i > cur && i <= lastOn && !couldRun(i));
     const ran = items.map((r, i) => i).filter((i) => i >= cur && i <= lastOn && i >= 0 && couldRun(i));
     const lastRan = ran[ran.length - 1];

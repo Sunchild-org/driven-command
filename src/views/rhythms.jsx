@@ -622,6 +622,7 @@ function PlanSessions({ progs, onClose }) {
   const clash = new Set(existing.filter((s) => s.start === f.start && lower(s.title) === lower(f.title)).map((s) => s.date));
   const fix = unread.length > 0;
   const rows = planRota({ dates, turns: lines, mode, byDate, existing: clash });
+  const wrongEnd = rows.some((r) => endsWrong(r.start || f.start, r.end || f.end));
   const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
   const make = () => {
     setBusy(true); // a second tap must not make a second set

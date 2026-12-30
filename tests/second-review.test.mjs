@@ -1,5 +1,6 @@
 /* Faults found in the second review before January 2027, kept fixed. Run with TZ=Africa/Lagos. */
-import { isMySession, people, personFor } from '../src/lib/people.js';
+import { isMeIn, endsWrong } from '../src/lib/util.js';
+import { isMySession, people, personFor, withGmails } from '../src/lib/people.js';
 import { parseByDate, parseList } from '../src/lib/schedule.js';
 import { inOrder, expectedEnd, liveDate, todayItems, sortedPlan, dayLogTiming, followPlan } from '../src/lib/plan.js';
 import { coverTime } from '../src/lib/sessions.js';
@@ -62,5 +63,13 @@ t('prayer saved on the phone shows before the server answers', early.length === 
 const ended = (hour, min) => liveDate({ start: '2027-01-04', end: '2027-01-04', runOrder: night }, { live: { date: '2027-01-04', started: { 1: '21:00' }, ended: '00:50' } }, new Date(2027, 0, 5, hour, min));
 t('a night just ended can still be reopened, for half an hour', ended(1, 5) === '2027-01-04' && ended(1, 40) === '2027-01-05');
 t('a list by weekday asks for dates', parseList('Monday Ada\nTuesday Ben', evening).unread.length === 2 && parseList('Sunday Okafor\nBen', evening).leads.length === 2);
+
+/* fourth review */
+t('a longer name with another title is another person', !isMeIn('Sis. Joy Ade', 'Pastor Ade') && isMeIn('Ma Nifemi', 'Sis. Nifemi Ojo') && isMeIn('Bolatito Adebayo', 'Bolatito'));
+t('a mistaken end is noticed, a late night is not', endsWrong('22:00', '21:00') && endsWrong('17:00', '17:00') && !endsWrong('23:30', '00:30') && !endsWrong('17:00', '23:00') && !endsWrong('22:00', '05:00') && !endsWrong('17:00', ''));
+const morning = { start: '2027-01-04', end: '2027-01-08', runOrder: [item(1, '06:00', '08:00')] };
+t('a morning that ended yesterday does not come back today', liveDate(morning, { live: { date: '2027-01-04', started: {}, ended: '08:02' } }, new Date(2027, 0, 5, 8, 10)) === '2027-01-05');
+const filled = withGmails([{ id: 't', name: 'Music', people: [{ name: 'Bisi', email: '' }, { name: 'Guest', email: '' }] }], [{ name: 'Bisi', email: 'bisi@x' }]);
+t('an empty Gmail in Teams is filled from People', filled[0].people[0].email === 'bisi@x' && filled[0].people[1].email === '' && withGmails(filled, [{ name: 'Bisi', email: 'bisi@x' }]) === null);
 
 process.exit(failed ? 1 : 0);

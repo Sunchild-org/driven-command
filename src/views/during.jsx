@@ -224,6 +224,7 @@ export function RunSheet({ prog, priv, readOnly }) {
   const online = prog.format !== 'Physical';
   const nSpecial = (prog.specialDays || []).length;
   const oneDay = planFor(useLinkedPrayer(prog), null, prog.start).items; // with covers and linked prayer
+  const isUnsorted = Object.keys(sortedPlan(prog)).length > 0;
   const isAdjusted = !!priv && !!priv.live && priv.live.date === today() && Array.isArray(priv.live.items);
   /* items typed out of order are put in time order when you leave the plan, not while you are typing */
   useEffect(() => {
@@ -255,6 +256,7 @@ export function RunSheet({ prog, priv, readOnly }) {
           {multi && !ro.length && ((priv && priv.days) || []).some((d) => d.sessions.some((s) => clean(s.title))) && <p class="note">The sessions from your old Operations Hub are in the Day log. The Leaders tab and Live mode already use them. You only need the usual day if you want to plan ahead.</p>}
           <ItemsEditor items={ro} onSave={save} />
         </>)}
+        {isUnsorted && <div class="warn"><b>Some items are not in time order.</b> Alerts for them can come on the wrong day. <button class="lnk" onClick={() => saveProg(prog.id, sortedPlan(prog))}>Put them in order</button></div>}
         {multi && view === 'special' && <SpecialDays onChange={() => { isChanged.current = true; }} prog={prog} />}
         {multi && view === 'leaders' && <Leaders prog={prog} priv={priv} />}
       </>)}

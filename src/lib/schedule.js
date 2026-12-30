@@ -362,7 +362,7 @@ export function parseList(text, within) {
   const lines = tidy(text).split('\n').map(tidyLine).filter(Boolean);
   const isByWeekday = new Set(lines.map(weekdaySaid).filter(Boolean)).size > 1; // "Monday Ada", "Tuesday Ben"
   for (const line of lines) {
-    if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Nifemi"' }); continue; }
+    if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Nifemi". If it is a name, put a title before it, such as "Bro"' }); continue; }
     if (HEADING.test(line) || HEADING_WORDS.test(line) || HOURS_HEADING.test(line) || NOTE_LABEL.test(line)) { out.titles.push(line); continue; }
     if (DATE_INSIDE.test(line)) { out.unread.push({ line, why: 'the date must come first on the line, such as "1 Jan Nifemi"' }); continue; }
     const got = readLine(line.replace(/^\d{1,2}\s*(?:[.)]|-(?!\s*\d))\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, ''), within);

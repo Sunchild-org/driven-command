@@ -7,15 +7,16 @@
 import { addDays, clean, lower, splitNames, toMin, fromMin } from './util.js';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTH = '(?:jan[uary]{0,6}|feb[ruary]{0,6}|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const YEAR = '(\\d{4}|\\d{2})';
 const monthNo = (w) => MONTHS.indexOf(lower(w).slice(0, 3)) + 1;
 const yearNo = (y) => (y ? +('20' + y).slice(-4) : 0);
 const re = (source, flags = 'i') => new RegExp(source, flags);
 
 /* ---------- tidying what was pasted ---------- */
-const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\uFE0E\uFE0F\u20E3]/g;
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFE0E\uFE0F\u20E3]/g;
 const SPACES = /[\u00A0\u2000-\u200A\u202F\u3000]/g;
+const PICTURES = /\p{Extended_Pictographic}|\p{Emoji_Modifier}/gu;
 const DASHES = /[\u2010-\u2015\u2212]/g;
 
 /** One way of writing each thing: plain spaces and dashes, "pm" for "p.m.", "12am" for "midnight", "5pm-7pm" for "5pm till 7pm". */
@@ -23,11 +24,12 @@ const tidy = (text) => String(text || '')
   .replace(/\r\n?/g, '\n')
   .replace(INVISIBLE, '')
   .replace(SPACES, ' ')
+  .replace(PICTURES, ' ')
   .replace(DASHES, '-')
   .replace(/(\d\s?)([ap])\s?\.\s?m\b\.?/gi, '$1$2m')
   .replace(/\b(?:12\s*)?noon\b/gi, '12pm')
   .replace(/\b(?:12\s*)?midnight\b/gi, '12am')
-  .replace(/(\d|\d\s?[ap]m)\s*(?:~|\btill?\b|\buntil\b)\s*(?=\d)/gi, '$1-');
+  .replace(/(\d|\d\s?[ap]m)\s*(?:~|\btill?\b|\buntil\b|\bup\s?to\b)\s*(?=\d)/gi, '$1-');
 /* WhatsApp's *bold* and _italic_ marks, and bullets or emoji in front of a line */
 const tidyLine = (line) => line.replace(/[*_~`]/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 
@@ -40,7 +42,7 @@ const FULL_DATES = [ // each with where its year, month and day are
   [re('^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]*(?:of\\s+)?(' + MONTH + ')\\b\\.?(?:[\\s,-]+' + YEAR + '\\b(?![:.]\\d|\\s*[ap]m|\\s*-\\s*\\d))?'), (m) => [m[3], monthNo(m[2]), m[1]]],
   [re('^(' + MONTH + ')\\.?[\\s-]*(\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.]\\d)(?:,?\\s+(\\d{4})\\b)?'), (m) => [m[3], monthNo(m[1]), m[2]]]
 ];
-const LIST_NUMBER = /^\d{1,2}\s*[.):]\s*(?!\d)/;
+const LIST_NUMBER = /^\d{1,2}\s*[.):](?:\s+|(?!\d))/;
 const DAY_ONLY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b[.):,]?|[.):](?!\d)|(?=\s|$))/i; // "1." "1st" "1 "
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const DAY_N = re('^day\\s*(\\d{1,2}|' + NUMBERS.join('|') + ')\\b[\\s.,:)-]*'); // "Day 1" is the first day of the run
@@ -120,13 +122,15 @@ function timesIn(text, place, within) {
 
 /* ---------- names ---------- */
 const TITLES = 'mrs?|miss|ms|bro|sis|pastor|pst|dr|prof|min|minister|engr|barr|rev|evang?|deacon(?:ess)?|elder|sir|ma';
-const NOT_A_NAME = /\b(?:hosts?|hosting|moderators?|assist\w*|back-?up|others?|tb[acd]|nil|none|nobody|vacant|same|above|ditto|everyone|everybody|all|daily|please|pls|kindly|thanks?|bless|amen|join|link|and co)\b/i;
-const NUMBERED = /^(?:\d+\s?(?:hrs?|hours?)\b.*|(?:group|team|zone|cell|batch|unit)\s*\d+)$/i; // "24hrs Prayerthon", "Team 2"
-const trimName = (s) => clean(s.replace(/[()[\]]/g, ' ').replace(/^[\s:,.-]+|[\s:,-]+$/g, ''));
+const NOT_A_NAME = /\b(?:hosts?|hosting|moderators?|assist\w*|back-?up|others?|tb[acd]|nil|none|nobody|vacant|same|above|ditto|no|off|till|o.?clock|everyone|everybody|all|daily|please|pls|kindly|thanks?|bless|amen|join|link|and co)\b/i;
+const NUMBERED = /^(?:\d{1,2}\s?(?:hrs?|hours?)\s+\p{L}.*|(?:group|team|zone|cell|batch|unit)\s*\d+)$/iu; // "24hrs Prayerthon", "Team 2"
+const ONLY_TITLE = re('^(?:(?:' + TITLES + ')\\.?\\s*)+$');
+const trimName = (s) => clean(s.replace(/[()[\]|\t]/g, ' ').replace(/^[\s:,.@-]+|[\s:,-]+$/g, ''));
 
 /** Whether this can go on the rota as a person's (or team's) name. */
 function isName(name) {
   if (!/\p{L}/u.test(name) || /[:!?@#=]|\s-\s|:\/\//.test(name) || NOT_A_NAME.test(name)) return false;
+  if (ONLY_TITLE.test(name)) return false; // "Pastor & Mrs Ade": who is "Pastor"?
   if (/\d/.test(name) && !NUMBERED.test(name)) return false;
   return name.split(' ').length <= 6;
 }
@@ -158,7 +162,8 @@ function cutByTime(text, place, within) {
  */
 function readLine(line, within) {
   const place = placer(within);
-  const text = line.replace(LEAD_LABEL, '').replace(TIME_LABEL, '').replace(/\bwith\b/gi, '&');
+  const text = line.replace(LEAD_LABEL, '').replace(TIME_LABEL, '').replace(/\bwith\b|\bw\/|\s[x×]\s/gi, ' & ');
+  if (/\bn\s*\/\s*a\b/i.test(text)) return { why: 'there is no name' };
   const out = { leads: [], host: '', moderator: '', time: null };
   const pieces = [];
   for (const part of text.split(/[,;|\t]/).map((x) => x.trim()).filter(Boolean)) {
@@ -213,10 +218,27 @@ function fillEnds(leads, within) {
 const isMixed = (leads) => leads.some((l) => l.start) && leads.some((l) => !l.start);
 const isWholeSession = (time, within) => !!within && fromMin(time.start) === within.start && time.end != null && fromMin(time.end) === within.end;
 
+/* ---------- a table from Excel ---------- */
+const COLUMN = /^(?:date|day|time|names?|leads?|leaders?|prayer leads?|hosts?|moderators?|s\/?n|no\.?)$/i;
+/** With a heading row ("Date  Lead  Host"), a name in the Host column is marked as the host, not taken for a lead. */
+function labelColumns(lines) {
+  const cells = (l) => l.split(/\t|\|/).map((x) => x.trim());
+  const at = lines.findIndex((l) => { const c = cells(l).filter(Boolean); return c.length > 1 && c.every((x) => COLUMN.test(x)); });
+  if (at < 0) return lines;
+  const heads = cells(lines[at]);
+  return lines.map((l, i) => {
+    const row = cells(l);
+    if (i < at || row.length !== heads.length) return l;
+    if (i === at) return 'Schedule: ' + heads.filter(Boolean).join(', ');
+    return row.map((x, k) => (!x ? '' : /^host/i.test(heads[k]) ? 'Host: ' + x : /^moderator/i.test(heads[k]) ? 'Moderator: ' + x : /^(?:s\/?n|no)/i.test(heads[k]) ? '' : x)).filter(Boolean).join('\t');
+  });
+}
+
 /* ---------- headings ---------- */
 const HEADING = re('^(?:week\\b.*|\\d+\\s*days?\\s+of\\b.*|\\d+\\s*days?\\b[^\\d]*|' + MONTH + '\\.?(?:\\s+\\d{4})?)$');
 const HOURS_HEADING = /^\d+\s*(?:hrs?|hours?)\b.*\b(?:prayers?|fasting)\b/i;
 const HEADING_WORDS = /\b(?:rota|roster|schedule|time\s?table)\b/i;
+const GREETING = /^(?:good (?:morning|afternoon|evening|day)|dear|hello|hi|greetings|below|kindly|please find|find below|calvary greetings)\b/i;
 const LOOSE_HEADING = /\b(?:prayers?|fasting|leads|leaders|month|year)\b/i;
 
 /**
@@ -231,7 +253,7 @@ const LOOSE_HEADING = /\b(?:prayers?|fasting|leads|leaders|month|year)\b/i;
  *   titles     headings and notes that were passed over
  */
 export function parseByDate(text, from, to, within) {
-  const lines = tidy(text).split('\n').map(tidyLine);
+  const lines = labelColumns(tidy(text).split('\n')).map(tidyLine);
   if (!from || !to || !lines.some(Boolean)) return null;
   /* once dates carry their month, a bare "2." is a list number, not the 2nd */
   const monthly = lines.some((l) => { const d = l && !HEADING.test(l) ? dateOf(l) : null; return d && d.full; });
@@ -251,18 +273,20 @@ export function parseByDate(text, from, to, within) {
     if (!rows.has(date)) rows.set(date, { date, names: [], leads: [], host: '', moderator: '' });
     return rows.get(date);
   };
-  const refuse = (line, why) => unread.push({ line, why });
+  const refused = new Set(); // dates that already have a line in red
+  const refuse = (line, why, date) => { unread.push({ line, why }); if (date) refused.add(date); };
   const fill = (date, rest, line) => {
-    if (DATE_INSIDE.test(rest)) { refuse(line, 'two dates on one line'); return; }
+    if (DATE_INSIDE.test(rest)) { refuse(line, 'write one date on each line', date); return false; }
     const got = readLine(rest, within);
-    if (got.why) { refuse(line, got.why); return; }
+    if (got.why) { refuse(line, got.why, date); return false; }
     const row = rowOf(date);
     if (waiting && got.leads.length && got.leads.every((l) => !l.start)) got.leads.forEach((l) => Object.assign(l, slot(l.name, waiting)));
-    else if (waiting) refuse(line, 'the time above it has no name');
+    else if (waiting) refuse(line, 'the time above it has no name', date);
     waiting = got.time && !isWholeSession(got.time, within) ? got.time : null;
-    row.leads.push(...got.leads);
+    row.leads.push(...got.leads.filter((l) => !row.leads.some((x) => x.name === l.name && x.start === l.start && x.end === l.end)));
     if (got.host) row.host = got.host;
     if (got.moderator) row.moderator = got.moderator;
+    return got.leads.length > 0;
   };
 
   for (const line of lines) {
@@ -274,7 +298,7 @@ export function parseByDate(text, from, to, within) {
     if (d && !d.full && monthly) {
       const next = !under && d.day === lastDay + 1 && !/\d/.test(d.rest) && isName(trimName(d.rest)); // "1 Jan Ada", then "2 Ben"
       if (!next) {
-        if (!under) { refuse(line, 'write the month beside the day'); continue; }
+        if (!under) { refuse(line, DATE_INSIDE.test(line) ? 'write one date on each line' : 'write the month beside the day'); continue; }
         d = null;
       }
     }
@@ -284,18 +308,18 @@ export function parseByDate(text, from, to, within) {
       lastDay = d.day || 0;
       waiting = null;
       if (!date || date < from || date > to) { unmatched.push(line); under = null; continue; }
-      const rest = d.rest.replace(/^[\s:,().-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=[a-z]+day\s*\))/i, '').replace(WEEKDAY, '');
-      if (clean(rest).replace(/[()\s]/g, '')) { under = null; if (NOTE_LABEL.test(rest)) { under = date; rowOf(date); titles.push(line); } else fill(date, rest, line); }
+      const rest = d.rest.replace(/^[\s:,()|\].-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=[a-z]+day\s*\))/i, '').replace(WEEKDAY, '');
+      if (clean(rest).replace(/[()\s]/g, '')) { under = null; if (NOTE_LABEL.test(rest)) { under = date; rowOf(date); titles.push(line); } else if (!fill(date, rest, line) && !refused.has(date)) under = date; }
       else { under = date; rowOf(date); }
       continue;
     }
     if (NOTE_LABEL.test(line)) { titles.push(line); continue; }
     if (!under) {
-      if (!dated && (HOST_LABEL.test(line) || MODERATOR_LABEL.test(line) || TIME_LABEL.test(line) || (LOOSE_HEADING.test(line) && !/\d/.test(line)))) titles.push(line);
+      if (!dated && (HOST_LABEL.test(line) || MODERATOR_LABEL.test(line) || TIME_LABEL.test(line) || GREETING.test(line) || (LOOSE_HEADING.test(line) && !/\d/.test(line)))) titles.push(line);
       else refuse(line, 'no date');
       continue;
     }
-    const bare = line.replace(/^\d{1,2}\s*[.)]\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, '');
+    const bare = line.replace(/^\d{1,2}\s*[.)]\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!(?:am|pm|to|o.?clock|hrs?|hours?)\b)/iu, '');
     if (afterGap && rowOf(under).leads.length && !timesIn(bare, placer(within), within).length && !waiting && !HOST_LABEL.test(bare) && !MODERATOR_LABEL.test(bare)) { refuse(line, 'no date'); continue; }
     fill(under, bare, line);
   }
@@ -306,6 +330,7 @@ export function parseByDate(text, from, to, within) {
   const list = [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
   const say = (date) => +date.slice(8) + ' ' + MONTHS[+date.slice(5, 7) - 1].replace(/^./, (c) => c.toUpperCase());
   list.forEach((r) => {
+    if (!r.leads.length && refused.has(r.date)) return;
     if (!r.leads.length) refuse(say(r.date), 'no name for this date');
     else if (isMixed(r.leads)) refuse(say(r.date) + ': ' + r.leads.filter((l) => !l.start).map((l) => l.name).join(', '), 'the others that day have a time');
     fillEnds(r.leads, within);

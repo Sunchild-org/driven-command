@@ -74,6 +74,13 @@ export function planFor(prog, priv, date) {
   return { items, src, special, title };
 }
 
+/** When an item is planned to end: its own end, or the start of the next item at a later time. */
+const plannedEnd = (items, i) => {
+  if (items[i].end) return items[i].end;
+  const next = items.slice(i + 1).find((x) => x.time && x.time !== items[i].time);
+  return next ? next.time : '';
+};
+
 /** Make sure the Day log has a day for `date` with one session per plan item. Returns the new days list. */
 export function ensureDay(days, date, items, label, base) {
   const bs = base || items;
@@ -86,7 +93,7 @@ export function ensureDay(days, date, items, label, base) {
     const at = ses.findIndex((s) => s.pid === r.id || (!s.pid && s.title === r.item && s.ps === r.time));
     /* planned times always come from the plan; items added or re-timed in Adjust today have no planned time */
     const bi = bs.findIndex((x) => x.id === r.id), b = bi >= 0 ? bs[bi] : null;
-    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: b ? b.time || '' : '', pe: b ? b.end || (bs[bi + 1] ? bs[bi + 1].time || '' : '') : '', as: '', ae: '', note: '' });
+    if (at < 0) ses.push({ id: uid(), pid: r.id, title: r.item, who: r.who || '', ps: b ? b.time || '' : '', pe: b ? plannedEnd(bs, bi) : '', as: '', ae: '', note: '' });
     else ses[at].pid = r.id;
   });
   d.sessions = ses;
@@ -256,8 +263,8 @@ export function followPlan(days, date, items) {
   out = ensureDay(out, date, items, '', items);
   return out.map((d) => {
     if (d.date !== date) return d;
-    const planned = (s) => { const i = items.findIndex((r) => r.id === s.pid); if (i < 0) return s; const r = items[i]; const nx = items[i + 1];
-      return { ...s, ps: r.time || '', pe: r.end || (nx ? nx.time || '' : ''), ...(s.as || s.ae ? {} : { title: r.item, who: r.who || '' }) }; };
+    const planned = (s) => { const i = items.findIndex((r) => r.id === s.pid); if (i < 0) return s; const r = items[i];
+      return { ...s, ps: r.time || '', pe: plannedEnd(items, i), ...(s.as || s.ae ? {} : { title: r.item, who: r.who || '' }) }; };
     const ses = d.sessions.map(planned);
     const base = toMin(items[0].time); // a day runs from its first item, so 00:30 after a 21:00 start comes last, but a day that starts at 00:00 starts there
     const at = (s) => { const m = toMin(s.ps); return m == null || base == null ? 9999 : (m - base + 1440) % 1440; };

@@ -87,7 +87,7 @@ async def upgrade():
         ok('the owner is offered the new checklists on Events', 'New checklists for online, physical and hybrid events' in t)
         await pg.screenshot(path='/tmp/fmt-upgrade.png')
         btn = pg.get_by_role('button', name='Use the new checklists')
-        await btn.click(); await pg.wait_for_timeout(300); await pg.get_by_role('button', name=re.compile('Tap again')).click(); await pg.wait_for_timeout(1200)
+        await btn.click(); await pg.wait_for_timeout(700); await pg.get_by_role('button', name=re.compile('Tap again')).click(); await pg.wait_for_timeout(1200)
         t = await pg.locator('main').inner_text()
         ok('after choosing, the offer goes away', 'New checklists for online' not in t)
         st = await pg.evaluate("(key) => JSON.parse(localStorage.getItem(key))['settings/main']", key)

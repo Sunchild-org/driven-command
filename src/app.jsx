@@ -186,6 +186,7 @@ function Shell({ user, member }) {
       if (upd) savePriv(id, upd);
     });
   }, [full, doneT.map((x) => x.id).join(), syncPrivs]);
+  const [st, setSt] = useState({ online: true, pending: 0 });
   /* a finished repeating task gets its next copy from the owner's or co-owner's phone (directors cannot create tasks) */
   const repeatDue = recentT.filter((x) => x.status === 'done' && x.repeat && !x.nextId);
   useEffect(() => {
@@ -196,8 +197,7 @@ function Shell({ user, member }) {
       const n = newest && newest.status === 'done' && !newest.nextId && nextRepeat(newest, today());
       if (n) batch([{ op: 'set', path: P.task(n.id), data: n.data }, { op: 'patch', path: P.task(x.id), data: { nextId: n.id } }]);
     });
-  }, [full, repeatDue.map((x) => x.id).join()]);
-  const [st, setSt] = useState({ online: true, pending: 0 });
+  }, [full, st.online, repeatDue.map((x) => x.id).join()]);
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director
   const [myTasks] = useCol(director || leader ? 'tasks' : null, [['assigneeEmail', '==', lower(user.email)]]);

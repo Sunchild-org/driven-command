@@ -12,9 +12,10 @@ export function sessionsFrom(progs, prayers, days = 2) {
     if (!p.start || p.status === 'idea') return;
     eventDates(p).filter((d) => d >= addDays(t, -1) && d <= addDays(t, days)).forEach((d) => {
       const items = todayItems(p, { live: p.board }, d).items;
+      const skipped = (p.board && p.board.date === d && p.board.skipped) || {}; // left out when the day was ended early
       const cm = clockMins(items);
       items.forEach((r, i) => {
-        if (!clean(r.who) || cm[i] == null || r.prayer) return; // prayer from the rota is counted below, from the rota itself
+        if (!clean(r.who) || cm[i] == null || r.prayer || skipped[r.id]) return; // prayer from the rota is counted below, from the rota itself
         /* a session led by several people ("Julius, Ada") is one entry for each of them, so each gets their own notice and reminder */
         splitNames(r.who).forEach((w) => out.push({
           key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', ref: 'programmes/' + p.id, who: w, email: '',

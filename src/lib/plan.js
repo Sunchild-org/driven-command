@@ -44,7 +44,7 @@ export function inOrder(items) {
       before = m;
       at = m + day;
       const end = toMin(r.end);
-      overnightEnd = end != null && end < m ? end : null;
+      overnightEnd = end != null && end < m && end - m + 1440 <= 720 ? end : null; // 19:00 to 18:00 is a mistake, not a night
     }
     return { r, i, at };
   });
@@ -123,8 +123,9 @@ export function patchSession(days, date, itemId, patch) {
 /** The order set in "Adjust today". Prayer from the rota is never frozen in it: whoever has the slot now, at its time now, is shown. */
 function ownOrder(prog, saved, date) {
   const items = saved.filter((r) => clean(r.item));
-  const isRotaLoaded = !!prog.linkedPrayer && prog.linkedReady !== false;
-  return inOrder(isRotaLoaded ? [...items.filter((r) => !r.prayer), ...prayerItems(prog.linkedPrayer, date)] : items);
+  const rota = prog.linkedPrayer || [];
+  const useRota = (!!prog.linkedPrayer && prog.linkedReady !== false) || (rota.length > 0 && !items.some((r) => r.prayer));
+  return inOrder(useRota ? [...items.filter((r) => !r.prayer), ...prayerItems(rota, date)] : items);
 }
 
 /** Today's list: the plan, unless Live mode has adjusted it for today. */
@@ -205,12 +206,17 @@ export function liveDate(p, priv, now = new Date()) {
     const own = priv && priv.live;
     const lv = own && own.date === y ? own : p.board && p.board.date === y ? p.board : null;
     const startedToday = !!own && own.date === t && Object.values(own.started || {}).some(Boolean);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (covers(p, y) && lv && lv.ended && !startedToday) {
+      const end = toMin(lv.ended);
+      if (end != null && end < EARLY * 60 && nowMin >= end && nowMin - end <= FINISH_GRACE) return y; // ended a moment ago: "Undo end" is still there
+    }
     if (covers(p, y) && !(lv && lv.ended) && !startedToday) {
       /* only while yesterday's own order is still going: later than planned, pushed back in "Adjust today" or kept live all count.
          Otherwise midnight is simply a new day (the next day of a several-day event, for example). */
       const end = expectedEnd(todayItems(p, lv ? { ...priv, live: lv } : priv, y).items, lv);
       const until = end == null ? -1 : Math.max(end + FINISH_GRACE, lv && lv.keepUntil != null ? +lv.keepUntil : -1);
-      if (until > now.getHours() * 60 + now.getMinutes() + 1440) return y;
+      if (until > nowMin + 1440) return y;
     }
   }
   return t;
@@ -309,9 +315,9 @@ export function expectedEnd(items, live) {
   const shift = (i) => { const st = toMin(started[items[i].id]); if (st == null || mins[i] == null) return 0; return ((st - (mins[i] % 1440) + 1440 + 720) % 1440) - 720; };
   /* an untimed item after it, once started, gets an hour */
   const extra = items.slice(li + 1).map((r) => toMin(started[r.id])).filter((m) => m != null)
-    .map((m) => mins[li] + ((m - (mins[li] % 1440) + 1440) % 1440) + 60);
+    .map((m) => mins[li] + ((m - (mins[li] % 1440) + 720 + 1440) % 1440) - 720 + 60);
   let delay = 0;
-  items.forEach((r, i) => { if (started[r.id]) delay = shift(i); });
+  items.forEach((r, i) => { if (started[r.id] && mins[i] != null) delay = shift(i); });
   const end = mins[li] + (started[last.id] ? shift(li) : Math.max(0, delay)) + len;
   return Math.max(end, ...extra);
 }

@@ -115,7 +115,7 @@ const STAGES = {
 function useFirstWait(id, isLatest) {
   const [done, setDone] = useState('');
   useEffect(() => {
-    if (isLatest) { setDone(id); return; }
+    if (isLatest || !navigator.onLine) { setDone(id); return; } // once shown, it stays: someone may be typing
     const h = setTimeout(() => setDone(id), 8000);
     return () => clearTimeout(h);
   }, [id, isLatest]);

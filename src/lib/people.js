@@ -51,11 +51,16 @@ export function personFor(name, email, everyone) {
 }
 
 /**
- * Is this session (or lead slot) mine? A slot saved with an email belongs to that person only. Without one, it goes by the name
- * when that means one known person; a name nobody can settle still shows to everyone it fits, so nothing goes unseen.
+ * Is this session (or lead slot) mine? A slot saved with an email belongs to that person only (or, when that Gmail is not known
+ * any more, to whoever has exactly that name). Without one, it goes by the name when that means one known person; a name nobody
+ * can settle still shows to everyone it fits, so nothing goes unseen.
  */
 export function isMySession(session, email, names, everyone) {
-  if (session.email) return lower(session.email) === lower(email);
+  if (session.email) {
+    const saved = lower(session.email);
+    if (saved === lower(email)) return true;
+    return !everyone.some((p) => p.email === saved) && names.some((n) => lower(n) === lower(session.who));
+  }
   const person = personFor(session.who, session.email, everyone);
   if (person && person.email) return person.email === email;
   return isMeIn(session.who, names);

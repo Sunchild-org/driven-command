@@ -58,6 +58,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const [tick, setTick] = useState(Date.now());
   const [sheet, setSheet] = useState(null);
   const lastTap = useRef(-1e6); // a quick second tap must not start the item after it
+  const lastBack = useRef(-1e6); // nor undo the item before it
 
   useEffect(() => {
     const h = setInterval(() => setTick(Date.now()), 1000);
@@ -102,7 +103,10 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const endBefore = (days, i, at) => {
     const prev = items[i - 1];
     if (!prev || !live.started[prev.id]) return days;
-    const pe = toMin(prev.end), ps = toMin(prev.time), ns = toMin(items[i].time);
+    /* as planned, not as pushed by "Adjust today": an item moved to 7:10 still ends when the 7:00 prayer starts */
+    const base = planFor(prog, priv, t).items;
+    const planned = (r) => base.find((x) => x.id === r.id) || r;
+    const pe = toMin(planned(prev).end), ps = toMin(planned(prev).time), ns = toMin(planned(items[i]).time);
     const alongside = pe != null && ps != null && ns != null && (pe - ps + 1440) % 1440 > (ns - ps + 1440) % 1440;
     return alongside ? days : patchSession(days, t, prev.id, { ae: at, estEnd: false });
   };
@@ -160,7 +164,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /*
     End the day now. Items planned for after this moment did not run: they are marked skipped, with no made-up times.
     Items whose time has passed but nobody tapped are taken to have run as planned, and marked assumed. When the last tapped
-    item began after their planned time, they cannot have: those get no times at all.
+    item began after their planned time, they cannot have: those are marked skipped too.
     The item that was on gets this moment as its end.
   */
   const endNow = (at) => {
@@ -170,16 +174,17 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const mins = clockMins(items);
     const lastOn = Math.max(cur, clockIndex(items, endMin));
     const rest = items.filter((r, i) => i > lastOn && !live.started[r.id]);
-    const tappedLate = cur >= 0 && live.started[now_.id] && mins[cur] != null ? signedDiff(now_.time, live.started[now_.id]) : 0;
-    const began = cur >= 0 && mins[cur] != null ? mins[cur] + tappedLate : null; // when the item on now really began
-    const couldRun = (i) => i === cur || mins[i] == null || began == null || mins[i] > began;
+    const tappedAt = now_ && live.started[now_.id] ? toMin(live.started[now_.id]) : null;
+    const began = tappedAt == null ? null : Math.max(...[tappedAt, tappedAt + 1440].filter((m) => m <= nowMin), tappedAt); // when the item on now really began
+    const couldRun = (i) => i === cur || mins[i] == null || began == null || mins[i] >= began;
+    const missed = items.filter((r, i) => i > cur && i <= lastOn && !couldRun(i));
     const ran = items.map((r, i) => i).filter((i) => i >= cur && i <= lastOn && i >= 0 && couldRun(i));
     const lastRan = ran[ran.length - 1];
-    save({ ended: endAt, skipped: Object.fromEntries(rest.map((r) => [r.id, true])), keepUntil: null }, withLog((d) => {
+    save({ ended: endAt, skipped: Object.fromEntries([...missed, ...rest].map((r) => [r.id, true])), keepUntil: null }, withLog((d) => {
       let out = d;
       items.forEach((r, i) => {
         if (i < cur || i > lastOn) return;
-        if (!couldRun(i)) { out = patchSession(out, t, r.id, { as: '', ae: '', est: false, estEnd: false, skip: false }); return; }
+        if (!couldRun(i)) return;
         const tapped = !!live.started[r.id];
         const after = items[ran[ran.indexOf(i) + 1]];
         const isLate = i === cur && tapped && r.end && signedDiff(live.started[r.id], r.end) <= 0; // it began after its planned end
@@ -187,10 +192,11 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
         const begin = tapped ? {} : { as: mins[i] == null ? '' : r.time, est: mins[i] != null };
         out = patchSession(out, t, r.id, { ...begin, ae: end, estEnd: i !== lastRan, skip: false });
       });
-      rest.forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false, estEnd: false }); });
+      [...missed, ...rest].forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false, estEnd: false }); });
       return out;
     }));
-    toast('Programme ended at ' + hm(endAt) + (rest.length ? '. ' + rest.length + ' item' + (rest.length > 1 ? 's' : '') + ' marked skipped.' : '.'));
+    const left = missed.length + rest.length;
+    toast('Programme ended at ' + hm(endAt) + (left ? '. ' + left + ' item' + (left > 1 ? 's' : '') + ' marked skipped.' : '.'));
   };
   /* Reopen an ended day: tapped start times stay, skipped items come back, and what End filled in is cleared. */
   const undoEnd = () => {
@@ -207,7 +213,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /* Finished by the clock but still going: keep it live for another hour. */
   const keepLive = () => { if (!readOnly) save({ keepUntil: nowMin + 60 }); };
   const back = () => {
-    if (readOnly || !now_ || live.ended) return;
+    if (readOnly || !now_ || live.ended || performance.now() - lastBack.current < 1000) return;
+    lastBack.current = performance.now();
     const prev = items[cur - 1];
     save({ started: { ...live.started, [now_.id]: '' }, ended: '' }, withLog((d) => {
       let out = patchSession(d, t, now_.id, { as: '' });

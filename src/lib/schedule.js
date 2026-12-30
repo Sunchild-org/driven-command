@@ -321,8 +321,8 @@ export function parseByDate(text, from, to, within) {
       if (another && !d.month) { refuse(line, 'this day comes twice between From and To: write the month beside it'); under = null; continue; }
       if (!date || date < from || date > to) { unmatched.push(line); under = null; continue; }
       const rest = d.rest.replace(/^[\s:,()|\].-]+/, (x) => (x.includes('(') && !x.includes(')') ? '(' : '')).replace(/^\(?\s*(?=(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*\))/i, '').replace(WEEKDAY, '');
-      const said = weekdaySaid(line) || weekdaySaid(d.rest);
-      if (said && said !== DAYS[parseDate(date).getDay()]) { refuse(line, say(date) + ' is a ' + fullDay(date), date); under = null; continue; }
+      const before = weekdaySaid(line), said = before || weekdaySaid(d.rest);
+      if (said && said !== DAYS[parseDate(date).getDay()]) { refuse(line, say(date) + ' is a ' + fullDay(date) + (before ? '' : '. If it is a name, put a title before it, such as "Bro"'), date); under = null; continue; }
       if (clean(rest).replace(/[()\s]/g, '')) { under = null; if (NOTE_LABEL.test(rest)) { under = date; rowOf(date); titles.push(line); } else if (!fill(date, rest, line) && !refused.has(date)) under = date; }
       else { under = date; rowOf(date); }
       continue;
@@ -359,7 +359,10 @@ export function parseByDate(text, from, to, within) {
 export function parseList(text, within) {
   const out = { lines: [], leads: [], host: '', moderator: '', unread: [], titles: [] };
   let waiting = null;
-  for (const line of tidy(text).split('\n').map(tidyLine).filter(Boolean)) {
+  const lines = tidy(text).split('\n').map(tidyLine).filter(Boolean);
+  const isByWeekday = new Set(lines.map(weekdaySaid).filter(Boolean)).size > 1; // "Monday Ada", "Tuesday Ben"
+  for (const line of lines) {
+    if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Nifemi"' }); continue; }
     if (HEADING.test(line) || HEADING_WORDS.test(line) || HOURS_HEADING.test(line) || NOTE_LABEL.test(line)) { out.titles.push(line); continue; }
     if (DATE_INSIDE.test(line)) { out.unread.push({ line, why: 'the date must come first on the line, such as "1 Jan Nifemi"' }); continue; }
     const got = readLine(line.replace(/^\d{1,2}\s*(?:[.)]|-(?!\s*\d))\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, ''), within);

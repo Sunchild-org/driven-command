@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
 import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan, sortedPlan } from '../lib/plan.js';
 import { P, saveProg, savePriv, addTask } from '../lib/model.js';
@@ -83,9 +83,9 @@ export function DayPlans({ prog: progIn, limit = 14, me }) {
   );
 }
 
-function SpecialDays({ prog, readOnly }) {
+function SpecialDays({ prog, readOnly, onChange }) {
   const list = prog.specialDays || [];
-  const save = (l) => saveProg(prog.id, { specialDays: l });
+  const save = (l) => { onChange(); saveProg(prog.id, { specialDays: l }); };
   return (
     <div>
       <p class="small mute" style="margin:10px 0">A special day has its own run order, for example a Prayerthon. It replaces the usual day on that date only. The next day goes back to the usual day by itself.</p>
@@ -215,7 +215,8 @@ export function RunSheet({ prog, priv, readOnly }) {
   const meet = prog.meet || {};
   const multi = isMulti(prog);
   const [view, setView] = useState('usual');
-  const save = (r) => saveProg(prog.id, { runOrder: r });
+  const isChanged = useRef(false); // only a plan changed on this screen is tidied, never one that was just looked at
+  const save = (r) => { isChanged.current = true; saveProg(prog.id, { runOrder: r }); };
   const sm = (v) => saveProg(prog.id, { meet: { ...meet, ...v } });
   const online = prog.format !== 'Physical';
   const nSpecial = (prog.specialDays || []).length;
@@ -225,11 +226,14 @@ export function RunSheet({ prog, priv, readOnly }) {
   useEffect(() => {
     if (readOnly) return;
     const tidy = () => setTimeout(async () => {
+      if (!isChanged.current) return;
+      isChanged.current = false;
       const saved = await getDoc(P.prog(prog.id)).catch(() => null);
       const sorted = saved ? sortedPlan(saved) : {};
       if (Object.keys(sorted).length) saveProg(prog.id, sorted);
     }, 50); // after the last box being typed in has saved
-    const onHide = () => document.visibilityState === 'hidden' && tidy();
+    const isTyping = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName);
+    const onHide = () => document.visibilityState === 'hidden' && !isTyping() && tidy();
     document.addEventListener('visibilitychange', onHide);
     return () => { document.removeEventListener('visibilitychange', onHide); tidy(); };
   }, [prog.id, readOnly]);
@@ -248,7 +252,7 @@ export function RunSheet({ prog, priv, readOnly }) {
           {multi && !ro.length && ((priv && priv.days) || []).some((d) => d.sessions.some((s) => clean(s.title))) && <p class="note">The sessions from your old Operations Hub are in the Day log. The Leaders tab and Live mode already use them. You only need the usual day if you want to plan ahead.</p>}
           <ItemsEditor items={ro} onSave={save} />
         </>)}
-        {multi && view === 'special' && <SpecialDays prog={prog} />}
+        {multi && view === 'special' && <SpecialDays onChange={() => { isChanged.current = true; }} prog={prog} />}
         {multi && view === 'leaders' && <Leaders prog={prog} priv={priv} />}
       </>)}
       {online && (<>

@@ -86,7 +86,7 @@ export function SessionNotice({ compact = false }) {
   const needsAnswer = !mineConf && lv !== 'day';
   if (compact && lv !== '10m' && !needsAnswer) {
     return (
-      <a class={'snotice slim lv-' + lv} href="#/" role="status">
+      <a class={'snotice slim lv-' + lv} href="#/">
         <Icon n="bell" />
         <span class="when">{until(ms).replace(/^in /, 'In ')}</span>
         <span class="grow">{next.title}</span>

@@ -187,7 +187,7 @@ async function firestoreEngine() {
       return fs.runTransaction(db, async (tx) => {
         const now = await tx.get(ref);
         if (!now.exists()) throw new Error('gone');
-        const spot = place({ id: now.id, ...now.data() }, cover);
+        const spot = place({ id: ref.id, ...now.data() }, cover);
         if (!spot.taken) tx.set(ref, { covers: { [spot.key]: strip({ ...cover, at: spot.at }) } }, { merge: true });
         return spot;
       });

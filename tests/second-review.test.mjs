@@ -51,4 +51,16 @@ t('two items at the same time both end at the next later one', log[0].sessions[0
 /* covers */
 t('a cover shows the time the slot has now', coverTime({ id: 'p1', start: '17:00', leads: [{ id: 'a', start: '18:30' }] }, { itemId: 'p1ia', date: '2027-01-04', time: '17:00' }) === '18:30');
 
+/* third review */
+const ada = [{ name: 'Ada Obi', names: ['Ada Obi'], email: 'ada.new@x' }];
+t('a slot with a Gmail nobody has any more goes to the same full name', isMySession({ who: 'Ada Obi', email: 'ada.old@x' }, 'ada.new@x', ['Ada Obi'], ada));
+t('Closing tapped a little early still ends the same night', expectedEnd([item(1, '20:00', '20:30'), item(2, '')], { started: { 2: '19:50' } }) === 1250, expectedEnd([item(1, '20:00', '20:30'), item(2, '')], { started: { 2: '19:50' } }));
+t('an untimed item does not reset how late the day runs', expectedEnd([item(1, '17:00', '18:00'), item(2, ''), item(3, '19:00', '20:00')], { started: { 1: '18:00', 2: '19:00' } }) === 1260);
+t('a start moved past its old end does not push the rest to tomorrow', times(inOrder([item(1, '19:00', '18:00'), item(2, '18:00'), item(3, '20:00')])) === '18:00,19:00,20:00');
+const early = todayItems({ runOrder: [], linkedPrayer: rota, linkedReady: false }, { live: { ...live, items: [item(1, '17:10')] } }, '2027-01-04').items;
+t('prayer saved on the phone shows before the server answers', early.length === 2, early);
+const ended = (hour, min) => liveDate({ start: '2027-01-04', end: '2027-01-04', runOrder: night }, { live: { date: '2027-01-04', started: { 1: '21:00' }, ended: '00:50' } }, new Date(2027, 0, 5, hour, min));
+t('a night just ended can still be reopened, for half an hour', ended(1, 5) === '2027-01-04' && ended(1, 40) === '2027-01-05');
+t('a list by weekday asks for dates', parseList('Monday Ada\nTuesday Ben', evening).unread.length === 2 && parseList('Sunday Okafor\nBen', evening).leads.length === 2);
+
 process.exit(failed ? 1 : 0);

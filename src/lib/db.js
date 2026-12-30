@@ -209,7 +209,7 @@ export const patchDoc = (p, d) => track(engine.patch(p, d), 'Saving');
 export const replaceDoc = (p, d) => track(engine.replace(p, d), 'Saving');
 /** Not tracked: whoever calls it needs to know when it fails. */
 export const addCover = (p, cover, place) => engine.addCover(p, cover, place);
-export const replaceParts = (p, parts) => track(engine.replaceParts(p, parts), 'Saving');
+export const replaceParts = (p, parts) => (Object.keys(parts).length ? track(engine.replaceParts(p, parts), 'Saving') : Promise.resolve());
 export const delDoc = (p) => track(engine.del(p), 'Deleting');
 export const batch = (ops) => track(engine.batch(ops), 'Saving');
 export { setPath, getField };

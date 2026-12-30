@@ -1,5 +1,5 @@
 // Covers: a cover of a cover, undoing one after the session was edited, and copying a covered session to another day.
-import { coverKey, lastCover, withCover, withPrayerCovers, withoutCovers, undoOnRota, isSuperseded, slotId } from '../src/lib/util.js';
+import { coverKey, lastCover, withCover, withPrayerCovers, withoutCovers, undoOnRota, isSuperseded, slotId, placeCover, holderOf } from '../src/lib/util.js';
 let bad = 0;
 const is = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '\n   got  ' + JSON.stringify(got) + '\n   want ' + JSON.stringify(want))); if (!ok) bad++; };
 const D = '2027-01-05';
@@ -37,4 +37,41 @@ is('undo a host after an edit', undoOnRota({ ...rota(covers('s1host', ['Hal', 'B
 const copy = withoutCovers(withPrayerCovers(rota({ ...two, ...covers('s1host', ['Hal', 'Ben']) })));
 is('a copy has the people first planned', [copy.leads.map((l) => l.name).join(), copy.leads[0].email, copy.host], ['Ada,Zoe', 'ada@x.com', 'Hal']);
 is('and carries no covers', ['covers' in copy, 'hostEmail' in copy], [false, false]);
+
+/* taking turns: the real way covers are added, one after another, on the newest copy */
+const take = (s, from, name, now = 1) => {
+  const cover = { from, fromEmail: mail(from), name, email: mail(name), at: now, date: D, itemId: slot };
+  const spot = placeCover(s, cover);
+  return spot.taken ? { ...s, refused: spot.taken } : { ...s, refused: null, covers: { ...(s.covers || {}), [spot.key]: { ...cover, at: spot.at } } };
+};
+let g = rota(undefined);
+g = take(g, 'Ada', 'Ben'); is('Ben takes it', who(g), 'Ben,Zoe');
+g = take(g, 'Ben', 'Ada'); is('it comes back to Ada', [who(g), g.refused], ['Ada,Zoe', null]);
+g = take(g, 'Ada', 'Cy'); is('and Ada can be covered a second time', [who(g), g.refused], ['Cy,Zoe', null]);
+is('a second tap by someone else is told who has it', take(g, 'Ada', 'Dan').refused, 'Cy');
+is('exactly one cover says who has it', Object.values(g.covers).filter((c) => !isSuperseded(g.covers, c)).map((c) => c.name), ['Cy']);
+/* saving the session in between writes the person covering into the plan */
+const save = (s) => ({ ...s, leads: withPrayerCovers(s).leads });
+g = take(save(take(rota(undefined), 'Ada', 'Ben')), 'Ben', 'Ada'); is('cover, edit, cover back', who(g), 'Ada,Zoe');
+g = take(save(take(take(rota(undefined), 'Ada', 'Ben'), 'Ben', 'Cy')), 'Cy', 'Ben'); is('two covers, edit, back to the first of them', who(g), 'Ben,Zoe');
+/* many random evenings: whoever took it last always has it */
+const people = ['Ada', 'Ben', 'Cy', 'Dan'];
+let wrong = 0;
+for (let n = 0; n < 20000; n++) {
+  let s = rota(undefined), has = 'Ada';
+  for (let step = 0; step < 6; step++) {
+    if (Math.random() < 0.3) { s = save(s); continue; }
+    const next = people.filter((x) => x !== has)[Math.floor(Math.random() * 3)];
+    s = take(s, has, next, Math.floor(Math.random() * 5)); // phones with clocks that disagree
+    has = next;
+    if (withPrayerCovers(s).leads[0].name !== has) { wrong++; break; }
+  }
+}
+is('20,000 random evenings', wrong, 0);
+/* two leads of one event item */
+const both = { ...covers('it', ['Ada', 'Cy'], ['Ben', 'Ada']) };
+is('Cy covers Ada, then Ada takes Ben\'s part', withCover('Ada, Ben', both, D, 'it'), 'Cy, Ada');
+/* someone put on the slot since, by hand */
+is('undo leaves a person named since alone', undoOnRota(rota(covers(slot, ['Ada', 'Ben']), ['Dan', 'Zoe']), ada), {});
+is('a session moved to another day has nobody covering', holderOf({ ...rota(undefined), date: '2027-01-09' }, { date: D, itemId: slot }), '');
 process.exit(bad);

@@ -3,18 +3,19 @@ import { watchDoc, watchCol, watchGroup } from './db.js';
 import { withPrayerCovers, addDays, today } from './util.js';
 
 /**
- * Live document. Returns [data, loaded, sure]. `sure` is false when there is no data only because this phone
+ * Live document. Returns [data, loaded, sure, latest]. `sure` is false when there is no data only because this phone
  * has not downloaded it yet: never let someone edit an "empty" record then, or the real one is overwritten.
+ * `latest` is false while this is only the phone's saved copy, which may be older than what others have done since.
  */
 export function useDoc(path) {
   const [s, setS] = useState({ d: null, ok: false, sure: false, path });
   useEffect(() => {
-    if (!path) { setS({ d: null, ok: true, sure: true, path }); return; }
+    if (!path) { setS({ d: null, ok: true, sure: true, latest: true, path }); return; }
     setS({ d: null, ok: false, sure: false, path });
-    return watchDoc(path, (d, info) => setS({ d, ok: true, sure: !(info && info.unsure), path }));
+    return watchDoc(path, (d, info) => setS({ d, ok: true, sure: !(info && info.unsure), latest: !(info && info.fromCache), path }));
   }, [path]);
   /* on the first look at another record, the last one's data must not show under its name */
-  return s.path === path ? [s.d, s.ok, s.sure] : [null, false, false];
+  return s.path === path ? [s.d, s.ok, s.sure, !!s.latest] : [null, false, false, false];
 }
 
 /**

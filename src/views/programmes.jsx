@@ -111,11 +111,23 @@ const STAGES = {
   after: [['review', 'Review'], ['finance', 'Finance'], ['report', 'Report']]
 };
 
+/** True until the newest copy has arrived once for this record, for 8 seconds at most. */
+function useFirstWait(id, isLatest) {
+  const [done, setDone] = useState('');
+  useEffect(() => {
+    if (isLatest) { setDone(id); return; }
+    const h = setTimeout(() => setDone(id), 8000);
+    return () => clearTimeout(h);
+  }, [id, isLatest]);
+  return !isLatest && done !== id;
+}
+
 export function ProgrammeDetail({ id, q }) {
   const app = useApp();
   const { full, leader, settings } = app;
   const [prog, ok] = useDoc(P.prog(id));
-  const [priv, , privSure] = useDoc(full || leader ? P.priv(id) : null);
+  const [priv, , privSure, isLatest] = useDoc(full || leader ? P.priv(id) : null);
+  const isWaiting = useFirstWait(id, isLatest);
   const [tasks] = useCol(full || leader ? 'tasks' : null, [['programmeId', '==', id]]);
   const [notes] = useCol(full || leader ? P.notes(id) : null);
   if (!ok) return <p class="mute">Loading…</p>;
@@ -124,6 +136,10 @@ export function ProgrammeDetail({ id, q }) {
 
   /* The checklist, Day log and issues are not on this phone yet. Showing them as empty would let a tap overwrite the real ones. */
   if (!priv && !privSure) return <Empty title="Getting this event…">Its checklist and records are not on this phone yet. This needs a connection the first time.<div class="btns" style="justify-content:center"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
+
+  /* A tap on an old copy would undo what the other owner has done since, so on weak data the newest one is waited for. */
+  const isJustMade = Date.now() - (prog.createdAt || 0) < 60e3;
+  if (full && isWaiting && navigator.onLine && !isJustMade) return <p class="mute">Getting the latest…</p>;
 
   const type = settings.types.find((t) => t.id === prog.typeId);
   /* Series days now live in the Plan. The old tab only appears while an older series list has not been moved over yet. */
@@ -148,6 +164,7 @@ export function ProgrammeDetail({ id, q }) {
         <Seg className="stage" value={stage} onChange={(s) => nav(s)} options={[['before', 'Before'], ['during', 'During'], ['after', 'After']]} />
         <Tabs value={tab} onChange={(t) => nav(stage, t)} options={tabs} />
       </div>
+      {full && !isLatest && !isJustMade && <div class="note noprint">This may not be the latest. If someone else is working on this event too, wait for a connection before you change anything.</div>}
       {tab === 'details' && <Details {...props} />}
       {tab === 'checklist' && <Checklist {...props} />}
       {tab === 'tasks' && <ProgTasks {...props} />}

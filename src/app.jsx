@@ -190,8 +190,10 @@ function Shell({ user, member }) {
   const repeatDue = recentT.filter((x) => x.status === 'done' && x.repeat && !x.nextId);
   useEffect(() => {
     if (!full) return;
-    repeatDue.forEach((x) => {
-      const n = nextRepeat(x, today());
+    repeatDue.forEach(async (x) => {
+      /* the other owner's phone may have made it already, so ask the server first */
+      const newest = await getFresh(P.task(x.id)).catch(() => null);
+      const n = newest && newest.status === 'done' && !newest.nextId && nextRepeat(newest, today());
       if (n) batch([{ op: 'set', path: P.task(n.id), data: n.data }, { op: 'patch', path: P.task(x.id), data: { nextId: n.id } }]);
     });
   }, [full, repeatDue.map((x) => x.id).join()]);

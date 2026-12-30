@@ -150,12 +150,12 @@ async function firestoreEngine() {
       let last = '';
       return fs.onSnapshot(fs.doc(db, path), { includeMetadataChanges: true }, (d) => {
         const data = d.exists() ? { id: d.id, ...d.data() } : null;
-        const unsure = !data && d.metadata.fromCache;
-        const now = data ? JSON.stringify(data) : 'none' + unsure;
+        const { fromCache } = d.metadata;
+        const now = JSON.stringify([data, fromCache]);
         if (now === last) return;
         last = now;
-        cb(data, { unsure });
-      }, (e) => { reportError(e, 'Reading ' + path); cb(null, { unsure: true, error: e }); });
+        cb(data, { unsure: !data && fromCache, fromCache });
+      }, (e) => { reportError(e, 'Reading ' + path); cb(null, { unsure: true, fromCache: true, error: e }); });
     },
     watchCol(col, filters, cb, needAll) {
       const fail = (e) => { reportError(e, 'Reading ' + col); cb([], { unsure: true, error: e }); };
@@ -215,9 +215,10 @@ async function firestoreEngine() {
 export async function initDb() {
   if (engine) return engine;
   engine = DEMO ? localEngine() : await firestoreEngine();
-  if (engine.unsent) track(engine.unsent(), 'Saving'); // so "Synced" is never shown while something still waits
   return engine;
 }
+/** Counts changes left from last time, so "Synced" is never shown while they wait. Each person has their own queue, so ask after sign-in. */
+export const countUnsent = () => { if (engine.unsent) track(engine.unsent(), 'Saving'); };
 export const getEngine = () => engine;
 
 // Public API. Writes never block the screen: they apply locally at once and sync in the background.
@@ -227,10 +228,10 @@ export const getEngine = () => engine;
 */
 const open = new Map(); // path -> the screens showing it
 export const watchDoc = (p, cb) => {
-  const screen = { data: null, cb };
+  const screen = { data: null, info: {}, cb };
   if (!open.has(p)) open.set(p, new Set());
   open.get(p).add(screen);
-  const stop = engine.watchDoc(p, (d, info) => { screen.data = d; cb(d, info); });
+  const stop = engine.watchDoc(p, (d, info) => { screen.data = d; screen.info = info || {}; cb(d, info); });
   return () => { open.get(p).delete(screen); stop(); };
 };
 const deepMerge = (a, b) => {
@@ -244,7 +245,7 @@ const showNow = (p, change) => (open.get(p) || []).forEach((screen) => {
   const next = clone(screen.data);
   change(next);
   screen.data = next;
-  screen.cb(next, {});
+  screen.cb(next, screen.info);
 });
 export const watchCol = (c, f, cb, needAll) => engine.watchCol(c, f || [], cb, needAll);
 export const watchGroup = (n, f, cb) => engine.watchGroup(n, f || [], cb);

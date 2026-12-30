@@ -7,8 +7,13 @@ import { lower, clean, teamPeople, isMeIn, splitNames, nameTokens, titlesIn } fr
 export function people(settings, members) {
   const out = [];
   const byKey = new Map();
+  /* a Teams contact saved without an email is the one member with exactly that name, not a second person */
+  const memberCalled = (name) => {
+    const same = members.filter((m) => lower(m.name) === lower(name));
+    return same.length === 1 ? lower(same[0].email) : '';
+  };
   const add = (name, email, phone, teamId, tag) => {
-    const key = lower(email) || lower(name);
+    const key = lower(email) || memberCalled(name) || lower(name);
     if (!key) return;
     const known = byKey.get(key);
     if (known) {
@@ -46,10 +51,11 @@ export function personFor(name, email, everyone) {
 }
 
 /**
- * Is this session (or lead slot) mine? By email when it has one or when the name means one known person;
- * a name nobody can settle still shows to everyone it fits, so nothing goes unseen.
+ * Is this session (or lead slot) mine? A slot saved with an email belongs to that person only. Without one, it goes by the name
+ * when that means one known person; a name nobody can settle still shows to everyone it fits, so nothing goes unseen.
  */
 export function isMySession(session, email, names, everyone) {
+  if (session.email) return lower(session.email) === lower(email);
   const person = personFor(session.who, session.email, everyone);
   if (person && person.email) return person.email === email;
   return isMeIn(session.who, names);

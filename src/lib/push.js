@@ -128,13 +128,13 @@ export async function turnOnAlerts(user) {
 
 export const turnOffAlerts = () => inTurn(turnOff);
 async function turnOff() {
+  delDoc(tokenPath(deviceId())); // first: on weak data the next step can take longer than signing out waits
   try {
     const { m, messaging: msg } = await messaging();
     await m.deleteToken(msg);
   } catch (e) {
-    /* already gone; the saved token is removed below either way */
+    /* already gone; the robot stops either way, because the saved token is removed */
   }
-  delDoc(tokenPath(deviceId()));
   store.del(ON_KEY);
 }
 

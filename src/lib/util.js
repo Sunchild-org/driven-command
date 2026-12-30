@@ -299,11 +299,14 @@ export const undoOnRota = (s, key) => {
   return { leads: s.leads.map((l, i) => (i === at ? { ...l, name: cover.from, email: cover.fromEmail || '' } : l)) };
 };
 
+/** The lead's slot a cover is about. */
+export const slotOf = (s, cover) => (s.leads || []).find((x, i) => cover.itemId === s.id + slotId(x, i) || cover.itemId === s.id + 'l' + i);
+
 /** Who has the slot a cover is about, on a session with its covers applied. '' when the slot or the day is gone. */
 export const holderOf = (s, cover) => {
   if (s.date !== cover.date) return '';
   if (cover.itemId === s.id + 'host') return s.host || '';
-  const l = (s.leads || []).find((x, i) => cover.itemId === s.id + slotId(x, i) || cover.itemId === s.id + 'l' + i);
+  const l = slotOf(s, cover);
   return l ? l.name : '';
 };
 

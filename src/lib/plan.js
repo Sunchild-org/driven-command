@@ -34,14 +34,17 @@ export function prayerItems(sessions, date) {
  * An item with no time stays after the one it follows.
  */
 export function inOrder(items) {
-  let day = 0, before = null, at = -1;
+  let day = 0, before = null, at = -1, overnightEnd = null;
   const placed = items.map((r, i) => {
     const m = toMin(r.time);
     if (m != null) {
-      if (before != null && before - m > 720) day += 1440;
+      const followsNight = overnightEnd != null && m >= overnightEnd && m < before; // 18:00 to 06:00, then 06:00
+      if (before != null && (before - m > 720 || followsNight)) day += 1440;
       else if (before != null && m - before > 720 && day) day -= 1440;
       before = m;
       at = m + day;
+      const end = toMin(r.end);
+      overnightEnd = end != null && end < m ? end : null;
     }
     return { r, i, at };
   });
@@ -108,6 +111,13 @@ export function patchSession(days, date, itemId, patch) {
 
 /* ---- changing the order of a day while it runs ---- */
 
+/** The order set in "Adjust today". Prayer from the rota is never frozen in it: whoever has the slot now, at its time now, is shown. */
+function ownOrder(prog, saved, date) {
+  const items = saved.filter((r) => clean(r.item));
+  const isRotaLoaded = !!prog.linkedPrayer && prog.linkedReady !== false;
+  return inOrder(isRotaLoaded ? [...items.filter((r) => !r.prayer), ...prayerItems(prog.linkedPrayer, date)] : items);
+}
+
 /** Today's list: the plan, unless Live mode has adjusted it for today. */
 export function todayItems(prog, priv, date) {
   const p = planFor(prog, priv, date);
@@ -116,7 +126,7 @@ export function todayItems(prog, priv, date) {
   if (!lv) return { ...p, adjusted: false };
   /* "Led by someone else" alone does not freeze the order: the plan is still followed, with the new name on that item */
   const isOwnOrder = Array.isArray(lv.items) && lv.adjusted !== false;
-  const items = isOwnOrder ? inOrder(lv.items.filter((r) => clean(r.item))) : p.items;
+  const items = isOwnOrder ? ownOrder(prog, lv.items, date) : p.items;
   return { ...p, adjusted: isOwnOrder, items: items.map((r) => ({ ...r, who: withCover((lv.who && lv.who[r.id]) || r.who, prog.covers, date, r.id) })) };
 }
 
@@ -282,8 +292,8 @@ export const FINISH_GRACE = 30; // minutes after the expected end before the day
  */
 export function expectedEnd(items, live) {
   const mins = clockMins(items);
-  const li = items.length - 1;
-  if (li < 0 || mins[li] == null) return null;
+  const li = mins.findLastIndex((m) => m != null); // "Closing" with no time at the end says nothing about when the day ends
+  if (li < 0) return null;
   const last = items[li];
   const len = toMin(last.end) != null ? (toMin(last.end) - toMin(last.time) + 1440) % 1440 : 60;
   const started = (live && live.started) || {};

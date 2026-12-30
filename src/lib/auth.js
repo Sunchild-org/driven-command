@@ -1,6 +1,6 @@
 // Google sign-in. In demo mode a pretend user is used and the role can be switched to preview each view.
 import { DEMO } from '../config.js';
-import { getEngine } from './db.js';
+import { getEngine, countUnsent } from './db.js';
 
 let authMod = null, auth = null;
 const subs = new Set();
@@ -29,7 +29,7 @@ export async function initAuth() {
   const release = capGoogleChecks();
   authMod.onAuthStateChanged(auth, (u) => {
     release();
-    if (u) remember('1');
+    if (u) { if (!current) countUnsent(); remember('1'); }
     else if (known) { remember(''); location.reload(); return; } // signed out elsewhere: start again, ready for the pop-up
     current = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), displayName: u.displayName || '', photo: u.photoURL || '' } : null;
     subs.forEach((f) => f(current));

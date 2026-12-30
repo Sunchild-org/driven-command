@@ -6,7 +6,7 @@ import { uid, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
 import { PersonText } from './person.jsx';
 import { settleNames } from '../lib/people.js';
-import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom, finishState } from '../lib/plan.js';
+import { followPlan, todayItems, planFor, clockMins, clockIndex, liveDate, minutesOn, ensureDay, patchSession, swapNext, shiftFrom, finishState, inOrder } from '../lib/plan.js';
 
 /*
   Live mode: the run order as a clock, for use on the day.
@@ -28,6 +28,9 @@ const clock = (secs) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return (h ? h + ':' + pad(m) : m) + ':' + pad(x);
 };
+
+/** Minutes from one clock time to another, the short way round: 23:50 to 00:10 is 20, 11:40 to 10:30 is -70. */
+const signedDiff = (from, to) => ((toMin(to) - toMin(from) + 720 + 1440) % 1440) - 720;
 
 /** Only what is different, as { 'live.started.i1': '17:02' }. Start times and leaders go one by one; everything else as a whole. */
 const partsOf = (name, next, old) => {
@@ -70,10 +73,10 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const p = saveLiveParts(prog.id, { ...parts, ...(days ? { days } : {}), ...(extra || {}) });
     /* share the running order with directors: only when something differs from the plan or has started */
     const base = planFor(prog, priv, t).items;
-    const cur = Array.isArray(next.items) ? next.items : base;
+    const cur = Array.isArray(next.items) ? inOrder(next.items) : base;
     const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
     const differs = JSON.stringify(withWho) !== JSON.stringify(base);
-    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, who: next.who || {}, adjusted: Array.isArray(next.items), items: differs ? withWho : null };
+    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, who: next.who || {}, adjusted: Array.isArray(next.items), items: differs ? withWho.filter((r) => !r.prayer) : null }; // prayer comes from the rota, on every phone
     if (isRunning && prog.board && prog.board.date === t) saveBoardParts(prog.id, partsOf('board', board, prog.board));
     else saveBoard(prog.id, board);
     return p;
@@ -143,24 +146,21 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
   /* The item the big button starts: the one running now if nobody has tapped it yet, else the next one (-1 when everything has started). */
   const ti = now_ && !live.started[now_.id] ? cur : next ? cur + 1 : -1;
-  const startNext = () => {
-    if (performance.now() - lastTap.current < 2000) return;
-    lastTap.current = performance.now();
-    startAt(nowHM());
-  };
+  const startNext = () => startAt(nowHM());
   const startOnTime = () => {
     if (!items[ti] || toMin(items[ti].time) == null) { toast('This item has no planned time.', true); return; }
     startAt(items[ti].time);
   };
   const startAt = (at) => {
-    if (readOnly) return;
-    if (ti < 0) return;
+    if (readOnly || ti < 0 || performance.now() - lastTap.current < 2000) return;
+    lastTap.current = performance.now();
     const target = items[ti];
     save({ started: { ...live.started, [target.id]: at } }, withLog((d) => endBefore(patchSession(d, t, target.id, { as: at, who: whoOf(target), est: false, skip: false }), ti, at)));
   };
   /*
     End the day now. Items planned for after this moment did not run: they are marked skipped, with no made-up times.
-    Items whose time has passed but nobody tapped are taken to have run as planned, and marked assumed.
+    Items whose time has passed but nobody tapped are taken to have run as planned, and marked assumed. When the last tapped
+    item began after their planned time, they cannot have: those get no times at all.
     The item that was on gets this moment as its end.
   */
   const endNow = (at) => {
@@ -170,14 +170,22 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const mins = clockMins(items);
     const lastOn = Math.max(cur, clockIndex(items, endMin));
     const rest = items.filter((r, i) => i > lastOn && !live.started[r.id]);
+    const tappedLate = cur >= 0 && live.started[now_.id] && mins[cur] != null ? signedDiff(now_.time, live.started[now_.id]) : 0;
+    const began = cur >= 0 && mins[cur] != null ? mins[cur] + tappedLate : null; // when the item on now really began
+    const couldRun = (i) => i === cur || mins[i] == null || began == null || mins[i] > began;
+    const ran = items.map((r, i) => i).filter((i) => i >= cur && i <= lastOn && i >= 0 && couldRun(i));
+    const lastRan = ran[ran.length - 1];
     save({ ended: endAt, skipped: Object.fromEntries(rest.map((r) => [r.id, true])), keepUntil: null }, withLog((d) => {
       let out = d;
       items.forEach((r, i) => {
         if (i < cur || i > lastOn) return;
+        if (!couldRun(i)) { out = patchSession(out, t, r.id, { as: '', ae: '', est: false, estEnd: false, skip: false }); return; }
         const tapped = !!live.started[r.id];
-        const end = i === lastOn ? endAt : r.end || (items[i + 1] && items[i + 1].time) || '';
+        const after = items[ran[ran.indexOf(i) + 1]];
+        const isLate = i === cur && tapped && r.end && signedDiff(live.started[r.id], r.end) <= 0; // it began after its planned end
+        const end = i === lastRan ? endAt : (!isLate && r.end) || (after && after.time) || '';
         const begin = tapped ? {} : { as: mins[i] == null ? '' : r.time, est: mins[i] != null };
-        out = patchSession(out, t, r.id, { ...begin, ae: end, estEnd: i !== lastOn, skip: false });
+        out = patchSession(out, t, r.id, { ...begin, ae: end, estEnd: i !== lastRan, skip: false });
       });
       rest.forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false, estEnd: false }); });
       return out;

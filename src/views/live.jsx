@@ -373,7 +373,7 @@ function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose
           </div>
           {edit === i && !locked(i) && (
             <div style="margin-top:8px">
-              <div class="row"><div style="width:146px;flex:none"><Text type="time" value={r.time} onSave={(v) => patch(i, { time: v })} /></div><span class="small mute">to</span><div style="width:146px;flex:none"><Text type="time" value={r.end} onSave={(v) => patch(i, { end: v })} /></div></div>
+              <div class="row"><div class="timebox"><Text type="time" value={r.time} onSave={(v) => patch(i, { time: v })} /></div><span class="small mute">to</span><div class="timebox"><Text type="time" value={r.end} onSave={(v) => patch(i, { end: v })} /></div></div>
               <div style="margin-top:6px"><Text value={r.item} onSave={(v) => patch(i, { item: v })} /></div>
               <div style="margin-top:6px"><PersonText value={r.who} placeholder="Who leads it" onSave={(v) => patch(i, { who: v })} /></div>
             </div>

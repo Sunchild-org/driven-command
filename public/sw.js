@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
       /* signal but no working data: after 4 seconds the saved copy opens, and the new one is kept for next time */
       event.waitUntil(fresh.catch(() => {}));
       const slow = new Promise((done) => setTimeout(() => done(saved), 4000));
-      return Promise.race([fresh.catch(() => saved), slow]);
+      return Promise.race([fresh.then((res) => (res && res.ok ? res : saved)).catch(() => saved), slow]);
     })());
     return;
   }

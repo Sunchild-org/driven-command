@@ -153,15 +153,15 @@ function MyTaskSheet({ t, mode: startMode, onClose }) {
         <div>
           <textarea rows="3" placeholder="What's in the way? What do you need?" value={flag} onInput={(e) => setFlag(e.target.value)} />
           <div class="btns">
-            <button class="btn pri" onClick={() => { if (!clean(flag)) return; flagTask(t.id, clean(flag), email); markTask(t.id, 'blocked', email); toast('Problem sent to Operations'); setMode(''); setFlag(''); }}>Send to Operations</button>
-            {t.flag && t.flag.open && <button class="btn" onClick={() => { flagTask(t.id, '', email); toast('Problem cleared'); setMode(''); }}>It's sorted now</button>}
+            <button class="btn pri" onClick={() => { if (!clean(flag)) { toast('Say what is wrong first.', true); return; } flagTask(t.id, clean(flag), email); markTask(t.id, 'blocked', email); toast('Problem sent to Operations'); setMode(''); setFlag(''); }}>Send to Operations</button>
+            {t.flag && t.flag.open && <button class="btn" onClick={() => { flagTask(t.id, '', email); if (t.status === 'blocked') markTask(t.id, 'doing', email); toast('Problem cleared'); setMode(''); }}>It's sorted now</button>}
           </div>
         </div>
       )}
       {mode === 'note' && (
         <div>
           <textarea rows="3" placeholder="An update for Operations" value={note} onInput={(e) => setNote(e.target.value)} />
-          <button class="btn pri" style="margin-top:8px" onClick={() => { if (!clean(note)) return; noteTask(t, clean(note), email); toast('Note added'); setMode(''); setNote(''); }}>Add note</button>
+          <button class="btn pri" style="margin-top:8px" onClick={() => { if (!clean(note)) { toast('Type the note first.', true); return; } noteTask(t, clean(note), email); toast('Note added'); setMode(''); setNote(''); }}>Add note</button>
         </div>
       )}
     </Sheet>

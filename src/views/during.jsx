@@ -22,9 +22,9 @@ function ItemsEditor({ items, onSave }) {
       {items.map((r, i) => (
         <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
           <div class="row">
-            <div style="width:116px;flex:none"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
+            <div class="timebox"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
             <span class="small mute">to</span>
-            <div style="width:116px;flex:none"><Text type="time" value={r.end} onSave={(v) => onSave(arr.set(items, i, { end: v }))} /></div>
+            <div class="timebox"><Text type="time" value={r.end} onSave={(v) => onSave(arr.set(items, i, { end: v }))} /></div>
           </div>
           <div style="margin-top:6px"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           <div class="row" style="margin-top:6px">
@@ -594,7 +594,7 @@ export function Issues({ prog, priv, readOnly, tasks = [] }) {
       {!readOnly && (
         <div class="row" style="margin:10px 0">
           <input value={adding} placeholder="What went wrong?" onInput={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && clean(adding)) { save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); } }} />
-          <button class="btn pri" onClick={() => { if (!clean(adding)) return; save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); }}>Log</button>
+          <button class="btn pri" onClick={() => { if (!clean(adding)) { toast('Type what went wrong first.', true); return; } save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); }}>Log</button>
         </div>
       )}
       {!list.length && <Empty title="No issues logged">Hopefully it stays that way.</Empty>}

@@ -133,7 +133,7 @@ function PickSessions({ sessions, ok, range: rg, setRange, onDone }) {
   return (
     <div class="card" style="margin-top:12px">
       <div class="row"><b class="grow">Select sessions</b><button class="lnk" onClick={onDone}>Done</button></div>
-      <div class="g2" style="margin-top:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+      <div class="g2" style="margin-top:8px">
         <Text label="From" type="date" value={rg.from} onSave={(v) => v && setRange({ ...rg, from: v, to: rg.to < v ? v : rg.to })} />
         <Text label="To" type="date" value={rg.to} onSave={(v) => v && setRange({ ...rg, to: v })} />
       </div>

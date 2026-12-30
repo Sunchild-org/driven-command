@@ -65,10 +65,10 @@ export function Review({ prog, priv, notes, tasks, readOnly }) {
         <h3>Ratings (1 to {max})</h3>
         <div class="card" style="padding:4px 14px">
           {settings.reviewAreas.map((a) => (
-            <div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
-              <span class="grow small">{a.name}</span>
-              <span class="row" style="gap:4px">{Array.from({ length: max }, (_, i) => i + 1).map((n) => (
-                <button class={'chip' + (+ratings[a.id] === n ? ' on' : '')} style="min-width:36px;justify-content:center;padding:6px" onClick={() => { if (!rv.ratingMax) s('ratingMax')(max); s('ratings.' + a.id)(+ratings[a.id] === n ? 0 : n); }} aria-label={a.name + ' ' + n}>{n}</button>
+            <div class="rating">
+              <span class="name">{a.name}</span>
+              <span class="scores">{Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+                <button class={'chip' + (+ratings[a.id] === n ? ' on' : '')} onClick={() => { if (!rv.ratingMax) s('ratingMax')(max); s('ratings.' + a.id)(+ratings[a.id] === n ? 0 : n); }} aria-label={a.name + ' ' + n}>{n}</button>
               ))}</span>
             </div>
           ))}

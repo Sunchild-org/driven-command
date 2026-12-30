@@ -14,12 +14,20 @@ const CACHE = 'dc-app-v4';
 const PAGE = './index.html';
 const ALERTS = 'dc-alerts'; // holds one note: when this phone last got an alert (read by src/lib/push.js)
 
+/** Keep a page only once the files it needs are on the phone too, so the saved copy always opens. */
+async function keepPage(cache, res) {
+  const html = await res.clone().text();
+  const files = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  await Promise.all(files.map(async (u) => (await cache.match(u)) || cache.add(u)));
+  await cache.put(PAGE, res);
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     const res = await fetch(PAGE, { cache: 'reload' });
     const html = await res.clone().text();
-    await cache.put(PAGE, res);
+    await keepPage(cache, res);
     const files = [...html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)].map((m) => m[1]).filter((u) => !u.endsWith('index.html'));
     files.push('./logo.png', './anchor.png'); // used by the app itself, not listed in index.html
     await Promise.all(files.map((u) => cache.add(u).catch(() => {})));
@@ -40,17 +48,22 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  if (req.cache === 'no-store') return; // the app asking whether a newer version is out: always from the site
 
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      try {
-        const res = await fetch(req);
-        if (res && res.ok) cache.put(PAGE, res.clone());
+      const isApp = url.href.split(/[?#]/)[0].replace(/index\.html$/, '') === self.registration.scope;
+      const saved = isApp ? await cache.match(PAGE) : null;
+      const fresh = fetch(req).then((res) => {
+        if (isApp && res && res.ok) event.waitUntil(keepPage(cache, res.clone()).catch(() => {}));
         return res;
-      } catch (e) {
-        return (await cache.match(PAGE)) || Response.error();
-      }
+      });
+      if (!saved) return fresh.catch(() => Response.error());
+      /* signal but no working data: after 4 seconds the saved copy opens, and the new one is kept for next time */
+      event.waitUntil(fresh.catch(() => {}));
+      const slow = new Promise((done) => setTimeout(() => done(saved), 4000));
+      return Promise.race([fresh.then((res) => (res && res.ok ? res : saved)).catch(() => saved), slow]);
     })());
     return;
   }
@@ -119,7 +132,12 @@ self.addEventListener('notificationclick', (event) => {
     const app = open.find((c) => c.url.startsWith(self.registration.scope));
     if (app) {
       await app.focus();
-      return app.navigate ? app.navigate(target) : null;
+      try {
+        if (app.navigate) return await app.navigate(target);
+      } catch (e) {
+        /* some iPhones refuse to move an open app: open the page itself instead */
+      }
+      return self.clients.openWindow(target);
     }
     return self.clients.openWindow(target);
   })());

@@ -608,7 +608,7 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .lead-row:first-child { border-top: 0; }
 .lead-row .num { width: 26px; height: 26px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; font-size: 0.74rem; font-weight: 600; color: var(--mute); }
 .lead-row .times { display: flex; gap: 6px; }
-.lead-row .times input { width: 92px; padding: 8px; min-height: 40px; }
+.lead-row .times input { flex: 1 1 0; width: auto; min-width: 0; max-width: 150px; padding: 8px; min-height: 40px; }
 .lead-row input.nm { padding: 8px 10px; min-height: 40px; }
 @media (max-width: 480px) {
   .lead-row { grid-template-columns: 26px 1fr; }
@@ -918,4 +918,46 @@ body.just-closed .nav,
 body.just-closed main,
 body.just-closed .fab {
   pointer-events: none;
+}
+
+/* time boxes: wide enough for "12:15 PM" and the clock on every phone */
+.timebox {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 150px;
+}
+.timebox input {
+  padding: 11px 8px;
+}
+@media (max-width: 379px) {
+  .timebox input::-webkit-calendar-picker-indicator,
+  .lead-row .times input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+/* a very long word or name breaks instead of widening the page */
+.grow,
+.sec h2,
+.snotice b,
+.nowbig,
+.evcard .nm,
+.card .n,
+.which .chip {
+  overflow-wrap: anywhere;
+}
+.sec h2,
+.which .chip {
+  min-width: 0;
+  white-space: normal;
+}
+
+/* the report on a phone: a wide table scrolls inside its own section */
+@media screen {
+  .r-sec {
+    overflow-x: auto;
+  }
+  .r-sec table {
+    overflow-wrap: normal;
+  }
 }

@@ -109,7 +109,7 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
         <Select label="Status" value={t.status} onSave={(v) => up({ status: v })} options={TASK_STATUS} />
         <Select label="Repeats" value={t.repeat || ''} onSave={(v) => up({ repeat: v })} options={REPEATS} />
       </div>
-      {t.repeat && <p class="small mute" style="margin:-4px 0 10px">When it is marked done, the next one is made with the next deadline{t.deadline ? '' : ' (counted from the day it is done, since there is no deadline)'}. It appears once you or the co-owner open the app. To stop, set this to Does not repeat.</p>}
+      {t.repeat && <p class="small mute" style="margin:-4px 0 10px">When it is marked done, the next one is made with the next deadline{t.deadline ? '' : ' (counted from the day it is done, since there is no deadline)'}. It appears once you or the co-owner open the app. To stop, set this to Never.</p>}
       {!isNew && t.flag && t.flag.open && (
         <div class="warn err">
           <b>Problem flagged</b>{t.flag.by ? ' by ' + nameOf(t.flag.by) : ''}<div>{t.flag.text}</div>

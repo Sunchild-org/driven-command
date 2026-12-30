@@ -602,7 +602,7 @@ function PlanSessions({ progs, onClose }) {
   const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
   const make = () => {
     setBusy(true); // a second tap must not make a second set
-    const list = rows.map((r) => {
+    const made = rows.map((r) => {
       let leads = r.leads.map((l) => ({ id: uid(), ...nameToSave(l.name, everyone), start: l.start, end: l.end }));
       if (leads.length === 1 && !leads[0].start) leads = [{ ...leads[0], start: f.start, end: f.end }];
       const who = (typed) => (clean(typed) ? nameToSave(clean(typed), everyone).name : '');
@@ -610,8 +610,8 @@ function PlanSessions({ progs, onClose }) {
       if (f.split && leads.length > 1 && leads.every((l) => !l.start)) s.leads = splitEvenly(s);
       return s;
     });
-    addSessions(list);
-    toast(plural(list.length, 'session') + ' added to the rota');
+    addSessions(made);
+    toast(plural(made.length, 'session') + ' added to the rota');
     onClose();
   };
   const W = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

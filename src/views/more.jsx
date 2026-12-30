@@ -19,7 +19,7 @@ export function More() {
     <div>
       <h1>More</h1>
       <div class="list" style="margin-top:12px">{items.map(([k, l, d, ic]) => (
-        <a class="li" href={'#/' + k}><span style="color:var(--gold)"><Icon n={ic} /></span><span class="grow"><span class="t">{l}</span><div class="s">{d}</div></span><span class="chev"><Icon n="chev" /></span></a>
+        <a class="li" href={'#/' + k}><span style="color:var(--gold-ink)"><Icon n={ic} /></span><span class="grow"><span class="t">{l}</span><div class="s">{d}</div></span><span class="chev"><Icon n="chev" /></span></a>
       ))}</div>
     </div>
   );

@@ -85,8 +85,8 @@ export function AllTasks() {
         const who = by === 'person' && full && openN ? taskContact(ts[0], settings, members) : null;
         return (
           <div>
-            <div class="sec"><h2 style="font-size:1.02rem">{k}</h2><span class="count">{filter === 'done' ? plural(ts.length, 'task') : openN + ' open'}</span><span class="sp" />
-              {who && <button class="btn sm wa" onClick={() => sendBundle({ name: who.name || k, phone: who.phone }, ts.filter((x) => x.status !== 'done'))}><Icon n="wa" />Send all</button>}
+            <div class="sec"><h2 style="font-size:1.02rem">{k}</h2><span class="count">{filter === 'done' ? plural(ts.length, 'task') : openN + ' open'}</span>
+              {who && <button class="btn sm wa" onClick={() => sendBundle({ name: who.name || k, phone: who.phone }, ts.filter((x) => x.status !== 'done'))}><Icon n="wa" />Send all</button>}<span class="sp" />{/* on the left, clear of the + button */}
             </div>
             <TaskList tasks={ts} showEvent={by !== 'event'} onOpen={tap} track />
           </div>

@@ -30,7 +30,7 @@ export function syncPlan(doneTasks, privs) {
 }
 
 /* ---------- repeating tasks ---------- */
-export const REPEATS = [['', 'Does not repeat'], ['weekly', 'Every week'], ['2weeks', 'Every 2 weeks'], ['monthly', 'Every month']];
+export const REPEATS = [['', 'Never'], ['weekly', 'Every week'], ['2weeks', 'Every 2 weeks'], ['monthly', 'Every month']];
 export const repeatLabel = (r) => ({ weekly: 'Weekly', '2weeks': 'Every 2 weeks', monthly: 'Monthly' })[r] || '';
 
 const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');

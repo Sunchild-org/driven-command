@@ -23,7 +23,7 @@ async def main():
         await pg.goto(f'http://localhost:4173/?demo#/programmes/{pid}?s=during&t=live'); await pg.wait_for_timeout(1200)
         end=pg.get_by_role('button',name='End programme now')
         chk('"End programme now" is there while items are still to come', await end.count()==1)
-        await end.click(); await pg.get_by_role('button',name='Tap again: end now').click(); await pg.wait_for_timeout(800)
+        await end.click(); await pg.wait_for_timeout(600); await pg.get_by_role('button',name='Tap again: end now').click(); await pg.wait_for_timeout(800)
         body=await pg.inner_text('.live')
         chk('it says Ended 12:00', 'Ended 12:00' in body, body[:200])
         chk('the two items that did not run are marked Skipped', await pg.locator('.runrow .badge',has_text='Skipped').count()==2)

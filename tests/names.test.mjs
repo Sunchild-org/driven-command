@@ -23,4 +23,14 @@ const pc = withPrayerCovers(pr);
 t('a prayer lead cover swaps name and email, others stay', pc.leads[0].name === 'Chidi' && pc.leads[0].email === 'chidi@x.com' && pc.leads[1].name === 'Bisi');
 t('a prayer host cover swaps the host', pc.host === 'Ngozi');
 t('a prayer session without covers is unchanged', withPrayerCovers({ id: 's2', host: 'A', leads: [] }).host === 'A');
+/* what is saved when a name is typed: never someone else */
+const { nameToSave, settleNames } = await import('../src/lib/people.js');
+const one = (name, email = 'x@x.com') => [{ name, names: [name], email }];
+const saved = (typed, list) => { const r = nameToSave(typed, list); return r.name + '|' + r.email; };
+t('a short name becomes the full one', saved('Ada', one('Ada Obi')) === 'Ada Obi|x@x.com');
+t('a longer name is never shortened to a member', saved('Ada Bello', one('Ada')) === 'Ada Bello|');
+t('Mrs Ade is not Pst. Ade', saved('Mrs Ade', one('Pst. Ade')) === 'Mrs Ade|' && saved('Ade', one('Pst. Ade')) === 'Pst. Ade|x@x.com');
+t('Ade-Ojo is not Ade', saved('Ade-Ojo', one('Pst. Ade')) === 'Ade-Ojo|');
+t('accents do not cut a name to pieces', saved('Adéọlá', one('Bọ́lá Adé')) === 'Adéọlá|' && saved('Bola', one('Bọ́lá Adé')) === 'Bọ́lá Adé|x@x.com');
+t('a box keeps the longer name as typed', settleNames('Ada Bello', one('Ada')).text === 'Ada Bello');
 process.exit(bad ? 1 : 0);

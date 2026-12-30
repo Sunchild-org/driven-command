@@ -48,13 +48,13 @@ export const Icon = ({ n, size }) => (
 
 /* ---------- fields that save themselves ---------- */
 /** Text input bound to a stored value. Keeps local text while typing; saves after a pause and on blur. */
-export function Text({ label, value, onSave, type = 'text', placeholder, multiline, className, rows, inputMode, disabled, autoFocus, hint, list }) {
+export function Text({ label, value, onSave, type = 'text', placeholder, multiline, className, rows, inputMode, disabled, autoFocus, hint, list, style, 'aria-label': ariaLabel }) {
   const [v, setV] = useState(value == null ? '' : value);
   const focused = useRef(false);
   const save = useDebounced((x) => onSave && onSave(x), 600);
   useEffect(() => { if (!focused.current) setV(value == null ? '' : value); }, [value]);
   const props = {
-    value: v, placeholder, className, disabled, autoFocus, inputMode, list,
+    value: v, placeholder, className, disabled, autoFocus, inputMode, list, style, 'aria-label': ariaLabel,
     onInput: (e) => { setV(e.target.value); save(e.target.value); },
     onFocus: () => { focused.current = true; },
     onBlur: (e) => { focused.current = false; save.cancel(); if (String(e.target.value) !== String(value == null ? '' : value)) onSave && onSave(e.target.value); }
@@ -85,21 +85,39 @@ export const Toggle = ({ label, on, onChange, hint, disabled }) => (
   </div>
 );
 
-export const Seg = ({ value, options, onChange, className }) => (
-  <div class={'seg ' + (className || '')} role="tablist">
-    {options.map(([k, l]) => (
-      <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
-    ))}
-  </div>
-);
+/** A row of tabs that scrolls sideways: the chosen one is always brought into view. */
+function useChosenInView(value) {
+  const row = useRef(null);
+  useEffect(() => {
+    const on = row.current && row.current.querySelector('.on');
+    if (!on) return;
+    const { left, right } = on.getBoundingClientRect(), box = row.current.getBoundingClientRect();
+    if (left < box.left + 16 || right > box.right - 16) row.current.scrollLeft += left - box.left - (box.width - on.offsetWidth) / 2;
+  }, [value]);
+  return row;
+}
 
-export const Tabs = ({ value, options, onChange }) => (
-  <div class="tabs noprint" role="tablist">
-    {options.map(([k, l]) => (
-      <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
-    ))}
-  </div>
-);
+export function Seg({ value, options, onChange, className }) {
+  const row = useChosenInView(value);
+  return (
+    <div class={'seg ' + (className || '')} role="tablist" ref={row}>
+      {options.map(([k, l]) => (
+        <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Tabs({ value, options, onChange }) {
+  const row = useChosenInView(value);
+  return (
+    <div class="tabs noprint" role="tablist" ref={row}>
+      {options.map(([k, l]) => (
+        <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
 
 export const Empty = ({ title, children }) => (
   <div class="empty"><b>{title}</b>{children}</div>
@@ -109,14 +127,27 @@ export const Sec = ({ title, count, children }) => (
   <div class="sec"><h2>{title}</h2>{count != null && <span class="count">{count}</span>}<span class="sp" />{children}</div>
 );
 
+/* The page behind stays still while any sheet is open. Counted, because one sheet can open another. */
+let openSheets = 0;
+const holdPage = () => {
+  openSheets++;
+  document.body.style.overflow = 'hidden';
+  return () => {
+    openSheets--;
+    /* the second tap of a double tap must not land on whatever was under the sheet */
+    document.body.classList.add('just-closed');
+    setTimeout(() => document.body.classList.remove('just-closed'), 400);
+    if (!openSheets) document.body.style.overflow = '';
+  };
+};
+
 /** Bottom sheet modal. */
 export function Sheet({ title, onClose, children }) {
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
     addEventListener('keydown', k);
-    const o = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { removeEventListener('keydown', k); document.body.style.overflow = o; };
+    const release = holdPage();
+    return () => { removeEventListener('keydown', k); release(); };
   }, []);
   return (
     <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -132,9 +163,17 @@ export function Sheet({ title, onClose, children }) {
 /** A button that asks for a second tap instead of a blocking browser dialog. */
 export function Confirm({ children, onYes, className, confirmText }) {
   const [ask, setAsk] = useState(false);
+  const askedAt = useRef(0);
+  /* a double tap is one tap: the second must come after the question has been seen */
+  const tap = () => {
+    if (!ask) { askedAt.current = performance.now(); setAsk(true); return; }
+    if (performance.now() - askedAt.current < 500) return;
+    setAsk(false);
+    onYes();
+  };
   useEffect(() => { if (ask) { const t = setTimeout(() => setAsk(false), 4000); return () => clearTimeout(t); } }, [ask]);
   return (
-    <button type="button" class={(className || 'btn dng') + (ask ? ' pri' : '')} onClick={() => (ask ? (setAsk(false), onYes()) : setAsk(true))}>
+    <button type="button" class={(className || 'btn dng') + (ask ? ' pri' : '')} onClick={tap}>
       {ask ? confirmText || 'Tap again to confirm' : children}
     </button>
   );

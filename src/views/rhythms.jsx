@@ -1,13 +1,13 @@
-import { useState } from 'preact/hooks';
+import { useState, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, toast, arr, RowTools } from '../ui.jsx';
 import { useCol, usePrayers, go } from '../lib/hooks.js';
-import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, parseLeads, splitEvenly, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
-import { setDoc } from '../lib/db.js';
-import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, isMeIn } from '../lib/util.js';
-import { personFor, isMySession, settleNames } from '../lib/people.js';
+import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
+import { setDoc, DELETE } from '../lib/db.js';
+import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
+import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { PersonText } from './person.jsx';
-import { parseByDate, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
+import { parseByDate, parseList, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -39,7 +39,7 @@ export function Rhythms({ q }) {
   const dates = [...new Set(list.map((s) => s.date))];
   const isMine = (l) => isMySession({ who: l.name, email: l.email }, email, names, everyone);
   const series = progs.filter((p) => { const ty = settings.types.find((x) => x.id === p.typeId); return ty && ty.series && (p.end || p.start) >= addDays(t, -7); }).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-  const needs = (s) => !clean(s.host) || !(s.leads || []).length || leadGaps(s).length > 0;
+  const needs = (s) => !clean(s.host) || someUntimed(s) || !(s.leads || []).length || leadGaps(s).length > 0;
   const gaps = list.filter((s) => view !== 'past' && needs(s));
   const canOpen = full || techLead;
   const onSession = (s) => canOpen && setOpen(s);
@@ -116,7 +116,7 @@ export function Rhythms({ q }) {
       </>)}
       {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} newDate={open.date} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
       {plan && <PlanSessions progs={progs} onClose={() => setPlan(false)} />}
-      {mark && <MarkUnavailable full={full} onClose={() => setMark(false)} />}
+      {mark && <MarkUnavailable full={full} unav={unav} onClose={() => setMark(false)} />}
     </div>
   );
 }
@@ -129,11 +129,11 @@ function PickSessions({ sessions, ok, range: rg, setRange, onDone }) {
   const chosen = list.filter((s) => picked.has(s.id));
   const set = (ids, on) => { const n = new Set(picked); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); setPicked(n); };
   const W = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const del = async () => { await delSessions(chosen.map((s) => s.id)); toast(plural(chosen.length, 'session') + ' deleted'); setPicked(new Set()); };
+  const del = () => { delSessions(chosen.map((s) => s.id)); toast(plural(chosen.length, 'session') + ' deleted'); setPicked(new Set()); };
   return (
     <div class="card" style="margin-top:12px">
       <div class="row"><b class="grow">Select sessions</b><button class="lnk" onClick={onDone}>Done</button></div>
-      <div class="g2" style="margin-top:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+      <div class="g2" style="margin-top:8px">
         <Text label="From" type="date" value={rg.from} onSave={(v) => v && setRange({ ...rg, from: v, to: rg.to < v ? v : rg.to })} />
         <Text label="To" type="date" value={rg.to} onSave={(v) => v && setRange({ ...rg, to: v })} />
       </div>
@@ -151,7 +151,7 @@ function PickSessions({ sessions, ok, range: rg, setRange, onDone }) {
           </label>
         ))}</div>
       )}
-      <div class="btns" style="position:sticky;bottom:72px;background:var(--card);padding:8px 0">
+      <div class="btns" style="position:sticky;bottom:calc(var(--nav) + 14px + var(--safe-b));background:var(--card);padding:8px 0">
         <button class="btn pri" disabled={!chosen.length} onClick={() => setChange(true)}>Change {chosen.length || ''}</button>
         {chosen.length > 0 && <Confirm onYes={del} confirmText={'Tap again: delete ' + plural(chosen.length, 'session')}>Delete {chosen.length}</Confirm>}
       </div>
@@ -164,18 +164,19 @@ function PickSessions({ sessions, ok, range: rg, setRange, onDone }) {
 function ChangeSessions({ chosen, onClose }) {
   const [f, setF] = useState({ title: '', start: '', end: '', host: '', moderator: '', note: '', clearHost: false });
   const up = (v) => setF({ ...f, ...v });
-  const save = async () => {
+  const save = () => {
     const list = chosen.map((s) => {
       const d = {};
       if (clean(f.title)) d.title = clean(f.title);
       if (f.start || f.end) { d.start = f.start || s.start; d.end = f.end || s.end; d.leads = moveLeads(s, d.start, d.end); }
       if (f.clearHost) d.host = ''; else if (clean(f.host)) d.host = clean(f.host);
+      if ('host' in d) slotCovers(s, 'host').forEach(([k]) => { d['covers.' + k] = DELETE; }); // the new host is who you just named
       if (clean(f.moderator)) d.moderator = clean(f.moderator);
       if (clean(f.note)) d.note = clean(f.note);
       return { id: s.id, data: d };
     }).filter((x) => Object.keys(x.data).length);
     if (!list.length) { toast('Fill in what should change first.', true); return; }
-    await changeSessions(list);
+    changeSessions(list);
     toast(plural(list.length, 'session') + ' changed');
     onClose();
   };
@@ -188,7 +189,7 @@ function ChangeSessions({ chosen, onClose }) {
         <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
       </div>
       <div class="g2">
-        <PersonText label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
+        <PersonText check label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
         <PersonText label="Moderator" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Toggle label="Remove the host from these sessions" on={f.clearHost} onChange={(v) => up({ clearHost: v })} />
@@ -267,9 +268,10 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
           <div class="tl-session">
             <button class="tl-head" onClick={() => onOpen(s)} disabled={!canOpen}>
               <span class="grow"><b>{s.title || 'Prayer'}</b><span class="small mute" style="display:block">{span(s.start, s.end)}</span></span>
-              {clean(s.host) ? <span class="badge good">Host: {s.host}</span> : manage ? <span class="badge bad">No host</span> : null}
+              {!clean(s.host) && manage ? <span class="badge bad">No host</span> : null}
             </button>
-            {s.moderator && <div class="small mute" style="margin:0 0 6px 4px">Moderator: {s.moderator}</div>}
+            {clean(s.host) && <div class="tl-role"><span>Host</span>{s.host}</div>}
+            {s.moderator && <div class="tl-role"><span>Moderator</span>{s.moderator}</div>}
             <div class="tl">
               {timelineItems(s, leads, manage ? gp : []).map((it) => it.gap ? (
                 <div class="tl-item gap">
@@ -281,7 +283,7 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
                 const un = isUnavailable(l, s.date, unav);
                 return (
                   <div class={'tl-item' + (isMine(l) ? ' me' : '') + (un ? ' bad' : '')}>
-                    <span class="tl-time">{l.start ? hm(l.start) : hm(s.start)}</span>
+                    <span class="tl-time">{l.start ? hm(l.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
                     <span class="tl-body"><b>{l.name || 'Unnamed lead'}{isMine(l) ? ' (you)' : ''}</b>{l.start && l.end && <span class="small mute"> · {span(l.start, l.end)}</span>}{un && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</span>
                   </div>
                 );
@@ -317,26 +319,29 @@ function Unavailable({ unav, seeAll, full, email, onMark }) {
   );
 }
 
-function MarkUnavailable({ full, onClose }) {
+function MarkUnavailable({ full, unav, onClose }) {
   const { email, name, everyone: ppl } = useApp();
   const t = today();
-  const [f, setF] = useState({ who: email, from: addDays(t, 1), to: '', note: '' });
+  const [f, setF] = useState({ who: full ? '' : email, from: addDays(t, 1), to: '', note: '' });
   const up = (v) => setF({ ...f, ...v });
   const person = full ? ppl.find((p) => (p.email || p.name) === f.who) : null;
-  const save = async () => {
-    const to = f.to && f.to >= f.from ? f.to : f.from;
-    const dates = [];
-    for (let d = f.from; d <= to && dates.length < 31; d = addDays(d, 1)) dates.push(d);
+  const save = () => {
     if (!f.from) { toast('Pick a date first.', true); return; }
+    if (f.to && f.to < f.from) { toast('"Until" is before the first date. Check both.', true); return; }
+    const to = f.to || f.from;
+    if (daysBetween(f.from, to) > 92) { toast('That is more than 3 months. Mark it in shorter parts.', true); return; }
+    const dates = [];
+    for (let d = f.from; d <= to; d = addDays(d, 1)) dates.push(d);
     const who = full ? person || { name: clean(f.who), email: '' } : { name, email };
     if (!clean(who.name) && !who.email) { toast('Say who is unavailable.', true); return; }
-    await addUnavailable(dates.map((date) => ({ date, email: lower(who.email || ''), name: who.name || '', note: clean(f.note), by: email })));
+    const isNew = (date) => !isUnavailable(who, date, unav); // a date marked before is not listed twice
+    addUnavailable(dates.filter(isNew).map((date) => ({ date, email: lower(who.email || ''), name: who.name || '', note: clean(f.note), by: email })));
     toast(plural(dates.length, 'date') + ' marked unavailable');
     onClose();
   };
   return (
     <Sheet title={full ? 'Mark someone unavailable' : 'Mark dates you cannot serve'} onClose={onClose}>
-      {full && <Select label="Who" value={f.who === email ? '' : f.who} onSave={(v) => up({ who: v })} options={[['', 'Choose a person'], ...ppl.map((p) => [p.email || p.name, p.name])]} />}
+      {full && <Select label="Who" value={f.who} onSave={(v) => up({ who: v })} options={[['', 'Choose a person'], ...ppl.map((p) => [p.email || p.name, p.name])]} />}
       <div class="g2">
         <Text label={f.to ? 'From' : 'Date'} type="date" value={f.from} onSave={(v) => up({ from: v })} />
         <Text label="Until (optional)" type="date" value={f.to} onSave={(v) => up({ to: v })} />
@@ -357,18 +362,69 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   const [swap, setSwap] = useState(null);
   const up = (v) => { const n = { ...d, ...v }; setD(n); if (!isNew) saveSession(d.id, full ? v : { ...v, updatedBy: email }); };
   const leads = d.leads || [];
-  const setLeads = (l) => up({ leads: l });
+  /* while a time is being typed, slots are worked out from how they were before it, so "1", "18", "18:00" never pile up */
+  const beforeTimes = useRef(null);
+  const setLeads = (l) => { beforeTimes.current = null; up({ leads: l }); };
+  /* a cleared box is someone still choosing: a session with no date or time would vanish from the rota */
+  const setDate = (v) => {
+    if (!v || v === d.date) return;
+    const first = withoutCovers(d); // a cover is for one day only, so the first people come back
+    saveSlot({ date: v, ...(d.covers ? { leads: first.leads, host: first.host } : {}) }, Object.fromEntries(Object.keys(d.covers || {}).map((k) => ['covers.' + k, DELETE])));
+  };
+  const setTime = (v) => {
+    if (!Object.values(v)[0]) return;
+    const box = Object.keys(v)[0];
+    if (!beforeTimes.current || beforeTimes.current.box !== box) beforeTimes.current = { box, start: d.start, end: d.end, leads };
+    const next = { start: d.start, end: d.end, ...v };
+    up({ ...v, ...(next.start && next.end ? { leads: moveLeads(beforeTimes.current, next.start, next.end) } : {}) });
+  };
+  /* naming someone yourself settles the slot, so a cover saved for it earlier no longer applies */
+  const dropCovers = (tag, oldTag) => Object.fromEntries(slotCovers(d, tag, oldTag).map(([k]) => ['covers.' + k, DELETE]));
+  const saveSlot = (v, dropped) => {
+    beforeTimes.current = null;
+    const covers = { ...(d.covers || {}) };
+    Object.keys(dropped).forEach((k) => delete covers[k.slice('covers.'.length)]);
+    setD({ ...d, ...v, ...(d.covers ? { covers } : {}) });
+    if (!isNew) saveSession(d.id, { ...v, ...dropped });
+  };
   const phoneOf = (l) => (personFor(l.name, l.email, everyone) || {}).phone;
   /* a new name on a slot brings that person's own email, never the last one's */
   const setName = (i, name) => {
-    const p = personFor(name, '', everyone);
-    setLeads(arr.set(leads, i, { name, email: p ? p.email : '' }));
+    saveSlot({ leads: arr.set(leads, i, { name, email: nameToSave(name, everyone).email }) }, dropCovers(slotId(leads[i], i), 'l' + i));
   };
-  const create = async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added'); onClose(); };
+  const setHost = (v) => {
+    const host = clean(v);
+    if (host === clean(d.host)) return;
+    if (full) { saveSlot({ host }, dropCovers('host')); return; }
+    up({ host });
+    /* the Technical lead cannot remove a cover, so the person who took it would still show */
+    if (slotCovers(d, 'host').some(([, c]) => lower(c.from) === lower(host))) toast('Someone is covering for ' + host + '. Ask Operations to tap Undo.', true);
+  };
+  const [copied, setCopied] = useState(false);
+  const copyToNextDay = () => {
+    const { id, ...plan } = withoutCovers(d);
+    const date = addDays(d.date, 1);
+    if (all.some((x) => x.date === date && x.start === d.start && lower(x.title) === lower(d.title))) { toast(fmtDay(date) + ' already has this session.', true); return; }
+    setDoc(P.prayer(uid()), { ...plan, date, headcount: '', note: '', createdAt: Date.now(), updatedAt: Date.now() });
+    setCopied(true);
+    toast('Copied to ' + fmtDay(date));
+  };
+  const addLead = () => {
+    const last = leads[leads.length - 1];
+    /* a new lead follows the last one; when no time is left, the times stay empty until "Split time" */
+    const start = !last ? d.start : last.end && last.end !== d.end ? last.end : '';
+    setLeads([...leads, { id: uid(), name: '', email: '', start, end: start ? d.end : '' }]);
+  };
+  const wrongEnd = endsWrong(d.start, d.end);
+  const create = () => {
+    if (wrongEnd) { toast('Check the times: it ends before it starts.', true); return; }
+    setDoc(P.prayer(uid()), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added');
+    onClose();
+  };
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
-        <PersonText label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <PersonText check label="Host (Technical)" value={d.host} onSave={setHost} />
         <Text label="Headcount (optional)" inputMode="numeric" value={d.headcount} onSave={(v) => up({ headcount: v })} hint="One number, if you glanced at the participant count. Never required." />
         <p class="small mute">Leads: {leads.map((l) => l.name).join(', ') || 'none yet'}</p>
       </Sheet>
@@ -376,27 +432,29 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   }
   return (
     <Sheet title={isNew ? 'New prayer session' : 'Prayer session'} onClose={onClose}>
-      <Text label="Title" value={d.title} onSave={(v) => up({ title: v })} />
+      <Text label="Title" value={d.title} onSave={(v) => clean(v) && up({ title: v })} />
       <div class="g3">
-        <Text label="Date" type="date" value={d.date} onSave={(v) => up({ date: v })} />
-        <Text label="Starts" type="time" value={d.start} onSave={(v) => up({ start: v })} />
-        <Text label="Ends" type="time" value={d.end} onSave={(v) => up({ end: v })} />
+        <Text label="Date" type="date" value={d.date} onSave={setDate} />
+        <Text label="Starts" type="time" value={d.start} onSave={(v) => setTime({ start: v })} />
+        <Text label="Ends" type="time" value={d.end} onSave={(v) => setTime({ end: v })} />
       </div>
+      {wrongEnd && <div class="warn"><b>Check the times.</b> {hm(d.end)} is not after {hm(d.start)}.</div>}
       <div class="g2">
-        <PersonText label="Host (Technical)" value={d.host} onSave={(v) => up({ host: clean(v) })} />
+        <PersonText check label="Host (Technical)" value={d.host} onSave={setHost} />
         <PersonText label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <div class="row" style="margin-top:4px"><b class="grow">Leads ({leads.length})</b>
         <button class="btn sm" onClick={() => setPaste(true)}>Paste</button>
         {leads.length > 1 && <button class="btn sm" onClick={() => setLeads(splitEvenly(d))} title="Share the time equally">Split time</button>}
       </div>
+      {someUntimed(d) && <div class="warn"><b>Some leads have no time.</b> Set it, or tap <b>Split time</b> to share the session equally. Until then they are told it begins at {hm(d.start)}.</div>}
       <div class="card" style="padding:2px 12px;margin-top:8px">
         {!leads.length && <p class="small mute">No leads yet. Add them one by one, or paste the prayer team's schedule.</p>}
         {leads.map((l, i) => (
           <div class="lead-row">
             <span class="num">{i + 1}</span>
             <div class="grow">
-              <PersonText className="nm" value={l.name} known={!!l.email} placeholder="Lead's name" onSave={(v) => clean(v) !== l.name && setName(i, clean(v))} />
+              <PersonText check className="nm" value={l.name} known={!!l.email} placeholder="Lead's name" onSave={(v) => clean(v) !== l.name && setName(i, clean(v))} />
               <div class="times" style="margin-top:6px">
                 <input type="time" value={l.start} aria-label="From" onChange={(e) => setLeads(arr.set(leads, i, { start: e.target.value }))} />
                 <input type="time" value={l.end} aria-label="To" onChange={(e) => setLeads(arr.set(leads, i, { end: e.target.value }))} />
@@ -405,11 +463,11 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
             <div class="acts row" style="gap:0">
               {phoneOf(l) && <button class="icon" aria-label={'WhatsApp ' + l.name} onClick={() => openWA(phoneOf(l), leadMessage(settings, l, d))}><Icon n="wa" /></button>}
               {!isNew && <button class="icon" aria-label="Swap with another lead" onClick={() => setSwap(i)}><Icon n="swap" /></button>}
-              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => setLeads(arr.del(leads, i))} />
+              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => { saveSlot({ leads: arr.del(leads, i) }, dropCovers(slotId(leads[i], i), 'l' + i)); }} />
             </div>
           </div>
         ))}
-        <button class="lnk" onClick={() => { const last = leads[leads.length - 1]; setLeads([...leads, { id: uid(), name: '', email: '', start: last ? last.end : d.start, end: last ? '' : d.end }]); }}>+ Add lead</button>
+        <button class="lnk" onClick={addLead}>+ Add lead</button>
       </div>
       <Select label="Part of an event (optional)" value={d.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="g2">
@@ -418,47 +476,78 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
       </div>
       {isNew ? <button class="btn pri block" onClick={create}>Add session</button> : (
         <div class="btns">
-          <button class="btn" onClick={async () => { const id = uid(); await setDoc(P.prayer(id), { ...d, id: undefined, date: addDays(d.date, 1), headcount: '', note: '', createdAt: Date.now(), updatedAt: Date.now() }); toast('Copied to ' + fmtDay(addDays(d.date, 1))); }}><Icon n="copy" />Copy to next day</button>
+          <button class="btn" disabled={copied} onClick={copyToNextDay}><Icon n="copy" />{copied ? 'Copied' : 'Copy to next day'}</button>
           <Confirm onYes={() => { delSession(d.id); onClose(); }}>Delete</Confirm>
         </div>
       )}
-      {paste && <PasteLeads onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} />}
-      {swap != null && <SwapSheet s={d} i={swap} all={all} onClose={() => setSwap(null)} onSwapped={(nl) => setD({ ...d, leads: nl })} />}
+      {paste && <PasteLeads within={{ start: d.start, end: d.end }} onClose={() => setPaste(false)} onAdd={(l) => { setLeads([...leads, ...l]); setPaste(false); }} />}
+      {swap != null && <SwapSheet s={d} i={swap} all={all} onClose={() => setSwap(null)} onSwapped={(nl) => {
+        const settled = slotCovers(d, slotId(leads[swap], swap), 'l' + swap).map(([k]) => k);
+        beforeTimes.current = null;
+        setD({ ...d, leads: nl, ...(d.covers ? { covers: Object.fromEntries(Object.entries(d.covers).filter(([k]) => !settled.includes(k))) } : {}) });
+      }} />}
     </Sheet>
   );
 }
 
-function PasteLeads({ onClose, onAdd }) {
+function PasteLeads({ within, onClose, onAdd }) {
   const { everyone } = useApp();
   const [t, setT] = useState('');
-  const parsed = parseLeads(t).map((l) => ({ ...l, ...named(l.name, everyone) }));
+  const list = parseList(t, within);
+  const parsed = list.leads.map((l) => ({ id: uid(), ...l, ...nameToSave(l.name, everyone) }));
   return (
     <Sheet title="Paste leads" onClose={onClose}>
       <p class="small mute">One lead per line, with times if you have them: <b>05:00-05:20 Sis. Joy</b>. Without times, use Split time afterwards.</p>
       <textarea rows="10" value={t} onInput={(e) => setT(e.target.value)} placeholder={'05:00-05:20 Sis. Joy\n05:20-05:40 Bro. Femi\n05:40-06:00 Pastor Ade'} />
-      <UnclearNames names={parsed.map((l) => l.name)} />
-      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
+      <Unread list={list.unread} />
+      {parsed.length > 0 && <div class="note">{parsed.map((l) => <div class="small">{leadText(l)}</div>)}<NotUsed titles={list.titles} /></div>}
+      <UnclearNames names={list.leads.map((l) => l.name)} />
+      <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length || list.unread.length > 0} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
     </Sheet>
   );
 }
 
-/** The full name and email of the one person a typed name fits; otherwise the name as typed. */
-const named = (name, everyone) => {
-  const p = personFor(name, '', everyone);
-  return p ? { name: p.name, email: p.email } : { name, email: '' };
-};
+const leadText = (l) => l.name + (l.start ? ' ' + span(l.start, l.end) : '');
 
-/** Names in a pasted list that fit two people: alerts cannot choose between them. */
+/** Pasted lines that could not be read, each with the reason. Nothing is added while one is left. */
+function Unread({ list }) {
+  if (!list.length) return null;
+  return (
+    <div class="warn err" role="alert">
+      <b>{plural(list.length, 'line')} to correct:</b>
+      {list.map((u) => <div class="small" style="overflow-wrap:anywhere;margin-top:4px"><span style="color:var(--bad);font-weight:600">{u.line}</span><div class="mute">{u.why}</div></div>)}
+    </div>
+  );
+}
+
+/** Pasted names that alerts cannot reach: those that fit two people, and those that fit nobody. */
 function UnclearNames({ names }) {
   const { everyone } = useApp();
   const unclear = [...new Map(names.map((n) => settleNames(n, everyone).unclear).filter(Boolean).map((u) => [lower(u.name), u])).values()];
-  if (!unclear.length) return null;
-  return (
-    <div class="warn">
-      <b>Write these names in full</b>, so the alerts reach the right person:
-      {unclear.map((u) => <div class="small">{u.name}: {u.fits.map((p) => p.name).join(' or ')}</div>)}
-    </div>
-  );
+  const unknown = [...new Map(names.filter((n) => clean(n) && !whoFits(n, everyone).length).map((n) => [lower(n), clean(n)])).values()];
+  /* "Ada Bello" when People only has "Ada": it may be her, or somebody else */
+  const close = [...new Map(names.filter((n) => personFor(n, '', everyone) && !nameToSave(n, everyone).email && lower(personFor(n, '', everyone).name) !== lower(n)).map((n) => [lower(n), n])).values()];
+  return (<>
+    {close.length > 0 && (
+      <div class="warn">
+        <b>Is this the same person?</b>
+        {close.map((n) => <div class="small">{n}: the closest in People is {personFor(n, '', everyone).name}, who would get the alerts.</div>)}
+        <div class="small mute">If it is the same person, write the name as it is in People. If not, add them in People first.</div>
+      </div>
+    )}
+    {unclear.length > 0 && (
+      <div class="warn">
+        <b>Write these names in full</b>, so the alerts reach the right person:
+        {unclear.map((u) => <div class="small">{u.name}: {u.fits.map((p) => p.name).join(' or ')}</div>)}
+      </div>
+    )}
+    {unknown.length > 0 && (
+      <div class="warn">
+        <b>Not in People or Teams:</b> {unknown.join(', ')}
+        <div class="small mute">Check the spelling. They will be on the rota, but no alert can reach them.</div>
+      </div>
+    )}
+  </>);
 }
 
 /** Swap one lead with a lead in another session; both sessions update at once. */
@@ -469,8 +558,9 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
     const b = o.leads[j];
     const nl = arr.set(s.leads, i, { name: b.name, email: b.email || '' });
     const ol = arr.set(o.leads, j, { name: a.name, email: a.email || '' });
-    saveSession(s.id, { leads: nl });
-    saveSession(o.id, { leads: ol });
+    const settled = (x, k) => Object.fromEntries(slotCovers(x, slotId(x.leads[k], k), 'l' + k).map(([key]) => ['covers.' + key, DELETE]));
+    saveSession(s.id, { leads: nl, ...settled(s, i) });
+    saveSession(o.id, { leads: ol, ...settled(o, j) });
     onSwapped(nl);
     toast(`${a.name} and ${b.name} swapped`);
     onClose();
@@ -488,6 +578,32 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
   );
 }
 
+/** Headings and notes that were passed over, so a person called "June" is not dropped unseen. */
+function NotUsed({ titles }) {
+  const all = [...new Set(titles)];
+  if (!all.length) return null;
+  return <div class="small" style="margin-top:4px">Not used: {all.slice(0, 6).join('; ')}{all.length > 6 ? ' and more' : ''}</div>;
+}
+
+/** What was understood from a schedule written by date, every date of it with the names as they will be saved. */
+function DatesRead({ byDate }) {
+  const { everyone } = useApp();
+  const [all, setAll] = useState(false);
+  const { rows, unmatched, titles } = byDate;
+  const shown = all ? rows : rows.slice(0, 3);
+  const saved = (l) => leadText({ ...l, name: nameToSave(l.name, everyone).name });
+  const extra = (r) => (r.host ? ' · Host: ' + nameToSave(r.host, everyone).name : '') + (r.moderator ? ' · Moderator: ' + nameToSave(r.moderator, everyone).name : '');
+  return (
+    <div class="note">
+      <b>By date:</b> {plural(rows.length, 'date')} read.
+      {shown.map((r) => <div class="small">{fmtDay(r.date)}: {r.leads.map(saved).join(', ')}{extra(r)}</div>)}
+      {rows.length > 3 && <button class="lnk" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + rows.length + ' to check'}</button>}
+      <NotUsed titles={titles} />
+      {unmatched.length > 0 && <div style="color:var(--bad);margin-top:4px">Not between From and To, so left out: {unmatched.slice(0, 3).join('; ')}{unmatched.length > 3 ? ' and ' + (unmatched.length - 3) + ' more' : ''}</div>}
+    </div>
+  );
+}
+
 /** Create a run of sessions at once: the same lead(s) every day, leads taking turns, or a schedule written by date. */
 function PlanSessions({ progs, onClose }) {
   const { settings, everyone } = useApp();
@@ -495,31 +611,31 @@ function PlanSessions({ progs, onClose }) {
   const [f, setF] = useState({ from: t, to: addDays(t, 6), days: [0, 1, 2, 3, 4, 5, 6], start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', host: '', moderator: '', note: '', leads: '', programmeId: '', split: true, mode: '' });
   const [busy, setBusy] = useState(false);
   const up = (v) => setF({ ...f, ...v });
-  const [existing, known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to)); // to leave days that already have this session
-  const byDate = parseByDate(f.leads, f.from, f.to);
-  const names = byDate ? [] : parseLeads(f.leads);
-  const mode = byDate ? 'date' : f.mode === 'turns' && names.length > 1 ? 'turns' : 'all';
+  const [existing, , known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to), true); // to leave days that already have this session
+  const byDate = parseByDate(f.leads, f.from, f.to, { start: f.start, end: f.end });
+  const list = byDate ? null : parseList(f.leads, { start: f.start, end: f.end });
+  const lines = list ? list.lines : []; // one line is one turn, even when it names two people
+  const mode = byDate ? 'date' : f.mode === 'turns' && lines.length > 1 ? 'turns' : 'all';
+  const unread = (byDate || list).unread;
   const dates = [];
   for (let d = f.from; d && f.to && d <= f.to && dates.length < 370; d = addDays(d, 1)) if (f.days.includes(parseDate(d).getDay())) dates.push(d);
   const clash = new Set(existing.filter((s) => s.start === f.start && lower(s.title) === lower(f.title)).map((s) => s.date));
-  const rows = planRota({ dates, names: names.map((l) => l.name), mode, byDate, existing: clash });
+  const fix = unread.length > 0;
+  const rows = planRota({ dates, turns: lines, mode, byDate, existing: clash });
+  const wrongEnd = rows.some((r) => endsWrong(r.start || f.start, r.end || f.end));
   const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
-  const lead = (name) => {
-    const timed = names.find((l) => l.name === name);
-    return { id: uid(), ...named(name, everyone), start: timed ? timed.start : '', end: timed ? timed.end : '' };
-  };
-  const make = async () => {
-    setBusy(true);
-    const list = rows.map((r) => {
-      let leads = r.names.map(lead);
+  const make = () => {
+    setBusy(true); // a second tap must not make a second set
+    const made = rows.map((r) => {
+      let leads = r.leads.map((l) => ({ id: uid(), ...nameToSave(l.name, everyone), start: l.start, end: l.end }));
       if (leads.length === 1 && !leads[0].start) leads = [{ ...leads[0], start: f.start, end: f.end }];
-      const s = newSession(settings, { date: r.date, start: f.start, end: f.end, title: f.title, host: clean(f.host), moderator: clean(f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
+      const who = (typed) => (clean(typed) ? nameToSave(clean(typed), everyone).name : '');
+      const s = newSession(settings, { date: r.date, start: f.start, end: f.end, title: f.title, host: who(r.host || (list && list.host) || f.host), moderator: who(r.moderator || (list && list.moderator) || f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
       if (f.split && leads.length > 1 && leads.every((l) => !l.start)) s.leads = splitEvenly(s);
       return s;
     });
-    await addSessions(list);
-    setBusy(false);
-    toast(plural(list.length, 'session') + ' added to the rota');
+    addSessions(made);
+    toast(plural(made.length, 'session') + ' added to the rota');
     onClose();
   };
   const W = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -527,38 +643,36 @@ function PlanSessions({ progs, onClose }) {
     <Sheet title="Plan sessions" onClose={onClose}>
       <Text label="Title" value={f.title} onSave={(v) => up({ title: v })} />
       <div class="g2">
-        <Text label="From" type="date" value={f.from} onSave={(v) => up({ from: v })} />
+        <Text label="From" type="date" value={f.from} onSave={(v) => v && up({ from: v, to: addDays(v, Math.max(0, daysBetween(f.from, f.to) || 0)) })} />
         <Text label="To" type="date" value={f.to} onSave={(v) => up({ to: v })} />
-        <Text label="Starts" type="time" value={f.start} onSave={(v) => up({ start: v })} />
-        <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
+        <Text label="Starts" type="time" value={f.start} onSave={(v) => v && up({ start: v })} />
+        <Text label="Ends" type="time" value={f.end} onSave={(v) => v && up({ end: v })} />
       </div>
       {mode !== 'date' && (<>
         <label class="f">On these days</label>
         <div class="chips" style="margin-top:-6px">{W.map((w, i) => <button class={'chip' + (f.days.includes(i) ? ' on' : '')} onClick={() => up({ days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i] })}>{w}</button>)}</div>
       </>)}
       <div class="g2">
-        <PersonText label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
+        <PersonText check label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
         <PersonText label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
-        hint={'One per line. Written by date ("1 Dec Nifemi", or "1. Nifemi" for the 1st), each date gets its own lead. Times like 05:00-05:20 are read too.'} />
-      {mode === 'date' && (
-        <div class="note">
-          <b>By date:</b> {plural(byDate.rows.length, 'date')} read. {byDate.rows.slice(0, 3).map((r) => fmtShort(r.date) + ' ' + r.names.join(' & ')).join(' · ')}{byDate.rows.length > 3 ? ' …' : ''}
-          {byDate.unmatched.length > 0 && <div style="color:var(--bad);margin-top:4px">Not between From and To, so left out: {byDate.unmatched.slice(0, 3).join('; ')}{byDate.unmatched.length > 3 ? ' …' : ''}</div>}
-        </div>
-      )}
-      {mode !== 'date' && names.length > 1 && (
+        hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
+      <Unread list={unread} />
+      {mode === 'date' && <DatesRead byDate={byDate} />}
+      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => l.map(leadText).join(' & ')).join('; ')}<NotUsed titles={list.titles} /></div>}
+      {mode !== 'date' && lines.length > 1 && (
         <div class="chips">
-          <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {names.length} lead every session</button>
+          <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {list.leads.length} lead every session</button>
           <button class={'chip' + (mode === 'turns' ? ' on' : '')} onClick={() => up({ mode: 'turns' })}>Take turns, one per day</button>
         </div>
       )}
-      <UnclearNames names={byDate ? byDate.rows.flatMap((r) => r.names) : names.map((l) => l.name)} />
+      <UnclearNames names={byDate ? byDate.rows.flatMap((r) => [...r.names, r.host, r.moderator]).filter(Boolean) : list.leads.map((l) => l.name)} />
       <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Prayer focus" hint="Goes on every session made here. To give each weekday its own focus, use Select afterwards." />
       <Select label="Part of an event (optional)" value={f.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="note">{plural(rows.length, 'session')} will be created.{skipped.length ? ' ' + plural(skipped.length, 'date') + ' already ' + (skipped.length === 1 ? 'has' : 'have') + ' this session and will be left as they are (' + skipped.slice(0, 4).map(fmtShort).join(', ') + (skipped.length > 4 ? ' …' : '') + '). To redo them, delete them first with Select.' : ''}</div>
-      <button class="btn pri block" disabled={!rows.length || busy || !known} onClick={make}>{busy ? 'Creating…' : 'Create ' + plural(rows.length, 'session')}</button>
+      {wrongEnd && <div class="warn"><b>Check the times.</b> A session ends before it starts, or at the same time.</div>}
+      <button class="btn pri block" disabled={!rows.length || busy || !known || fix || wrongEnd} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : !known ? 'Checking the rota. This needs a connection…' : 'Create ' + plural(rows.length, 'session')}</button>
     </Sheet>
   );
 }

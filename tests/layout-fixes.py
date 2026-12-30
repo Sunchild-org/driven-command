@@ -52,7 +52,7 @@ async def main():
         pid=[k.split('/')[1] for k,v in d.items() if k.startswith('programmes/') and k.count('/')==1 and v.get('name','').startswith('Head Start')][0]
         await put(pg,'prayers/linked1',{'date':D,'start':'20:00','end':'20:30','title':'Head Start prayer','programmeId':pid,'host':'','moderator':'','leads':[]})
         await as_(pg,*OW,'/programmes/'+pid)
-        await pg.get_by_role('button',name='Delete',exact=True).click(); await pg.get_by_role('button',name='Tap again',exact=False).click(); await pg.wait_for_timeout(900)
+        await pg.get_by_role('button',name='Delete',exact=True).click(); await pg.wait_for_timeout(600); await pg.get_by_role('button',name='Tap again',exact=False).click(); await pg.wait_for_timeout(900)
         d=await db(pg)
         chk(('programmes/'+pid) not in d and d.get('prayers/linked1',{}).get('programmeId')=='','event gone; its prayer session stays, unlinked')
         # 5b. remove a team: its tasks stay, with no team
@@ -60,7 +60,7 @@ async def main():
         before=[k for k,v in (await db(pg)).items() if k.startswith('tasks/') and v.get('teamId')==tech]
         await as_(pg,*OW,'/settings/teams')
         await pg.get_by_text('Technical',exact=True).first.click(); await pg.wait_for_timeout(400)
-        await pg.get_by_role('button',name='Remove team').click(); await pg.get_by_role('button',name='Tap again',exact=False).click(); await pg.wait_for_timeout(900)
+        await pg.get_by_role('button',name='Remove team').click(); await pg.wait_for_timeout(600); await pg.get_by_role('button',name='Tap again',exact=False).click(); await pg.wait_for_timeout(900)
         d=await db(pg)
         chk(len(before)>0 and all(k in d and d[k]['teamId']=='' for k in before),'removed team: %d tasks kept, with no team'%len(before))
         chk(all(tech not in (v.get('teamIds') or []) for k,v in d.items() if k.startswith('members/')),'nobody still belongs to the removed team')

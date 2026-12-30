@@ -1,79 +1,63 @@
 /* Prayer rota helpers. Pure (no database), so they can be tested. */
-import { addDays, parseDate, clean, lower, splitNames, toMin, fromMin } from './util.js';
+import { parseDate, toMin, fromMin } from './util.js';
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const monthOf = (w) => { const i = MONTHS.indexOf(lower(w).slice(0, 3)); return i >= 0 && /^[a-z]{3,9}\.?$/i.test(w) ? i + 1 : 0; };
-const DAYWORD = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*,?$/i;
+export { parseByDate, parseList } from './schedule.js';
 
 /**
- * Read a schedule written by date, one line per date:
- *   "1. Nifemi"  "1 Dec Nifemi"  "Dec 1 - Nifemi"  "Tue 1st: Nifemi"  "2026-12-01 Nifemi"
- * The date is matched inside [from, to]. Returns null unless every line starts with a date,
- * so an ordinary list of names (or "05:00-05:20 Joy") is never mistaken for one.
- * Result: { rows: [{ date, names: [..] }], unmatched: [line, ..] }
- */
-export function parseByDate(text, from, to) {
-  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!lines.length || !from || !to) return null;
-  const rows = [], unmatched = [];
-  for (const line of lines) {
-    let date = '', rest = '';
-    const isoM = /^(\d{4}-\d{2}-\d{2})\b[\s.)\-–,]*(.*)$/.exec(line);
-    if (isoM) { date = isoM[1]; rest = isoM[2]; }
-    else {
-      let w = line.split(/\s+/);
-      if (DAYWORD.test(w[0])) w = w.slice(1);
-      let day = 0, month = 0;
-      const dnum = (s) => { const m = /^(\d{1,2})(?:st|nd|rd|th)?[.):,\-–]?$/i.exec(s || ''); return m ? +m[1] : 0; };
-      if (dnum(w[0])) {
-        day = dnum(w[0]); w = w.slice(1);
-        if (monthOf((w[0] || '').replace(/[.,:\-–]$/, ''))) { month = monthOf(w[0].replace(/[.,:\-–]$/, '')); w = w.slice(1); }
-      } else if (monthOf(w[0] || '') && dnum(w[1])) {
-        month = monthOf(w[0]); day = dnum(w[1]); w = w.slice(2);
-      } else return null; // not a dated line, so this is not a by-date schedule
-      if (day < 1 || day > 31) return null;
-      rest = w.join(' ');
-      for (let d = from; d <= to; d = addDays(d, 1)) {
-        if (+d.slice(8) === day && (!month || +d.slice(5, 7) === month)) { date = d; break; }
-      }
-    }
-    rest = clean(rest.replace(/^[\s:,\-–.)]+/, ''));
-    if (!date || date < from || date > to || !rest) { unmatched.push(line); continue; }
-    rows.push({ date, names: splitNames(rest) });
-  }
-  return rows.length ? { rows, unmatched } : null;
-}
-
-/**
- * Which leads each date gets when planning a run of sessions.
+ * Which leads each date gets when planning a run of sessions. `turns` are the pasted lines, each a list of leads.
  *   mode 'date':  from a by-date schedule (only the dates listed)
- *   mode 'turns': one lead per date, in order; the turn follows the date, so a date that is
+ *   mode 'turns': one line per date, in order; the turn follows the date, so a date that is
  *                 skipped (already on the rota) never pushes the names after it onto the wrong day
  *   mode 'all':   every lead on every date
- * Returns [{ date, names: [..] }] for the dates that will be created (existing dates left out).
+ * Returns [{ date, leads: [..] }] for the dates that will be created (existing dates left out).
  */
-export function planRota({ dates, names, mode, byDate, existing = new Set() }) {
+export function planRota({ dates, turns = [], mode, byDate, existing = new Set() }) {
   let rows;
   if (mode === 'date' && byDate) rows = byDate.rows;
-  else if (mode === 'turns' && names.length) rows = dates.map((d, i) => ({ date: d, names: [names[i % names.length]] }));
-  else rows = dates.map((d) => ({ date: d, names: [...names] }));
+  else if (mode === 'turns' && turns.length) rows = dates.map((d, i) => ({ date: d, leads: turns[i % turns.length] }));
+  else rows = dates.map((d) => ({ date: d, leads: turns.flat() }));
   return rows.filter((r) => !existing.has(r.date));
 }
 
 /**
- * Apply a time change to a session's leads: a lead who covered the whole session follows the
- * new times; leads with their own slots move by the same amount the start moved.
+ * Apply a time change to a session's leads, so every slot still falls inside the session:
+ *   - a lead who had the whole session, or no times, follows the new times
+ *   - the session only moved (same length): every slot moves with it
+ *   - only the start or only the end changed: slots keep their clock times and the first or last one is cut or stretched
+ *   - otherwise, or when that would leave someone with no time: the slots keep their share of the new length
  */
 export function moveLeads(session, start, end) {
   const leads = session.leads || [];
-  const a = toMin(session.start), na = toMin(start || session.start);
-  const delta = a != null && na != null ? na - a : 0;
-  const shift = (t) => { const m = toMin(t); return m == null ? t : fromMin(((m + delta) % 1440 + 1440) % 1440); };
-  return leads.map((l) => {
-    const whole = (!l.start && !l.end) || (l.start === session.start && l.end === session.end);
-    if (whole) return { ...l, start: l.start ? start || session.start : l.start, end: l.end ? end || session.end : l.end };
-    return { ...l, start: shift(l.start), end: shift(l.end) };
+  const newStart = start || session.start, newEnd = end || session.end;
+  const a = toMin(session.start), b = toMin(session.end), na = toMin(newStart), nb = toMin(newEnd);
+  if ([a, b, na, nb].some((x) => x == null)) return leads;
+  const day = (m) => ((m % 1440) + 1440) % 1440;
+  const oldLen = day(b - a) || 1440, newLen = day(nb - na) || 1440;
+  const isWhole = (l) => (!l.start && !l.end) || (l.start === session.start && l.end === session.end);
+  const whole = (l) => ({ ...l, start: l.start ? newStart : l.start, end: l.end ? newEnd : l.end });
+  /* minutes from the start of the session; an end at the same minute as the start is the end of the session */
+  const from = (l) => (toMin(l.start) == null ? null : Math.min(day(toMin(l.start) - a), oldLen));
+  const until = (l) => (toMin(l.end) == null ? null : Math.min(day(toMin(l.end) - a) || oldLen, oldLen));
+  const place = (move) => leads.map((l) => {
+    if (isWhole(l)) return whole(l);
+    const x = from(l), y = until(l);
+    return { ...l, start: x == null ? l.start : fromMin(na + move(x)), end: y == null ? l.end : fromMin(na + move(y)) };
   });
+  if (oldLen === newLen) return place((x) => x);
+
+  const shift = day(na - a) > 720 ? day(na - a) - 1440 : day(na - a);
+  if (na === a || nb === b) {
+    const cut = (x) => (x <= 0 ? 0 : x >= oldLen ? newLen : Math.max(0, Math.min(newLen, x - shift)));
+    const fits = leads.every((l) => isWhole(l) || from(l) == null || until(l) == null || cut(until(l)) > cut(from(l)));
+    if (fits) return place(cut);
+  }
+  const step = newLen / Math.max(1, leads.length) >= 15 ? 5 : 1;
+  const share = (x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen / step) * step);
+  const moved = place(share);
+  /* nobody is left with no time at all: a slot too short to keep its share is measured to the minute */
+  const isEmpty = (l) => l.start && l.end && l.start === l.end && newLen < 1440;
+  if (!moved.some(isEmpty)) return moved;
+  return place((x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen)));
 }
 
 /** Sessions on these weekdays (0 = Sunday). */

@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
-import { saveProg, savePriv, addTask } from '../lib/model.js';
-import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
+import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan, sortedPlan } from '../lib/plan.js';
+import { P, saveProg, savePriv, addTask } from '../lib/model.js';
+import { getDoc } from '../lib/db.js';
+import { firstName, uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, fromMin, clean, lower, openWA, num, plural, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
 import { PersonText } from './person.jsx';
@@ -22,9 +23,9 @@ function ItemsEditor({ items, onSave }) {
       {items.map((r, i) => (
         <div style="padding:8px 0;border-top:1px solid var(--line)" key={r.id}>
           <div class="row">
-            <div style="width:116px;flex:none"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
+            <div class="timebox"><Text type="time" value={r.time} onSave={(v) => onSave(arr.set(items, i, { time: v }))} /></div>
             <span class="small mute">to</span>
-            <div style="width:116px;flex:none"><Text type="time" value={r.end} onSave={(v) => onSave(arr.set(items, i, { end: v }))} /></div>
+            <div class="timebox"><Text type="time" value={r.end} onSave={(v) => onSave(arr.set(items, i, { end: v }))} /></div>
           </div>
           <div style="margin-top:6px"><Text value={r.item} placeholder="Item (e.g. Word session)" onSave={(v) => onSave(arr.set(items, i, { item: v }))} /></div>
           <div class="row" style="margin-top:6px">
@@ -82,9 +83,9 @@ export function DayPlans({ prog: progIn, limit = 14, me }) {
   );
 }
 
-function SpecialDays({ prog, readOnly }) {
+function SpecialDays({ prog, readOnly, onChange }) {
   const list = prog.specialDays || [];
-  const save = (l) => saveProg(prog.id, { specialDays: l });
+  const save = (l) => { onChange(); saveProg(prog.id, { specialDays: l }); };
   return (
     <div>
       <p class="small mute" style="margin:10px 0">A special day has its own run order, for example a Prayerthon. It replaces the usual day on that date only. The next day goes back to the usual day by itself.</p>
@@ -171,7 +172,7 @@ function Leaders({ prog, priv }) {
           <Toggle label="Reminder sent" on={!!(info[d] && info[d].reminded)} onChange={(v) => setInfo(d, { reminded: v })} />
           <div class="btns">{dayLeaders(items, leaders[d]).map(({ name, item }) => {
             const p = ppl.find((x) => lower(x.name) === lower(name));
-            return p && p.phone ? <button class="btn sm wa" onClick={() => { openWA(p.phone, sessionMessage(settings, { name: p.name, event: item.item === prog.name ? prog.name : prog.name + ' (' + item.item + ')', date: d, time: item.time ? span(item.time, item.end) : '', questions: (info[d] && info[d].questions) || '' })); setInfo(d, { reminded: true }); }}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button> : null;
+            return p && p.phone ? <button class="btn sm wa" onClick={() => { openWA(p.phone, sessionMessage(settings, { name: p.name, event: item.item === prog.name ? prog.name : prog.name + ' (' + item.item + ')', date: d, time: item.time ? span(item.time, item.end) : '', questions: (info[d] && info[d].questions) || '' })); setInfo(d, { reminded: true }); }}><Icon n="wa" />Remind {firstName(p.name)}</button> : null;
           })}</div>
         </div>
       ))}
@@ -188,8 +189,10 @@ function LinkPrayer({ prog }) {
   const mine = inRange.filter((s) => s.programmeId === prog.id);
   const free = inRange.filter((s) => !s.programmeId);
   if (!full || (!mine.length && !free.length)) return null;
-  const link = async () => { await Promise.all(free.map((s) => saveSession(s.id, { programmeId: prog.id }))); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
-  const unlink = async () => { await Promise.all(mine.map((s) => saveSession(s.id, { programmeId: '' }))); toast('Unlinked.'); };
+  /* a typed "Prayer" item with a leader, at the same time as a linked session: two people would each be told they lead */
+  const doubled = (prog.runOrder || []).filter((r) => clean(r.who) && /prayer/i.test(r.item) && mine.some((s) => s.start === r.time));
+  const link = () => { free.forEach((s) => saveSession(s.id, { programmeId: prog.id })); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
+  const unlink = () => { mine.forEach((s) => saveSession(s.id, { programmeId: '' })); toast('Unlinked.'); };
   return (
     <div class="card" style="margin:8px 0">
       <b>Prayer in this event</b>
@@ -198,6 +201,7 @@ function LinkPrayer({ prog }) {
         {free.length > 0 && <button class="btn sm pri" onClick={link}>Link {free.length} prayer session{free.length > 1 ? 's' : ''} in these dates</button>}
         {mine.length > 0 && <button class="btn sm ghost" onClick={unlink}>Unlink all</button>}
       </div>
+      {doubled.map((r) => <div class="warn small">The plan also names <b>{r.who}</b> for {r.item}, {hm(r.time)}. The rota decides who leads it, so clear that name.</div>)}
     </div>
   );
 }
@@ -214,25 +218,46 @@ export function RunSheet({ prog, priv, readOnly }) {
   const meet = prog.meet || {};
   const multi = isMulti(prog);
   const [view, setView] = useState('usual');
-  const save = (r) => saveProg(prog.id, { runOrder: r });
+  const isChanged = useRef(false); // only a plan changed on this screen is tidied, never one that was just looked at
+  const save = (r) => { isChanged.current = true; saveProg(prog.id, { runOrder: r }); };
   const sm = (v) => saveProg(prog.id, { meet: { ...meet, ...v } });
   const online = prog.format !== 'Physical';
   const nSpecial = (prog.specialDays || []).length;
+  const oneDay = planFor(useLinkedPrayer(prog), null, prog.start).items; // with covers and linked prayer
+  const isUnsorted = Object.keys(sortedPlan(prog)).length > 0;
+  const isAdjusted = !!priv && !!priv.live && priv.live.date === today() && Array.isArray(priv.live.items);
+  /* items typed out of order are put in time order when you leave the plan, not while you are typing */
+  useEffect(() => {
+    if (readOnly) return;
+    const tidy = () => setTimeout(async () => {
+      if (!isChanged.current) return;
+      isChanged.current = false;
+      const saved = await getDoc(P.prog(prog.id)).catch(() => null);
+      const sorted = saved ? sortedPlan(saved) : {};
+      if (Object.keys(sorted).length) saveProg(prog.id, sorted);
+    }, 50); // after the last box being typed in has saved
+    const isTyping = () => /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName);
+    const onHide = () => document.visibilityState === 'hidden' && !isTyping() && tidy();
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('visibilitychange', onHide); tidy(); };
+  }, [prog.id, readOnly]);
   return (
     <div>
-      <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
+      <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? plural(ro.length, 'item') : null} />
       <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
+      {!readOnly && isAdjusted && <div class="warn"><b>Today's order was changed in Live.</b> Changes here do not reach today until you tap <b>Adjust today</b>, then <b>Back to the plan</b>.</div>}
       {!readOnly && <LinkPrayer prog={prog} />}
       {multi && !readOnly && <Seg value={view} options={RUN_VIEWS.map(([k, l]) => [k, k === 'special' && nSpecial ? l + ' (' + nSpecial + ')' : l])} onChange={setView} />}
       {readOnly ? (
-        multi ? <DayPlans prog={prog} limit={60} /> : ro.length ? <ReadItems items={ro} /> : <Empty title="No run order yet" />
+        multi ? <DayPlans prog={prog} limit={60} /> : oneDay.length ? <ReadItems items={oneDay} /> : <Empty title="No run order yet" />
       ) : (<>
         {(!multi || view === 'usual') && (<>
           {multi && <p class="small mute" style="margin:10px 0">The usual day: the order every day follows unless a special day is set. Leaders can differ per day, so leave them empty here if they change.</p>}
           {multi && !ro.length && ((priv && priv.days) || []).some((d) => d.sessions.some((s) => clean(s.title))) && <p class="note">The sessions from your old Operations Hub are in the Day log. The Leaders tab and Live mode already use them. You only need the usual day if you want to plan ahead.</p>}
           <ItemsEditor items={ro} onSave={save} />
         </>)}
-        {multi && view === 'special' && <SpecialDays prog={prog} />}
+        {isUnsorted && <div class="warn"><b>Some items are not in time order.</b> Alerts for them can come on the wrong day. <button class="lnk" onClick={() => saveProg(prog.id, sortedPlan(prog))}>Put them in order</button></div>}
+        {multi && view === 'special' && <SpecialDays onChange={() => { isChanged.current = true; }} prog={prog} />}
         {multi && view === 'leaders' && <Leaders prog={prog} priv={priv} />}
       </>)}
       {online && (<>
@@ -258,6 +283,7 @@ export function RunSheet({ prog, priv, readOnly }) {
 }
 
 function PasteRun({ onClose, onAdd }) {
+  const { everyone } = useApp();
   const [t, setT] = useState('');
   const parse = () => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
     const to24 = (hh, mm, ap) => { let h = +hh; ap = (ap || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return String(h).padStart(2, '0') + ':' + mm; };
@@ -269,13 +295,13 @@ function PasteRun({ onClose, onAdd }) {
     else if (m) { time = to24(m[1], m[2], m[3]); rest = l.slice(m[0].length); }
     rest = rest.replace(/^\d{1,2}[:.]\d{2}\s*(am|pm)?\s*[-–]\s*/i, '');
     const [item, who] = rest.split(/\s+[-–|]\s+|\s*\|\s*/);
-    return { id: uid(), time, end, item: clean(item), who: clean(who || '') };
+    return { id: uid(), time, end, item: clean(item), who: settleNames(who || '', everyone).text };
   });
   return (
     <Sheet title="Paste a run order" onClose={onClose}>
       <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00-10:30 Opening prayer - Bro. Tunde</b>. The end time is optional.</p>
       <textarea rows="8" value={t} onInput={(e) => setT(e.target.value)} />
-      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length || ''} items</button>
+      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length ? plural(parse().length, 'item') : 'items'}</button>
     </Sheet>
   );
 }
@@ -288,8 +314,8 @@ export function SeriesTracker({ prog, priv, readOnly }) {
   const ppl = people(settings, members);
   const moveIn = async () => {
     const r = mergeSeries(prog, priv);
-    await saveProg(prog.id, r.prog);
-    await savePriv(prog.id, { attendance: r.attendance });
+    saveProg(prog.id, r.prog);
+    savePriv(prog.id, { attendance: r.attendance });
     toast('Moved into the plan.'); go('programmes/' + prog.id + '?s=during&t=run');
   };
   const mk = () => {
@@ -338,7 +364,7 @@ export function SeriesTracker({ prog, priv, readOnly }) {
                 <Text label="Quiz or discussion questions" multiline value={d.quiz} onSave={(v) => save(arr.set(days, i, { quiz: v }))} />
                 <Toggle label="Reminder sent" on={!!d.reminder} onChange={(v) => save(arr.set(days, i, { reminder: v }))} />
                 <div class="btns">
-                  {p && p.phone && <button class="btn sm wa" onClick={() => openWA(p.phone, `Hi ${p.name.split(' ')[0]}, a reminder that you are leading ${prog.name} on ${fmtDay(d.date)}${d.topic ? ' (' + d.topic + ')' : ''}. God bless you.`)}><Icon n="wa" />Remind {p.name.split(' ')[0]}</button>}
+                  {p && p.phone && <button class="btn sm wa" onClick={() => openWA(p.phone, `Hi ${firstName(p.name)}, a reminder that you are leading ${prog.name} on ${fmtDay(d.date)}${d.topic ? ' (' + d.topic + ')' : ''}. God bless you.`)}><Icon n="wa" />Remind {firstName(p.name)}</button>}
                   <Confirm className="btn sm dng" onYes={() => save(arr.del(days, i))}>Remove day</Confirm>
                 </div>
               </div>
@@ -378,42 +404,42 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
   /* the Day log follows the Plan: a special day, a new session or a new time shows here without any extra step */
   const days = (priv.days || []).reduce((acc, d) => (d.date ? followPlan(acc, d.date, planFor(prog, priv, d.date).items) : acc), priv.days || []);
   const save = (d) => savePriv(prog.id, { days: d });
-  const sess = () => ({ id: uid(), title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
+  const sess = () => ({ id: uid(), own: true, title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
   const mk = () => {
     if (!prog.start) { toast('Set the dates first.', true); return; }
     const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
-    save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [sess()] })));
+    save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [] })));
   };
   /* A finished session nobody started in Live is assumed to have run exactly as planned (marked "assumed"; typing a real time replaces it). */
   /* A session that started but never got an end (End was not tapped) gets its planned length, also marked assumed. Skipped sessions are left alone. */
-  const t0 = today(), now0 = new Date().getHours() * 60 + new Date().getMinutes();
-  const openEnd = (s, d) => {
-    if (!s.as || s.ae || s.skip || !s.ps || !s.pe || !d.date) return null;
-    const len = (toMin(s.pe === '24:00' ? '23:59' : s.pe) - toMin(s.ps) + 1440) % 1440;
-    const endM = toMin(s.as) + len;
-    /* minutes past the start of today; a night session from yesterday that ends after midnight counts from yesterday */
-    const nowRel = d.date === t0 ? now0 : d.date === addDays(t0, -1) ? now0 + 1440 : Infinity;
-    const over = endM + 30 <= nowRel;
-    return over ? String(Math.floor((endM % 1440) / 60)).padStart(2, '0') + ':' + String(endM % 60).padStart(2, '0') : null;
+  /* Nothing is filled in while the day is still going, so the log never says something ran before it did. */
+  const runningDay = liveDate(prog, priv);
+  const isOver = (date) => {
+    if (date !== runningDay) return !!date && date < runningDay;
+    const live = priv.live && priv.live.date === date ? priv.live : null;
+    return finishState(todayItems(prog, priv, date).items, live, minutesOn(date)).done;
   };
+  const isPlanned = (s) => !!s.pid && !s.own && s.pid !== s.id; // from the plan, not typed here
+  const clock24 = (t) => (t === '24:00' ? '23:59' : t);
+  const filled = (s) => {
+    if (s.skip || !s.ps) return s;
+    if (s.as && !s.ae && s.pe) {
+      const end = toMin(s.as) + ((toMin(clock24(s.pe)) - toMin(s.ps) + 1440) % 1440);
+      return { ...s, ae: fromMin(end), estEnd: true };
+    }
+    if (s.as || s.ae) return s;
+    return { ...s, as: s.ps, ae: s.pe ? clock24(s.pe) : '', est: true };
+  };
+  const isOpen = (d, s) => isOver(d.date) && filled(s) !== s;
   const assumed = (quiet) => {
-    const t = today(), now = new Date().getHours() * 60 + new Date().getMinutes();
-    let n = 0;
-    const out = days.map((d) => ({ ...d, sessions: d.sessions.map((s) => {
-      const oe = openEnd(s, d);
-      if (oe) { n++; return { ...s, ae: oe, estEnd: true }; }
-      if (s.skip || s.as || s.ae || !s.ps || !d.date) return s;
-      const pe = s.pe === '24:00' ? 1440 : toMin(s.pe);
-      if (!(d.date < t || (d.date === t && pe != null && pe <= now))) return s;
-      n++; return { ...s, as: s.ps, ae: s.pe === '24:00' ? '23:59' : s.pe || '', est: true };
-    }) }));
-    if (n) save(out);
-    if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished session is missing its actual times.');
+    const n = days.reduce((a, d) => a + d.sessions.filter((s) => isOpen(d, s)).length, 0);
+    if (n) save(days.map((d) => (isOver(d.date) ? { ...d, sessions: d.sessions.map(filled) } : d)));
+    if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished day is missing its actual times.');
     return n;
   };
-  const pending = !readOnly && days.some((d) => d.sessions.some((s) => openEnd(s, d) || !s.skip && !s.as && !s.ae && s.ps && d.date && (d.date < today() || (d.date === today() && (s.pe === '24:00' ? 1440 : toMin(s.pe)) <= new Date().getHours() * 60 + new Date().getMinutes()))));
+  const pending = !readOnly && prog.linkedReady && days.some((d) => d.sessions.some((s) => isOpen(d, s)));
   useEffect(() => { if (pending) assumed(true); }, [pending, days.length]);
-  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
+  const setS = (di, si, v, asIs) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, !asIs && ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
   return (
     <div>
       <p class="small mute">Planned against actual times for every session, so you can see where time slipped.</p>
@@ -450,7 +476,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                   </div>
                 )}
                 {!readOnly && <Text label="Note" value={s.note} onSave={(v) => setS(di, si, { note: v })} />}
-                {!readOnly && d.sessions.length > 1 && <button class="lnk" style="color:var(--bad)" onClick={() => save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) })))}>Remove session</button>}
+                {!readOnly && !s.skip && <button class="lnk" style="color:var(--bad)" onClick={() => (isPlanned(s) ? setS(di, si, { skip: true, as: '', ae: '', est: false, estEnd: false }, true) : save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) }))))}>{isPlanned(s) ? 'It did not run' : 'Remove session'}</button>}
               </div>
             );
           })}
@@ -575,16 +601,16 @@ export function Issues({ prog, priv, readOnly, tasks = [] }) {
   const save = (l) => savePriv(prog.id, { issues: l });
   const [adding, setAdding] = useState('');
   /* The fix becomes a real task for the fix owner, so they see it in their app and you can follow it. When they finish it, the fix is marked in place by itself. */
-  const giveFix = async (x, i) => {
+  const giveFix = (x, i) => {
     const want = lower(clean(x.owner));
     const ppl = people(settings, members);
     const exact = ppl.filter((p) => lower(p.name) === want);
     const loose = want ? ppl.filter((p) => isMeIn(x.owner, p.name)) : [];
     const who = exact.length === 1 ? exact[0] : loose.length === 1 ? loose[0] : null;
-    const id = await addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
+    const id = addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
       assigneeName: who ? who.name : clean(x.owner), assigneeEmail: who ? who.email : '', teamId: who ? who.teamId : '' });
     save(arr.set(list, i, { taskId: id }));
-    toast(who ? 'Task given to ' + who.name.split(' ')[0] : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');
+    toast(who ? 'Task given to ' + firstName(who.name) : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');
   };
   return (
     <div>
@@ -592,7 +618,7 @@ export function Issues({ prog, priv, readOnly, tasks = [] }) {
       {!readOnly && (
         <div class="row" style="margin:10px 0">
           <input value={adding} placeholder="What went wrong?" onInput={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && clean(adding)) { save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); } }} />
-          <button class="btn pri" onClick={() => { if (!clean(adding)) return; save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); }}>Log</button>
+          <button class="btn pri" onClick={() => { if (!clean(adding)) { toast('Type what went wrong first.', true); return; } save([{ id: uid(), issue: clean(adding), cause: '', fix: '', owner: '', deadline: '', repeat: false, done: false, at: Date.now() }, ...list]); setAdding(''); }}>Log</button>
         </div>
       )}
       {!list.length && <Empty title="No issues logged">Hopefully it stays that way.</Empty>}

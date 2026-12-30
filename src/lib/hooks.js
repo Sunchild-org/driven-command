@@ -2,26 +2,34 @@ import { useEffect, useState, useRef, useCallback, useMemo } from 'preact/hooks'
 import { watchDoc, watchCol, watchGroup } from './db.js';
 import { withPrayerCovers, addDays, today } from './util.js';
 
-/** Live document. Returns [data, loaded]. */
+/**
+ * Live document. Returns [data, loaded, sure, latest]. `sure` is false when there is no data only because this phone
+ * has not downloaded it yet: never let someone edit an "empty" record then, or the real one is overwritten.
+ * `latest` is false while this is only the phone's saved copy, which may be older than what others have done since.
+ */
 export function useDoc(path) {
-  const [s, setS] = useState({ d: null, ok: false });
+  const [s, setS] = useState({ d: null, ok: false, sure: false, path });
   useEffect(() => {
-    if (!path) { setS({ d: null, ok: true }); return; }
-    setS((x) => ({ ...x, ok: false }));
-    return watchDoc(path, (d) => setS({ d, ok: true }));
+    if (!path) { setS({ d: null, ok: true, sure: true, latest: true, path }); return; }
+    setS({ d: null, ok: false, sure: false, path });
+    return watchDoc(path, (d, info) => setS({ d, ok: true, sure: !(info && info.unsure), latest: !(info && info.fromCache), path }));
   }, [path]);
-  return [s.d, s.ok];
+  /* on the first look at another record, the last one's data must not show under its name */
+  return s.path === path ? [s.d, s.ok, s.sure, !!s.latest] : [null, false, false, false];
 }
 
-/** Live collection with simple filters: [[field, op, value]]. Pass null to skip. */
-export function useCol(col, filters) {
+/**
+ * Live collection with simple filters: [[field, op, value]]. Pass null to skip. Returns [list, loaded, complete].
+ * `complete` is only worked out when asked for with `needAll`: the server has confirmed the whole list for these filters.
+ */
+export function useCol(col, filters, needAll) {
   const key = col == null ? null : col + JSON.stringify(filters || []);
-  const [s, setS] = useState({ d: [], ok: false });
+  const [s, setS] = useState({ d: [], ok: false, key: '' });
   useEffect(() => {
-    if (key == null) { setS({ d: [], ok: true }); return; }
-    return watchCol(col, filters || [], (d) => setS({ d: d || [], ok: true }));
+    if (key == null) { setS({ d: [], ok: true, key, all: true }); return; }
+    return watchCol(col, filters || [], (d, info) => setS({ d: d || [], ok: true, key, all: !(info && info.unsure) }), needAll);
   }, [key]);
-  return [s.d, s.ok];
+  return [s.d, s.ok, s.key === key && !!s.all];
 }
 
 /**
@@ -110,13 +118,13 @@ export const go = (path) => { location.hash = '#/' + path; };
 export const homeDays = () => [['date', '>=', addDays(today(), -1)], ['date', '<=', addDays(today(), 14)]];
 
 /** Prayer-rota sessions, with covers applied (see withPrayerCovers). Same shape as useCol: [list, loaded]. */
-export function usePrayers(filters, on = true) {
-  const [list, ok] = useCol(on ? 'prayers' : null, filters);
-  return [useMemo(() => list.map(withPrayerCovers), [list]), ok];
+export function usePrayers(filters, on = true, needAll = false) {
+  const [list, ok, all] = useCol(on ? 'prayers' : null, filters, needAll);
+  return [useMemo(() => list.map(withPrayerCovers), [list]), ok, all];
 }
 
 /** An event with the prayer-rota sessions that belong to it attached (read by planFor). */
 export function useLinkedPrayer(prog) {
-  const [list] = usePrayers([['programmeId', '==', prog ? prog.id : '']], !!(prog && prog.id));
-  return useMemo(() => (prog ? { ...prog, linkedPrayer: list } : prog), [prog, list]);
+  const [list, , all] = usePrayers([['programmeId', '==', prog ? prog.id : '']], !!(prog && prog.id), true);
+  return useMemo(() => (prog ? { ...prog, linkedPrayer: list, linkedReady: all } : prog), [prog, list, all]);
 }

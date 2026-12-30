@@ -11,8 +11,8 @@
 // prayers/{id}                          prayer rota sessions
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
-import { setDoc, patchDoc, delDoc, batch, getDoc, watchCol } from './db.js';
-import { uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
+import { setDoc, patchDoc, replaceDoc, replaceParts, delDoc, batch, getDoc, listDocs } from './db.js';
+import { firstName, uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
 export const P = {
@@ -64,9 +64,10 @@ export function newProgramme(settings, fields = {}) {
   return { id, main, priv };
 }
 
-export async function createProgramme(settings, fields) {
+/* Creating never waits for the server: with no signal the save sits on the phone, and the screen must still move on. */
+export function createProgramme(settings, fields) {
   const { id, main, priv } = newProgramme(settings, fields);
-  await batch([
+  batch([
     { op: 'set', path: P.prog(id), data: main },
     { op: 'set', path: P.priv(id), data: priv }
   ]);
@@ -80,21 +81,23 @@ export const saveProg = (id, data) => {
   return patchDoc(P.prog(id), d);
 };
 export const savePriv = (id, data) => patchDoc(P.priv(id), data);
+/**
+ * Live mode's save: { live: {...} } replaces the whole day, so yesterday's start times never carry into today.
+ * During the day only what changed is sent ('live.started.i1'), so two phones running it do not undo each other's taps.
+ */
+export const saveLiveParts = (id, parts) => replaceParts(P.priv(id), parts);
+export const saveBoardParts = (id, parts) => replaceParts(P.prog(id), { ...parts, updatedAt: Date.now() });
 /** What directors may see of a running day: order, leaders and start times. Kept in the published event so no private data is opened up. */
-export const saveBoard = (id, board) => patchDoc(P.prog(id), { board, updatedAt: Date.now() });
+export const saveBoard = (id, board) => replaceDoc(P.prog(id), { board, updatedAt: Date.now() });
 export const saveFin = (id, data) => patchDoc(P.fin(id), data);
 
-/** Read a collection once (not live). */
-export const readOnce = (col, filters = []) => new Promise((res) => {
-  let un = null, done = false;
-  un = watchCol(col, filters, (d) => { if (done) return; done = true; res(d || []); setTimeout(() => un && un(), 0); });
-});
-async function runChunks(ops) { for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400)); }
+/** Up to 400 changes at a time, without waiting for the server between them. */
+function sendChunks(ops) { for (let i = 0; i < ops.length; i += 400) batch(ops.slice(i, i + 400)); }
 
 /** A team is being removed: its tasks keep their person but lose the team, and people lose it from their teams. */
 export async function detachTeam(teamId, members) {
-  const ts = await readOnce('tasks', [['teamId', '==', teamId]]);
-  await runChunks([
+  const ts = await listDocs('tasks', [['teamId', '==', teamId]]); // needs a connection: the list must be complete
+  sendChunks([
     ...ts.map((t) => ({ op: 'patch', path: P.task(t.id), data: { teamId: '', updatedAt: Date.now() } })),
     ...members.filter((m) => (m.teamIds || []).includes(teamId)).map((m) => ({ op: 'patch', path: P.member(m.email || m.id), data: { teamIds: m.teamIds.filter((x) => x !== teamId) } }))
   ]);
@@ -103,7 +106,7 @@ export async function detachTeam(teamId, members) {
 
 export async function deleteProgramme(id, tasks) {
   // prayer sessions that belonged to it stay on the rota as regular prayer; its team notes go with it
-  const [linked, notes] = await Promise.all([readOnce('prayers', [['programmeId', '==', id]]), readOnce(P.notes(id))]);
+  const [linked, notes] = await Promise.all([listDocs('prayers', [['programmeId', '==', id]]), listDocs(P.notes(id))]);
   const ops = [
     ...linked.map((s) => ({ op: 'patch', path: P.prayer(s.id), data: { programmeId: '', updatedAt: Date.now() } })),
     ...notes.map((n) => ({ op: 'del', path: P.note(id, n.id) })),
@@ -112,11 +115,11 @@ export async function deleteProgramme(id, tasks) {
     { op: 'del', path: P.prog(id) },
     ...tasks.filter((t) => t.programmeId === id).map((t) => ({ op: 'del', path: P.task(t.id) }))
   ];
-  await runChunks(ops);
+  sendChunks(ops);
 }
 
 /** Copy a programme (or a whole year's plan) into a new date, resetting everything that happened. */
-export async function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
+export function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
   const id = uid();
   const start = prog.start ? addDays(prog.start, shiftDays) : '';
   const end = prog.end ? addDays(prog.end, shiftDays) : start;
@@ -126,9 +129,16 @@ export async function duplicateProgramme(settings, prog, priv, shiftDays = 0, ov
     year: start ? +start.slice(0, 4) : prog.year, createdAt: Date.now(), updatedAt: Date.now(), ...overrides
   };
   delete main.id; delete main._path;
+  /* what belongs to a date moves with the dates; what happened on the day stays behind */
+  delete main.board; delete main.covers;
+  const moved = (byDate) => Object.fromEntries(Object.entries(byDate || {}).map(([d, v]) => [addDays(d, shiftDays), v]));
+  main.leaders = moved(prog.leaders);
+  main.dayTitles = moved(prog.dayTitles);
+  main.dayInfo = Object.fromEntries(Object.entries(moved(prog.dayInfo)).map(([d, v]) => [d, { questions: (v && v.questions) || '' }]));
+  main.specialDays = (prog.specialDays || []).map((x) => ({ ...x, id: uid(), date: x.date ? addDays(x.date, shiftDays) : '' }));
   main.published = isPublished(main.status);
-  const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map((i) => ({ ...i, id: uid(), d: false })) }));
-  await batch([
+  const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map(({ taskId, synced, ...i }) => ({ ...i, id: uid(), d: false })) }));
+  batch([
     { op: 'set', path: P.prog(id), data: main },
     { op: 'set', path: P.priv(id), data: { checklist, briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' } }
   ]);
@@ -155,14 +165,14 @@ export function checkpoint(prog, priv) {
 /* ---------- tasks ---------- */
 export function newTask(fields) {
   return {
-    title: '', programmeId: '', programmeName: '', programmeDate: '', assigneeEmail: '', assigneeName: '', teamId: '',
+    title: '', programmeId: '', programmeName: '', programmeDate: '', assigneeName: '', teamId: '',
     deadline: '', status: 'todo', notes: [], flag: null, seenAt: 0, createdAt: Date.now(), updatedAt: Date.now(), ...fields,
     assigneeEmail: lower(fields && fields.assigneeEmail)
   };
 }
-export async function addTask(fields) {
+export function addTask(fields) {
   const id = uid();
-  await setDoc(P.task(id), newTask(fields));
+  setDoc(P.task(id), newTask(fields));
   return id;
 }
 export const saveTask = (id, data) => patchDoc(P.task(id), { ...data, updatedAt: Date.now() });
@@ -177,7 +187,8 @@ export const seeTask = (id, by) => patchDoc(P.task(id), { seenAt: Date.now(), up
 /** Who to message about a task: the person, else the team's director. */
 export function taskContact(task, settings, members) {
   const m = task.assigneeEmail && members.find((x) => x.email === task.assigneeEmail);
-  if (m) return { name: m.name || task.assigneeName, phone: m.phone };
+  const inTeams = (test) => settings.teams.flatMap(teamPeople).find((p) => p.phone && test(p));
+  if (m) return { name: m.name || task.assigneeName, phone: m.phone || (inTeams((p) => lower(p.email) === m.email) || {}).phone || '' };
   const team = settings.teams.find((t) => t.id === task.teamId);
   if (task.assigneeName) {
     const n = lower(task.assigneeName);
@@ -185,17 +196,18 @@ export function taskContact(task, settings, members) {
     if (pm) return { name: pm.name, phone: pm.phone };
     const tp = teamPeople(team).find((p) => lower(p.name) === n);
     if (tp) return { name: tp.name, phone: tp.phone };
+    const elsewhere = inTeams((p) => lower(p.name) === n);
+    return { name: task.assigneeName, phone: elsewhere ? elsewhere.phone : '' }; // never someone else's number under this name
   }
   const lead = teamLead(team);
-  if (lead && (lead.phone || lead.name)) return { name: task.assigneeName || lead.name, phone: lead.phone };
-  return { name: task.assigneeName || '', phone: '' };
+  return lead ? { name: lead.name || '', phone: lead.phone || '' } : { name: '', phone: '' };
 }
 
 export function taskMessage(task, settings, contact) {
   const tpl = (settings.templates || []).find((t) => t.name === 'New task');
   const text = tpl ? tpl.text : 'Hi {name}, you have a new task for {event} ({date}): {task}. Due {due}. {link}';
   return fillTpl(text, {
-    name: (contact.name || '').split(' ')[0] || 'there',
+    name: firstName(contact.name) || 'there',
     event: task.programmeName || 'Driven',
     date: task.programmeDate ? fmtDate(task.programmeDate) : '',
     task: task.title,
@@ -209,7 +221,7 @@ export function reminderMessage(task, settings, contact) {
   const tpl = (settings.templates || []).find((t) => t.name === 'Reminder');
   const text = tpl ? tpl.text : 'Hi {name}, a gentle reminder for {event}: {task} is due {due}. Is everything on track?';
   return fillTpl(text, {
-    name: (contact.name || '').split(' ')[0] || 'there',
+    name: firstName(contact.name) || 'there',
     event: task.programmeName || 'Driven',
     date: task.programmeDate ? fmtDate(task.programmeDate) : '',
     task: task.title,
@@ -221,7 +233,7 @@ export function reminderMessage(task, settings, contact) {
 /** One message with everything open for one person or team. */
 export function bundleMessage(name, tasks) {
   const lines = tasks.map((t) => `• ${t.title}${t.programmeName ? ' (' + t.programmeName + ')' : ''}${t.deadline ? ', due ' + fmtDate(t.deadline) : ''}`);
-  return `Hi ${(name || '').split(' ')[0] || 'there'}, here are your open Driven tasks:\n\n${lines.join('\n')}\n\nSee them in Driven Command: ${appUrl()}`;
+  return `Hi ${firstName(name) || 'there'}, here are your open Driven tasks:\n\n${lines.join('\n')}\n\nSee them in Driven Command: ${appUrl()}`;
 }
 
 /* ---------- prayer rota ---------- */
@@ -234,23 +246,21 @@ export function newSession(settings, fields = {}) {
 export const saveSession = (id, data) => patchDoc(P.prayer(id), { ...data, updatedAt: Date.now() });
 export const delSession = (id) => delDoc(P.prayer(id));
 /** Change or delete many sessions at once: [{ id, data }] to change, [id] to delete. */
-export async function changeSessions(list) {
+export function changeSessions(list) {
   const ops = list.map((x) => ({ op: 'patch', path: P.prayer(x.id), data: { ...x.data, updatedAt: Date.now() } }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+  sendChunks(ops);
 }
-export async function delSessions(ids) {
-  const ops = ids.map((id) => ({ op: 'del', path: P.prayer(id) }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+export function delSessions(ids) {
+  sendChunks(ids.map((id) => ({ op: 'del', path: P.prayer(id) })));
 }
-export async function addSessions(list) {
-  const ops = list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: { ...s, updatedAt: Date.now() } }));
-  for (let i = 0; i < ops.length; i += 400) await batch(ops.slice(i, i + 400));
+export function addSessions(list) {
+  sendChunks(list.map((s) => ({ op: 'set', path: P.prayer(uid()), data: { ...s, updatedAt: Date.now() } })));
 }
 
 /* ---------- unavailable dates ---------- */
-export async function addUnavailable(list) {
+export function addUnavailable(list) {
   const ops = list.map((u) => ({ op: 'set', path: P.unav(uid()), data: { ...u, createdAt: Date.now() } }));
-  await batch(ops);
+  batch(ops);
 }
 export const delUnavailable = (id) => delDoc(P.unav(id));
 
@@ -259,6 +269,12 @@ export function isUnavailable(lead, date, list) {
   const e = lower(lead.email), n = lower(lead.name);
   return list.some((u) => u.date === date && ((e && lower(u.email) === e) || (n && lower(u.name) === n)));
 }
+
+/** Some leads have a time and others do not, so nobody knows when those others start. */
+export const someUntimed = (session) => {
+  const leads = (session.leads || []).filter((l) => clean(l.name));
+  return leads.some((l) => l.start) && leads.some((l) => !l.start);
+};
 
 /** Stretches of a session that no lead covers. A lead with no times covers the whole session. */
 export function leadGaps(session) {
@@ -287,20 +303,6 @@ export function leadGaps(session) {
   return gaps.filter((g) => g.start !== g.end);
 }
 
-/** Parse pasted lead lines: "05:00-05:30 Jane Doe", "Jane Doe 05:00", or just "Jane Doe". */
-export function parseLeads(text) {
-  return String(text || '').split('\n').map((l) => l.replace(/^\s*\d+\s*[.)\-]\s+/, '').trim()).filter(Boolean).map((l) => {
-    const m = /(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
-    const one = /(\d{1,2})[:.](\d{2})\s*(am|pm)?/i.exec(l);
-    const t24 = (h, mm, ap) => { h = +h; if (ap) { ap = ap.toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; } return String(h).padStart(2, '0') + ':' + mm; };
-    let start = '', end = '', name = l;
-    if (m) { start = t24(m[1], m[2], m[3]); end = t24(m[4], m[5], m[6]); name = l.replace(m[0], ''); }
-    else if (one) { start = t24(one[1], one[2], one[3]); name = l.replace(one[0], ''); }
-    name = clean(name.replace(/^[\s:,\-–]+|[\s:,\-–]+$/g, ''));
-    return { id: uid(), name, start, end, email: '' };
-  }).filter((x) => x.name);
-}
-
 /** Split a session evenly between its leads. */
 export function splitEvenly(session) {
   const toM = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
@@ -313,21 +315,22 @@ export function splitEvenly(session) {
 }
 
 /** Reminder to someone leading a session of an event. Uses the "Session reminder" message from the Library. */
-export function sessionMessage(settings, { name, event, date, time, questions }) {
+export function sessionMessage(settings, { name, event, date, time, questions, hosting }) {
   const tpl = (settings.templates || []).find((t) => t.name === 'Session reminder');
-  return fillTpl(tpl ? tpl.text : 'Hi {name}, a reminder that you are leading {event} on {date}{time}. {task}God bless you.', {
-    name: (name || '').split(' ')[0], event, date: fmtDay(date), time: time ? ' at ' + time : '', task: questions ? 'Questions for the day:\n' + questions + '\n\n' : ''
+  const text = tpl ? tpl.text : 'Hi {name}, a reminder that you are leading {event} on {date}{time}. {task}God bless you.';
+  return fillTpl(hosting ? text.replace(/\bleading\b/g, 'hosting') : text, {
+    name: firstName(name), event, date: fmtDay(date), time: !time ? '' : (time.includes(' to ') ? ' from ' : ' at ') + time, task: questions ? 'Questions for the day:\n' + questions + '\n\n' : ''
   });
 }
 export function inviteMessage(settings, { name, email }) {
   const tpl = (settings.templates || []).find((t) => t.name === 'Invite');
-  return fillTpl(tpl ? tpl.text : 'Hi {name}, you now have access to Driven Command. Open {link} and sign in with {email}.', { name: (name || '').split(' ')[0], link: appUrl(), email });
+  return fillTpl(tpl ? tpl.text : 'Hi {name}, you now have access to Driven Command. Open {link} and sign in with {email}.', { name: firstName(name), link: appUrl(), email });
 }
 
 export function leadMessage(settings, lead, session) {
   const tpl = (settings.templates || []).find((t) => t.name === 'Prayer slot');
   return fillTpl(tpl ? tpl.text : 'Hi {name}, you are leading prayer on {date}, {time}.', {
-    name: (lead.name || '').split(' ')[0], date: fmtDay(session.date), time: span(lead.start || session.start, lead.end || session.end), event: session.title
+    name: firstName(lead.name), date: fmtDay(session.date), time: span(lead.start || session.start, lead.end || session.end), event: session.title
   });
 }
 

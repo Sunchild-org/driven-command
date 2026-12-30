@@ -6,8 +6,8 @@ import { patchDoc } from '../lib/db.js';
 import { ROLES, roleLabel, roleName, defaultTypes, upgradeTypes, upgradableTypes, CHECKLIST_VERSION } from '../lib/defaults.js';
 import { FOR, itemFor } from '../lib/checklists.js';
 import { DEMO } from '../config.js';
-import { uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
-import { exportAll, importBackup, convertOldHub, runOps } from '../lib/backup.js';
+import { cleanEmail, clean, uid, lower, download, today, openWA, plural, teamPeople } from '../lib/util.js';
+import { exportAll, importBackup, checkBackup, convertOldHub, runOps } from '../lib/backup.js';
 import { getEngine } from '../lib/db.js';
 import { AlertStatus } from './alerts.jsx';
 
@@ -78,7 +78,7 @@ function People() {
   const [bulk, setBulk] = useState(false);
   const sorted = [...members].sort((a, b) => ROLES.findIndex((r) => r[0] === a.role) - ROLES.findIndex((r) => r[0] === b.role) || (a.name || '').localeCompare(b.name || ''));
   /* team people with an email who cannot sign in yet, or who are not yet linked to this team */
-  const contacts = settings.teams.flatMap((t) => teamPeople(t).map((p) => ({ ...p, teamId: t.id, team: t.name, k: p.title }))).filter((c) => { if (!c.email) return false; const m = members.find((x) => x.email === lower(c.email)); return !m || !(m.teamIds || []).includes(c.teamId); });
+  const contacts = settings.teams.flatMap((t) => teamPeople(t).map((p) => ({ ...p, teamId: t.id, team: t.name, k: p.title }))).filter((c) => { if (!cleanEmail(c.email)) return false; const m = members.find((x) => x.email === lower(c.email)); return !m || !(m.teamIds || []).includes(c.teamId); });
   return (
     <div>
       <div class="note">Everyone signs in with their Google (Gmail) account. Add their exact Gmail address here first, or they'll see "no access". Directors only ever see their own tasks, approved events, the year plan and the prayer rota.</div>
@@ -99,15 +99,15 @@ function People() {
         <Sheet title="Give access to team contacts" onClose={() => setBulk(false)}>
           <p class="small">These team people have an email in Teams but cannot yet see their team's tasks. New people get the Director role. People who already have access are added to the extra team.</p>
           <div class="list">{contacts.map((c) => <div class="li static"><span class="grow"><span class="t">{c.name || c.email}</span><div class="s">{c.team} {c.k} · {c.email}</div></span></div>)}</div>
-          <button class="btn pri block" style="margin-top:12px" onClick={async () => {
+          <button class="btn pri block" style="margin-top:12px" onClick={() => {
             const by = {};
             contacts.forEach((c) => { const e = lower(c.email); by[e] = by[e] || { name: c.name, phone: c.phone, teamIds: [] }; by[e].teamIds.push(c.teamId); });
             for (const [e, v] of Object.entries(by)) {
               const m = members.find((x) => x.email === e);
-              if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
-              else await saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
+              if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
+              else saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
             }
-            toast(plural(Object.keys(by).length, 'person') + ' can now sign in'); setBulk(false);
+            toast(plural(Object.keys(by).length, 'person', 'people') + ' can now sign in'); setBulk(false);
           }}>Give access</button>
         </Sheet>
       )}
@@ -116,7 +116,7 @@ function People() {
 }
 
 function MemberSheet({ m, myRole, me, onClose }) {
-  const { settings } = useApp();
+  const { settings, members } = useApp();
   const isNew = !m.email;
   const [f, setF] = useState({ email: '', name: '', phone: '', role: 'director', teamIds: [], techLead: false, active: true, ...m });
   const up = (v) => { const n = { ...f, ...v }; setF(n); if (!isNew) saveMember(f.email, v); };
@@ -126,9 +126,18 @@ function MemberSheet({ m, myRole, me, onClose }) {
   const roles = ROLES.filter(([k]) => k !== 'owner' || ownerRec).map(([k]) => [k, roleLabel(k, settings)]);
   const tech = settings.teams.find((t) => lower(t.name) === 'technical');
   const invite = () => openWA(f.phone, inviteMessage(settings, { name: f.name, email: f.email }));
+  /* their Gmail leaves Teams too, or "Give access to team contacts" would let them back in */
+  const remove = () => {
+    const isTheirs = (p) => lower(p.email) === lower(f.email);
+    if (settings.teams.some((t) => teamPeople(t).some(isTheirs))) {
+      ss({ teams: settings.teams.map((t) => (teamPeople(t).some(isTheirs) ? { ...t, people: teamPeople(t).map((p) => (isTheirs(p) ? { ...p, email: '' } : p)) } : t)) });
+    }
+    removeMember(f.email);
+    onClose();
+  };
   return (
     <Sheet title={isNew ? 'Add a person' : f.name || f.email} onClose={onClose}>
-      {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: lower(v) })} /> : <p class="small mute">{f.email}</p>}
+      {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: v })} /> : <p class="small mute">{f.email}</p>}
       <Text label="Name" value={f.name} onSave={(v) => up({ name: v })} />
       <Text label="WhatsApp number" type="tel" value={f.phone} onSave={(v) => up({ phone: v })} hint="Used for one-tap task messages. 080… numbers are fine." />
       <Select label="Role" value={f.role} disabled={!canEdit || self} onSave={(v) => up({ role: v })} options={roles} />
@@ -137,20 +146,24 @@ function MemberSheet({ m, myRole, me, onClose }) {
         <div class="chips" style="margin-top:-6px">{settings.teams.map((t) => (
           <button class={'chip' + ((f.teamIds || []).includes(t.id) ? ' on' : '')} onClick={() => up({ teamIds: (f.teamIds || []).includes(t.id) ? f.teamIds.filter((x) => x !== t.id) : [...(f.teamIds || []), t.id] })}>{t.name}</button>
         ))}</div>
+        {!(f.teamIds || []).length && <p class="tiny mute">No team chosen yet. They will only see tasks given to them by name.</p>}
         <Toggle label="Technical lead" hint="Can also set the host on the prayer rota." on={!!f.techLead} onChange={(v) => up({ techLead: v, ...(v && tech && !(f.teamIds || []).includes(tech.id) ? { teamIds: [...(f.teamIds || []), tech.id] } : {}) })} />
       </>)}
       {!isNew && !self && canEdit && <Toggle label="Access paused" hint="Keeps their record but stops them signing in." on={f.active === false} onChange={(v) => up({ active: !v })} />}
       {isNew ? (
-        <button class="btn pri block" onClick={async () => {
-          const e = lower(f.email);
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('Enter a valid email address.', true); return; }
-          await saveMember(e, { ...f, email: e, addedAt: Date.now() });
-          toast('Added. They can sign in now.'); onClose();
+        <button class="btn pri block" onClick={() => {
+          const e = cleanEmail(f.email);
+          if (!e) { toast('Enter a valid email address.', true); return; }
+          if (!clean(f.name)) { toast('Add their name, as you write it on the rota.', true); return; }
+          const known = members.find((x) => lower(x.email) === e);
+          if (known) { toast((known.name || e) + ' is already on the list. Close this and tap their name to change anything.', true); return; }
+          saveMember(e, { ...f, email: e, addedAt: Date.now() });
+          toast('Added. They can sign in now. Their alerts can start in about 20 minutes.'); onClose();
         }}>Give access</button>
       ) : (
         <div class="btns">
-          {f.phone && <button class="btn wa" onClick={invite}><Icon n="wa" />Send invite</button>}
-          {!self && canEdit && <Confirm onYes={() => { removeMember(f.email); onClose(); }}>Remove access</Confirm>}
+          {f.phone ? <button class="btn wa" onClick={invite}><Icon n="wa" />Send invite</button> : <p class="tiny mute grow">Add their WhatsApp number to send the invite.</p>}
+          {!self && canEdit && <Confirm onYes={remove}>Remove access</Confirm>}
         </div>
       )}
     </Sheet>
@@ -189,10 +202,11 @@ function TeamSheet({ t, teams, save, onClose }) {
   const people = teamPeople(t);
   const setP = (j, v) => up({ people: arr.set(people, j, v) });
   const access = (p) => { const m = p.email && (members || []).find((x) => x.email === lower(p.email)); return !m ? 'none' : (m.teamIds || []).includes(t.id) ? 'yes' : 'other'; };
-  const give = async (p) => {
-    const e = lower(p.email), m = (members || []).find((x) => x.email === e);
-    if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
-    else await saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
+  const give = (p) => {
+    const e = cleanEmail(p.email), m = (members || []).find((x) => x.email === e);
+    if (!e) { toast('That Gmail is not complete. Check it first.', true); return; }
+    if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
+    else saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
     toast((p.name || e) + ' can now see ' + t.name + ' tasks');
   };
   return (
@@ -219,7 +233,7 @@ function TeamSheet({ t, teams, save, onClose }) {
         </div>
       ))}
       <div class="btns"><button class="btn" onClick={() => up({ people: [...people, { id: uid(), title: people.length ? '' : 'Director', name: '', phone: '', email: '' }] })}><Icon n="plus" />Add a person</button></div>
-      <Confirm onYes={async () => { const n = await detachTeam(t.id, isOwner ? members : []); save(arr.del(teams, i)); onClose(); toast(n ? plural(n, 'task') + ' kept, now with no team. Find them in All tasks under No team.' : 'Team removed'); }} confirmText="Tap again: remove team (its tasks stay, with no team)">Remove team</Confirm>
+      <Confirm onYes={async () => { let n; try { n = await detachTeam(t.id, isOwner ? members : []); } catch (e) { toast('Connect to the internet first, then remove the team.', true); return; } save(arr.del(teams, i)); onClose(); toast(n ? plural(n, 'task') + ' kept, now with no team. Find them in All tasks under No team.' : 'Team removed'); }} confirmText="Tap again: remove team (its tasks stay, with no team)">Remove team</Confirm>
     </Sheet>
   );
 }
@@ -326,16 +340,16 @@ function TypeSheet({ t, types, save, onClose }) {
       <Toggle label="Multi-day series" hint="A new event of this type starts with one daily session in its plan. Each day then gets its own leader, title, questions and reminder." on={!!t.series} onChange={(v) => up({ series: v })} />
       {cl.map((ph, pi) => (
         <div class="card flat" style="margin-top:12px">
-          <div class="row"><input value={ph.name} style="font-weight:600" onChange={(e) => setCl(arr.set(cl, pi, { name: e.target.value }))} aria-label="Phase name" />
+          <div class="row"><Text value={ph.name} style="font-weight:600" onSave={(v) => setCl(arr.set(cl, pi, { name: v }))} aria-label="Phase name" />
             <RowTools i={pi} n={cl.length} onMove={(i, d) => setCl(arr.move(cl, i, d))} onDel={(i) => setCl(arr.del(cl, i))} /></div>
           <div class="g2" style="margin-top:8px">
-            <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'}<input type="number" value={ph.offset} onChange={(e) => setCl(arr.set(cl, pi, { offset: +e.target.value || 0 }))} /></label>
+            <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'}<Text type="number" value={ph.offset} onSave={(v) => setCl(arr.set(cl, pi, { offset: +v || 0 }))} /></label>
             <label class="f">Counted from<select value={ph.anchor} onChange={(e) => setCl(arr.set(cl, pi, { anchor: e.target.value }))}><option value="start">Start date</option><option value="end">End date</option></select></label>
           </div>
           <p class="tiny mute" style="margin-top:-6px">Use minus for before: −28 is four weeks before.</p>
           {ph.items.map((it, ii) => (
             <div class="ck">
-              <span class="grow"><input value={it.t} style="min-height:40px;padding:6px 8px" onChange={(e) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} aria-label="Item" />
+              <span class="grow"><Text value={it.t} style="min-height:40px;padding:6px 8px" onSave={(v) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: v }) })))} aria-label="Item" />
                 <label class="tiny mute row" style="gap:6px;margin-top:4px">
                   For
                   <select
@@ -370,7 +384,7 @@ function Lists() {
       <p class="small mute" style="margin-top:-4px">Keep "Online", "Physical" and "Hybrid": the app uses them to choose each event's checklist, venue fields and Meet roles. Any other format is treated as physical.</p>
       <div class="card" style="padding:2px 12px">{f.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
-          <input value={x} onChange={(e) => ss({ formats: f.map((y, j) => (j === i ? e.target.value : y)) })} aria-label="Format" />
+          <Text value={x} onSave={(v) => ss({ formats: f.map((y, j) => (j === i ? v : y)) })} aria-label="Format" />
           <button class="icon" aria-label="Remove" onClick={() => ss({ formats: f.filter((_, j) => j !== i) })}><Icon n="trash" /></button>
         </div>
       ))}<button class="lnk" onClick={() => ss({ formats: [...f, 'New format'] })}>+ Add format</button></div>
@@ -378,7 +392,7 @@ function Lists() {
       <p class="small mute" style="margin-top:-4px">What each event review rates, on the scale set in General.</p>
       <div class="card" style="padding:2px 12px">{ra.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
-          <input value={x.name} onChange={(e) => ss({ reviewAreas: arr.set(ra, i, { name: e.target.value }) })} aria-label="Area" />
+          <Text value={x.name} onSave={(v) => ss({ reviewAreas: arr.set(ra, i, { name: v }) })} aria-label="Area" />
           <button class="icon" aria-label="Remove" onClick={() => ss({ reviewAreas: arr.del(ra, i) })}><Icon n="trash" /></button>
         </div>
       ))}<button class="lnk" onClick={() => ss({ reviewAreas: [...ra, { id: uid(), name: 'New area' }] })}>+ Add area</button></div>
@@ -391,6 +405,7 @@ function Data() {
   const { settings } = useApp();
   const [busy, setBusy] = useState('');
   const [oldPrev, setOldPrev] = useState(null);
+  const [restore, setRestore] = useState(null);
   const readJSON = (file) => file.text().then((t) => JSON.parse(t));
   const exp = async () => { setBusy('exp'); try { const d = await exportAll(); download('driven-command-backup-' + today() + '.json', 'application/json', JSON.stringify(d, null, 1)); patchDoc(P.settings, { lastBackup: Date.now() }); toast('Backup downloaded'); } catch (e) { toast('Export failed: ' + e.message, true); } setBusy(''); };
   return (
@@ -401,9 +416,22 @@ function Data() {
       <p class="small mute" style="margin-top:-4px">Writes everything from a Driven Command backup file back in. People and access are left as they are.</p>
       <label class="btn" style="cursor:pointer"><Icon n="upload" />Choose backup file<input type="file" accept="application/json,.json" hidden onChange={async (e) => {
         const f = e.target.files[0]; if (!f) return;
-        try { const n = await importBackup(await readJSON(f)); toast(plural(n, 'record') + ' restored'); } catch (err) { toast(err.message, true); }
+        try { setRestore(checkBackup(await readJSON(f))); } catch (err) { toast(err.message, true); }
         e.target.value = '';
       }} /></label>
+      {restore && (
+        <Sheet title="Restore this backup?" onClose={() => setRestore(null)}>
+          <p>Made on <b>{new Date(restore.at).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</b>, with {plural(Object.keys(restore.docs).length, 'record')}.</p>
+          <div class="warn err">Every event, task, session and team in the file goes back to how it was then. Changes made to them since are lost.</div>
+          <Confirm className="btn pri block" confirmText="Tap again: restore over what is here" onYes={async () => {
+            if (busy) return;
+            if (!navigator.onLine) { toast('Connect to the internet first.', true); return; }
+            setBusy('restore');
+            try { const n = await importBackup(restore); toast(plural(n, 'record') + ' restored'); setRestore(null); } catch (err) { toast('Restore did not finish: ' + err.message, true); }
+            setBusy('');
+          }}>{busy === 'restore' ? 'Restoring. Keep this open…' : 'Restore'}</Confirm>
+        </Sheet>
+      )}
       <Sec title="Import from the old Operations Hub" />
       <p class="small mute" style="margin-top:-4px">In the old Hub, open Settings and tap Export backup. Then choose that file here. Programmes, checklists, tasks, day logs, attendance totals, reviews and finance come across. The old Hub isn't changed.</p>
       <label class="btn" style="cursor:pointer"><Icon n="upload" />Choose old Hub backup<input type="file" accept="application/json,.json" hidden onChange={async (e) => {
@@ -417,7 +445,7 @@ function Data() {
           <p class="small mute">Old task owners come across as names. Pick the right person on each task to send WhatsApp messages.</p>
           <button class="btn pri block" disabled={busy === 'old'} onClick={async () => {
             setBusy('old');
-            try { if (oldPrev.teams.length !== settings.teams.length) await patchDoc(P.settings, { teams: oldPrev.teams }); await runOps(oldPrev.ops); toast('Imported ' + plural(oldPrev.count, 'programme')); setOldPrev(null); go('programmes'); }
+            try { await runOps(oldPrev.ops); if (oldPrev.teams.length !== settings.teams.length) patchDoc(P.settings, { teams: oldPrev.teams }); toast('Imported ' + plural(oldPrev.count, 'programme')); setOldPrev(null); go('programmes'); }
             catch (err) { toast('Import failed: ' + err.message, true); }
             setBusy('');
           }}>{busy === 'old' ? 'Importing…' : 'Import'}</button>

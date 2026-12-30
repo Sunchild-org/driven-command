@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
 import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
@@ -75,9 +75,10 @@ export function NewProgramme({ onClose, start }) {
   const { settings } = useApp();
   const [f, setF] = useState({ name: '', typeId: settings.types[0] ? settings.types[0].id : '', format: settings.types[0] ? settings.types[0].format : 'Online', start: start || '', end: '', status: 'idea', theme: '' });
   const up = (v) => setF({ ...f, ...v });
-  const create = async () => {
+  const create = () => {
     if (!clean(f.name)) { toast('Give the event a name.', true); return; }
-    const id = await createProgramme(settings, { ...f, end: f.end || f.start });
+    if (f.start && f.end && f.end < f.start) { toast('The event ends before it starts. Check the dates.', true); return; }
+    const id = createProgramme(settings, { ...f, end: f.end || f.start });
     onClose();
     go('programmes/' + id);
   };
@@ -110,16 +111,35 @@ const STAGES = {
   after: [['review', 'Review'], ['finance', 'Finance'], ['report', 'Report']]
 };
 
+/** True until the newest copy has arrived once for this record, for 8 seconds at most. */
+function useFirstWait(id, isLatest) {
+  const [done, setDone] = useState('');
+  useEffect(() => {
+    if (isLatest || !navigator.onLine) { setDone(id); return; } // once shown, it stays: someone may be typing
+    const h = setTimeout(() => setDone(id), 8000);
+    return () => clearTimeout(h);
+  }, [id, isLatest]);
+  return !isLatest && done !== id;
+}
+
 export function ProgrammeDetail({ id, q }) {
   const app = useApp();
   const { full, leader, settings } = app;
   const [prog, ok] = useDoc(P.prog(id));
-  const [priv] = useDoc(full || leader ? P.priv(id) : null);
+  const [priv, , privSure, isLatest] = useDoc(full || leader ? P.priv(id) : null);
+  const isWaiting = useFirstWait(id, isLatest);
   const [tasks] = useCol(full || leader ? 'tasks' : null, [['programmeId', '==', id]]);
   const [notes] = useCol(full || leader ? P.notes(id) : null);
   if (!ok) return <p class="mute">Loading…</p>;
   if (!prog) return <Empty title="Event not found">It may have been deleted, or it isn't shared with you yet.<div class="btns"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
   if (!full && !leader) return <DirectorEvent prog={{ id, ...prog }} />;
+
+  /* The checklist, Day log and issues are not on this phone yet. Showing them as empty would let a tap overwrite the real ones. */
+  if (!priv && !privSure) return <Empty title="Getting this event…">Its checklist and records are not on this phone yet. This needs a connection the first time.<div class="btns" style="justify-content:center"><a class="btn" href="#/programmes">Back to events</a></div></Empty>;
+
+  /* A tap on an old copy would undo what the other owner has done since, so on weak data the newest one is waited for. */
+  const isJustMade = Date.now() - (prog.createdAt || 0) < 60e3;
+  if (full && isWaiting && navigator.onLine && !isJustMade) return <p class="mute">Getting the latest…</p>;
 
   const type = settings.types.find((t) => t.id === prog.typeId);
   /* Series days now live in the Plan. The old tab only appears while an older series list has not been moved over yet. */
@@ -144,6 +164,7 @@ export function ProgrammeDetail({ id, q }) {
         <Seg className="stage" value={stage} onChange={(s) => nav(s)} options={[['before', 'Before'], ['during', 'During'], ['after', 'After']]} />
         <Tabs value={tab} onChange={(t) => nav(stage, t)} options={tabs} />
       </div>
+      {full && !isLatest && !isJustMade && <div class="note noprint">This may not be the latest. If someone else is working on this event too, wait for a connection before you change anything.</div>}
       {tab === 'details' && <Details {...props} />}
       {tab === 'checklist' && <Checklist {...props} />}
       {tab === 'tasks' && <ProgTasks {...props} />}
@@ -200,6 +221,12 @@ function Details({ prog, priv, tasks, readOnly }) {
   const [formatKey, setFormatKey] = useState(0);
   const s = (v) => saveProg(prog.id, v);
   const physical = prog.format !== 'Online';
+  const [endKey, setEndKey] = useState(0);
+  const setEnd = (v) => {
+    if (!v || !prog.start || v >= prog.start) { s({ end: v }); return; }
+    toast('The end cannot be before the start.', true);
+    setEndKey(endKey + 1); // shows the saved date again
+  };
 
   /* A new format can mean a different checklist: ask before changing it. */
   const changeFormat = (format) => {
@@ -230,7 +257,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => s({ name: v })} />
       <div class="g2">
         <Text label="Starts" type="date" value={prog.start} onSave={(v) => s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) })} />
-        <Text label="Ends" type="date" value={prog.end || prog.start} onSave={(v) => s({ end: v })} />
+        <Text key={endKey} label="Ends" type="date" value={prog.end || prog.start} onSave={setEnd} />
       </div>
       <div class="g2">
         <Select label="Status" value={prog.status} onSave={(v) => s({ status: v })} options={YEAR_STATUS} />
@@ -260,7 +287,7 @@ function Details({ prog, priv, tasks, readOnly }) {
       <div class="btns">
         <button class="btn" onClick={() => setDup(true)}><Icon n="copy" />Duplicate</button>
         <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
-        {isOwner && <Confirm onYes={async () => { await deleteProgramme(prog.id, tasks); go('programmes'); toast('Event deleted'); }} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
+        {isOwner && <Confirm onYes={() => deleteProgramme(prog.id, tasks).then(() => { go('programmes'); toast('Event deleted'); }).catch(() => toast('Connect to the internet first, then delete.', true))} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
       </div>
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
       {swap && (
@@ -281,10 +308,10 @@ const countItems = (checklist) => (checklist || []).reduce((n, ph) => n + ph.ite
 function FormatSwitchSheet({ prog, priv, swap, onClose }) {
   const { format, checklist, lost } = swap;
   const ticked = checklist.reduce((n, ph) => n + ph.items.filter((i) => i.d).length, 0);
-  const keep = async () => { await saveProg(prog.id, { format }); toast('Format changed; checklist kept'); onClose(); };
-  const change = async () => {
-    await saveProg(prog.id, { format });
-    await savePriv(prog.id, { checklist });
+  const keep = () => { saveProg(prog.id, { format }); toast('Format changed; checklist kept'); onClose(); };
+  const change = () => {
+    saveProg(prog.id, { format });
+    savePriv(prog.id, { checklist });
     toast('Format and checklist changed');
     onClose();
   };
@@ -319,9 +346,9 @@ function DuplicateSheet({ prog, priv, onClose }) {
       <p class="small mute">Copies the details, run order and checklist (all unticked). Tasks, logs, attendance, review and finance are not copied.</p>
       <Text label="New name" value={name} onSave={setName} />
       <Text label="New start date" type="date" value={start} onSave={setStart} />
-      <button class="btn pri block" onClick={async () => {
+      <button class="btn pri block" onClick={() => {
         const shift = start && prog.start ? Math.round((new Date(start) - new Date(prog.start)) / 864e5) : 0;
-        const id = await duplicateProgramme(settings, prog, priv, shift, { name });
+        const id = duplicateProgramme(settings, prog, priv, shift, { name });
         onClose(); go('programmes/' + id);
       }}>Duplicate</button>
     </Sheet>
@@ -378,14 +405,14 @@ function Checklist({ prog, priv, readOnly, tasks = [] }) {
         return (
           <div>
             <div class="sec">
-              {edit ? <input value={ph.name} style="font-weight:600" onChange={(e) => save(arr.set(cl, pi, { name: e.target.value }))} /> : <h2 style="font-size:1.05rem">{ph.name}</h2>}
+              {edit ? <Text value={ph.name} style="font-weight:600" onSave={(v) => save(arr.set(cl, pi, { name: v }))} /> : <h2 style="font-size:1.05rem">{ph.name}</h2>}
               <span class="sp" />
               {!edit && due && <span class={'badge ' + (late ? 'bad' : open ? '' : 'good')}>{open ? (late ? 'Late · ' : '') + fmtShort(due) : 'Done'}</span>}
               {edit && <RowTools i={pi} n={cl.length} onMove={(i, d) => save(arr.move(cl, i, d))} onDel={(i) => save(arr.del(cl, i))} />}
             </div>
             {edit && (
               <div class="g2">
-                <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'} (minus = before)<input type="number" value={ph.offset} onChange={(e) => save(arr.set(cl, pi, { offset: +e.target.value || 0 }))} /></label>
+                <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'} (minus = before)<Text type="number" value={ph.offset} onSave={(v) => save(arr.set(cl, pi, { offset: +v || 0 }))} /></label>
                 <label class="f">Counted from<select value={ph.anchor} onChange={(e) => save(arr.set(cl, pi, { anchor: e.target.value }))}><option value="start">Start date</option><option value="end">End date</option></select></label>
               </div>
             )}
@@ -393,7 +420,7 @@ function Checklist({ prog, priv, readOnly, tasks = [] }) {
               {ph.items.map((it, ii) => (
                 <div class={'ck' + (it.d ? ' done' : '')}>
                   <input type="checkbox" checked={it.d} disabled={readOnly} onChange={() => tick(pi, ii)} aria-label={it.t} />
-                  {edit ? <input class="txt" value={it.t} style="min-height:38px;padding:6px 8px" onChange={(e) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} />
+                  {edit ? <Text className="txt" value={it.t} style="min-height:38px;padding:6px 8px" onSave={(v) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: v }) })))} />
                     : <span class="txt">{it.t}{it.taskId && (() => { const tk = tasks.find((y) => y.id === it.taskId); const bad = tk && tk.flag && tk.flag.open && tk.status !== 'done'; return <span class={'badge' + (bad ? ' bad' : tk && tk.status === 'done' ? ' good' : '')} style="margin-left:6px">{!tk ? 'Task' : tk.status === 'done' ? 'Task done' : bad ? 'Task: problem' : 'Task · ' + (tk.assigneeName || teamName(settings, tk.teamId) || 'open')}</span>; })()}</span>}
                   {edit ? <button class="icon" aria-label="Remove item" onClick={() => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.del(p2.items, ii) })))}><Icon n="trash" /></button>
                     : !readOnly && !it.d && !it.taskId && <button class="icon" aria-label="Turn into a task" title="Turn into a task" onClick={() => setToTask({ pi, ii, it, due })}><Icon n="user" /></button>}
@@ -426,9 +453,9 @@ function ChecklistToTask({ prog, item, onClose, onDone }) {
       <Select label="Team" value={teamId} onSave={setTeam} options={[['', 'Choose a team'], ...settings.teams.map((t) => [t.id, t.name])]} />
       <Text label="Deadline" type="date" value={deadline} onSave={setDeadline} />
       <p class="small mute">The task goes to the team's director. You can pick a specific person and send the WhatsApp message from the Tasks tab.</p>
-      <button class="btn pri block" onClick={async () => {
+      <button class="btn pri block" onClick={() => {
         const team = settings.teams.find((t) => t.id === teamId);
-        const id = await addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
+        const id = addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
           assigneeEmail: (teamLead(team) || {}).email || '', assigneeName: (teamLead(team) || {}).name || '' });
         toast('Task created'); onDone(id);
       }}>Create task</button>

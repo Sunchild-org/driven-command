@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
-import { setDoc, getDoc, patchDoc, DELETE } from '../lib/db.js';
+import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel, tookOver } from '../lib/util.js';
-import { sessionsFrom, endOf, coverOpensAt } from '../lib/sessions.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
+import { sessionsFrom, endOf, coverOpensAt, coverTime } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
 
@@ -15,6 +15,10 @@ const levelOf = (ms) => { for (const [lim, k] of LEVELS) if (ms <= lim) return k
 const until = (ms) => { const m = Math.round(ms / 60e3); if (m < 1) return 'now'; if (m < 60) return 'in ' + m + ' min'; const h = Math.floor(m / 60); return 'in ' + h + ' hour' + (h > 1 ? 's' : '') + (m % 60 >= 10 && h < 6 ? ' ' + (m % 60) + ' min' : ''); };
 
 const DAYS_AHEAD = 14;
+const READY_DAYS = 3;
+
+/** Is this saved answer about this session? A prayer session is known by its own id, so linking it to an event changes nothing. */
+const isAnswerTo = (c, s) => c.date === s.date && isForSession(c, s) && (s.kind === 'prayer' || c.progId === (s.progId || 'x'));
 
 function useWorld() {
   const { director, full, leaderOn, email } = useApp();
@@ -29,7 +33,7 @@ function useWorld() {
 function useAnswers(conf) {
   const { name, email } = useApp();
   const { progs, prayers } = useWorld();
-  const saved = (s) => conf.find((c) => lower(c.email) === email && c.progId === (s.progId || 'x') && c.date === s.date && isForSession(c, s));
+  const saved = (s) => conf.find((c) => lower(c.email) === email && isAnswerTo(c, s));
   /* whoever took a session over has already said yes to it */
   const answerOf = (s) => saved(s) || (tookOver([...progs, ...prayers], email, s) ? { status: 'ready' } : undefined);
   const save = (s, status) => {
@@ -39,7 +43,9 @@ function useAnswers(conf) {
     });
   };
   const answer = async (sessions, status) => {
-    await Promise.all(sessions.map((s) => save(s, status)));
+    if (!navigator.onLine) toast('Saved on this phone, not sent yet. Keep the app open until it says Synced.', true);
+    const sent = await Promise.all(sessions.map((s) => save(s, status)));
+    if (!sent.every(Boolean)) return; // refused: the reason is already on the screen
     toast(status === 'ready'
       ? 'Thank you. Operations can see you are ready' + (sessions.length > 1 ? ' for all ' + sessions.length + '.' : '.')
       : 'Operations has been told you cannot make it.');
@@ -80,7 +86,7 @@ export function SessionNotice({ compact = false }) {
   const needsAnswer = !mineConf && lv !== 'day';
   if (compact && lv !== '10m' && !needsAnswer) {
     return (
-      <a class={'snotice slim lv-' + lv} href="#/" role="status">
+      <a class={'snotice slim lv-' + lv} href="#/">
         <Icon n="bell" />
         <span class="when">{until(ms).replace(/^in /, 'In ')}</span>
         <span class="grow">{next.title}</span>
@@ -116,9 +122,11 @@ export function useMySessions() {
 /** The answer line under one session: two buttons until it is answered, then what was said and a way to change it. */
 function AnswerLine({ s, said, answer }) {
   if (!said) {
+    /* "I'm ready" is asked close to the day: a yes two weeks ahead means little, and every answer is read again and again */
+    const isClose = s.date <= addDays(today(), READY_DAYS);
     return (
       <div class="answers">
-        <button class="btn sm pri" onClick={() => answer([s], 'ready')}>I'm ready</button>
+        {isClose && <button class="btn sm pri" onClick={() => answer([s], 'ready')}>I'm ready</button>}
         <button class="btn sm" onClick={() => answer([s], 'cant')}>Can't make it</button>
       </div>
     );
@@ -173,29 +181,43 @@ export function CoverNotice() {
   const sessions = sessionsFrom(progs, prayers, 1).filter((s) => now >= coverOpensAt(s.at.getTime()) && s.at - now > -60e3);
   const hits = [];
   cants.filter((c) => lower(c.email) !== email).forEach((c) => {
-    const s = sessions.find((x) => (x.progId || 'x') === c.progId && x.date === c.date && isForSession(c, x) && (x.email ? x.email === lower(c.email) : isMeIn(x.who, [c.name])));
+    const s = sessions.find((x) => isAnswerTo(c, x) && (x.email ? x.email === lower(c.email) : isMeIn(x.who, [c.name]) || (personFor(x.who, '', everyone) || {}).email === lower(c.email)));
     if (s && !isMySession(s, email, names, everyone) && !hits.some((h) => h.s.key === s.key)) hits.push({ c, s });
   });
   /* the person who could not make it is told who took over */
   const forYou = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) forYou.push({ ...c, k }); }));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).filter(([, c]) => c && c.name).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) {
+    /* if the first person to take it later could not make it either, name whoever has it now; if it came back to you, there is nothing to say */
+    const holder = lastCover(p.covers, c.date, [c.itemId], c.from) || c;
+    if (lower(holder.email) !== email) {
+      const stillOn = (p.leads || []).some((l) => lower(l.email) === email) || (!!p.host && !p.hostEmail && !!p.leads && isMySession({ who: p.host }, email, names, everyone));
+      forYou.push({ ...c, name: holder.name, k, time: coverTime(p, c), stillOn });
+    }
+  } }));
   if (!hits.length && !forYou.length) return null;
   const take = async (h) => {
-    if (busy) return; setBusy(true);
+    if (busy) return;
+    if (!navigator.onLine) { toast('You are offline. Connect first, then tap again.', true); return; }
+    setBusy(true);
     try {
-      const fresh = await getDoc(h.s.ref);
-      const covers = (fresh && fresh.covers) || {};
-      const key = coverKey(h.s.date, h.s.itemId, h.s.who);
-      if (covers[key]) { toast('Already taken by ' + covers[key].name + '.', true); return; }
-      await patchDoc(h.s.ref, { covers: { ...covers, [key]: { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref } } });
+      const cover = { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref };
+      const noAnswer = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20e3));
+      const spot = await Promise.race([addCover(h.s.ref, cover, placeCover), noAnswer]);
+      if (spot.taken) { toast(names.some((n) => lower(n) === lower(spot.taken)) ? 'You already have this session.' : 'Already taken by ' + spot.taken + '.', true); return; }
+      /* taking it is a yes, also after an earlier no. The robot looks at new answers every minute, so its alerts change at once. */
+      const saidNo = cants.find((c) => lower(c.email) === email && isAnswerTo(c, h.s));
+      const { progId, date, itemId, item } = saidNo || { progId: h.s.progId || 'x', date: h.s.date, itemId: h.s.itemId, item: h.s.title };
+      setDoc(P.confirm(saidNo ? saidNo.id : confId(h.s, email)), { email, name: names[0], progId, date, itemId, item, status: 'ready', at: Date.now() });
       toast('You are now ' + (h.s.isHost ? 'hosting ' : 'leading ') + h.s.event + '.');
-    } catch (e) { toast('Someone else may have taken it first. Check again.', true); } finally { setBusy(false); }
+    } catch (e) {
+      toast(e.message === 'gone' ? 'This session was just removed.' : /permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);
+    } finally { setBusy(false); }
   };
   return [...forYou.slice(0, 2).map((c) => (
     <div class="snotice" key={c.k}>
       <div class="row" style="align-items:flex-start">
         <Icon n="bell" />
-        <span class="grow"><b>{c.name} is {coverText(c.item)} for you</b><div class="small">{fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}. You are free.</div></span>
+        <span class="grow"><b>{c.name} is {coverText(c.item)} for you</b><div class="small">{fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}. {c.stillOn ? 'You still have another part in it.' : 'You are free.'}</div></span>
         <button class="icon" aria-label="Dismiss" onClick={() => { dismiss({ key: c.k }, 'cv'); bump((x) => x + 1); }}><Icon n="x" /></button>
       </div>
     </div>
@@ -227,44 +249,73 @@ export function OwnerReminders({ part = 'all' }) {
   const { progs, prayers, conf } = useWorld();
   const [tokens] = useCol('pushTokens');
   const now = useNow(60000);
+  const [showAll, setShowAll] = useState(false);
   /* someone whose phone has alerts on (and was seen this week) is reminded by the robot, so no WhatsApp is needed */
   const hasAlerts = (p) => !!p && !!p.email && tokens.some((x) => lower(x.email) === lower(p.email) && now - (x.seen || x.at || 0) < 7 * 864e5);
   const all = sessionsFrom(progs, prayers, 2).filter((s) => s.at - now > -3 * 60e3);
   const person = (s) => personFor(s.who, s.email, everyone);
-  const answerOf = (s, p) => p && (conf.find((c) => lower(c.email) === lower(p.email) && c.date === s.date && isForSession(c, s) && c.progId === (s.progId || 'x'))
+  const answerOf = (s, p) => p && (conf.find((c) => lower(c.email) === lower(p.email) && isAnswerTo(c, s))
     || (tookOver([...progs, ...prayers], p.email, s) ? { status: 'ready' } : undefined));
   const cant = all.filter((s) => { const p = person(s); const a = answerOf(s, p); return a && a.status === 'cant'; });
   const soon = all.filter((s) => s.at - now <= 12 * 3600e3);
-  const notReady = soon.filter((s) => { const p = person(s); return p && !answerOf(s, p); });
+  const notReady = soon.filter((s) => !answerOf(s, person(s))); // someone who is not in People cannot answer, so they show too
   const prog = (s) => progs.find((p) => p.id === s.progId);
   const sentStage = (s) => { const info = (prog(s) && prog(s).dayInfo && prog(s).dayInfo[s.date]) || {}; const v = info.sent && info.sent[lower(s.who)]; return v === true ? 12 : v || (info.reminded ? 12 : null); };
   const dueStage = (s) => stageOf(s.at - now);
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone && !hasAlerts(person(s)); });
   const notReadyOnly = notReady.filter((s) => !unsent.includes(s));
   const covered = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k }); }));
-  covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const undo = (c) => patchDoc(c.ref, { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).filter(([, c]) => c && c.name).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, time: coverTime(p, c), replaced: isSuperseded(p.covers, c) || (!!p.leads && lower(holderOf(p, c)) !== lower(c.name)) }); }));
+  const coveredNow = covered.filter((c) => !c.replaced);
+  coveredNow.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  /* Once "Adjust today" is used, the day's own list holds the person who covered. The first person goes back there too. */
+  const giveBackOnTheDay = async (c) => {
+    const swap = (who) => splitNames(who).map((n) => (lower(n) === lower(c.name) ? c.from : n)).join(', ');
+    const put = async (path, field) => {
+      const d = await getDoc(path).catch(() => null);
+      const day = d && d[field];
+      if (!day || day.date !== c.date) return;
+      const patch = {};
+      if (Array.isArray(day.items)) patch[field + '.items'] = day.items.map((r) => (r.id === c.itemId ? { ...r, who: swap(r.who) } : r));
+      if (day.who && day.who[c.itemId]) patch[field + '.who.' + c.itemId] = swap(day.who[c.itemId]);
+      if (Object.keys(patch).length) patchDoc(path, patch);
+    };
+    put(c.ref, 'board');
+    put(c.ref + '/private/main', 'live');
+  };
+  const lastUndo = useRef(-1e6); // the list moves up after a tap, and a second quick tap would land on someone else
+  const undo = async (c) => {
+    if (performance.now() - lastUndo.current < 1000) return;
+    lastUndo.current = performance.now();
+    const isRota = c.ref.startsWith('prayers/');
+    const saved = isRota ? await getDoc(c.ref).catch(() => null) : null;
+    const plan = saved && saved.covers && saved.covers[c.k] ? undoOnRota(saved, c.k) : {};
+    patchDoc(c.ref, { ...plan, ['covers.' + c.k]: DELETE, updatedAt: Date.now() });
+    if (!isRota) giveBackOnTheDay(c);
+    toast('Back to ' + c.from + '.');
+  };
+  const few = (list) => (showAll ? list : list.slice(0, 6));
+  const more = (list) => list.length > 6 && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show fewer' : 'Show all ' + list.length}</button>;
   const top = part !== 'later', later = part !== 'top';
-  if (!(top && (cant.length || unsent.length || covered.length)) && !(later && notReadyOnly.length)) return null;
+  if (!(top && (cant.length || unsent.length || coveredNow.length)) && !(later && notReadyOnly.length)) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
-    openWA(p.phone, sessionMessage(settings, { name: p.name, event: s.title, date: s.date, time: s.time ? span(s.time, s.end) : '', questions: info.questions || '' }));
+    openWA(p.phone, sessionMessage(settings, { name: p.name, event: s.isHost ? s.event : s.title, date: s.date, time: s.time ? span(s.time, s.end) : '', questions: info.questions || '', hosting: s.isHost }));
     if (pr && s.kind === 'event') saveProg(pr.id, { dayInfo: { ...(pr.dayInfo || {}), [s.date]: { ...info, sent: { ...(info.sent || {}), [lower(s.who)]: dueStage(s) || 1 } } } });
   };
   const row = (s, tone) => (
     <div class="li static" key={s.key}>
       <span class="grow"><span class="t">{s.who}</span><div class="s">{s.title} · {fmtDay(s.day)}{s.time ? ', ' + hm(s.time) : ''} · {until(Math.max(0, s.at - now))}{tone !== 'cant' && dueStage(s) ? ' · ' + dueStage(s) + '-hour reminder' : ''}</div></span>
-      {tone === 'cant' ? <span class="badge bad">Can't make it</span> : person(s) && person(s).phone ? <button class="btn sm wa" onClick={() => send(s)}><Icon n="wa" />Message</button> : null}
+      {tone === 'cant' ? <span class="badge bad">Can't make it</span> : person(s) && person(s).phone ? <button class="btn sm wa" onClick={() => send(s)}><Icon n="wa" />Message</button> : !person(s) ? <span class="badge">Not in People</span> : null}
     </div>
   );
   return (
     <div style="margin-top:14px">
-      {top && covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is {coverText(c.item)}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
+      {top && coveredNow.length > 0 && <><h2>Covered ({coveredNow.length})</h2><div class="list">{coveredNow.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is {coverText(c.item)}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
       {top && cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
-      {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><p class="small mute" style="margin:-6px 0 8px">These people do not have phone alerts on, so a WhatsApp reminder is still needed.</p><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
-      {later && notReadyOnly.length > 0 && <><h2>Not confirmed yet ({notReadyOnly.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the person has not tapped "I'm ready".</p><div class="list">{notReadyOnly.slice(0, 6).map((s) => row(s))}</div></>}
+      {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><p class="small mute" style="margin:-6px 0 8px">These people do not have phone alerts on, so a WhatsApp reminder is still needed.</p><div class="list">{few(unsent).map((s) => row(s))}</div>{more(unsent)}</>}
+      {later && notReadyOnly.length > 0 && <><h2>Not confirmed yet ({notReadyOnly.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the person has not tapped "I'm ready".</p><div class="list">{few(notReadyOnly).map((s) => row(s))}</div>{more(notReadyOnly)}</>}
     </div>
   );
 }
@@ -287,8 +338,8 @@ export function CalendarButton({ always = false }) {
     toast('Open the file to add ' + mine.length + ' session' + (mine.length > 1 ? 's' : '') + ' to your calendar.');
   };
   return (
-    <div class="card" style="margin:12px 0;padding:12px 14px;display:flex;align-items:center;gap:12px">
-      <span style="color:var(--gold)"><Icon n="bell" /></span>
+    <div class="card calcard">
+      <span class="ic"><Icon n="bell" /></span>
       <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Its alarms ring even with data off. Plan changed? Tap again.</div></span>
       <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>

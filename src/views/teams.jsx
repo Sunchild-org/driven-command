@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, Seg } from '../ui.jsx';
 import { roleName } from '../lib/defaults.js';
 import { useCol, useOpenTasks, go } from '../lib/hooks.js';
-import { today, lower, waLink, plural, teamPeople, teamLead } from '../lib/util.js';
+import { firstName, today, lower, waLink, plural, teamPeople, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, sendBundle } from './tasks.jsx';
 
 export function Teams() {
@@ -43,10 +43,11 @@ function Structure() {
   const st = settings.structure || [];
   const roots = st.filter((x) => !x.reportsTo || !st.some((y) => y.name === x.reportsTo));
   const kids = (n) => st.filter((x) => x.reportsTo === n);
-  const Node = ({ x, depth }) => (
+  /* parts are linked by name, so two with the same name could point at each other for ever */
+  const Node = ({ x, depth, above = [] }) => (
     <div style={{ marginLeft: depth ? 18 : 0, borderLeft: depth ? '2px solid var(--gold)' : 'none', paddingLeft: depth ? 12 : 0, marginTop: 8 }}>
       <div class="card" style="padding:10px 14px"><b>{x.name}</b>{x.note && <div class="small mute">{x.note}</div>}</div>
-      {kids(x.name).map((k) => <Node x={k} depth={depth + 1} />)}
+      {kids(x.name).filter((k) => k !== x && !above.includes(k)).map((k) => <Node x={k} depth={depth + 1} above={[...above, x]} />)}
     </div>
   );
   return (
@@ -59,7 +60,7 @@ function Structure() {
 }
 
 function Decisions() {
-  const { settings, full, isOwner } = useApp();
+  const { settings, isOwner } = useApp();
   const d = settings.decisions || {};
   const L = ({ title, text }) => (
     <div class="card"><b>{title}</b><ul style="margin:8px 0 0;padding-left:20px">{String(text || '').split('\n').filter((x) => x.trim()).map((x) => <li class="small">{x}</li>)}</ul>
@@ -91,7 +92,7 @@ export function TeamDetail({ id }) {
     <div class="li static">
       <span class="grow"><span class="t">{p.name || 'No name'}</span><div class="s">{role}{p.phone ? ' · ' + p.phone : ''}</div></span>
       {p.phone && <a class="icon" href={'tel:' + p.phone} aria-label={'Call ' + p.name}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg></a>}
-      {p.phone && <a class="icon" style="color:#1f9d55" href={waLink(p.phone, 'Hi ' + (p.name || '').split(' ')[0] + ', ')} target="_blank" rel="noopener" aria-label={'WhatsApp ' + p.name}><Icon n="wa" /></a>}
+      {p.phone && <a class="icon" style="color:#1f9d55" href={waLink(p.phone, 'Hi ' + firstName(p.name) + ', ')} target="_blank" rel="noopener" aria-label={'WhatsApp ' + p.name}><Icon n="wa" /></a>}
     </div>
   ) : null);
   return (
@@ -102,7 +103,7 @@ export function TeamDetail({ id }) {
       <Sec title="People" />
       <div class="list">
         {teamPeople(tm).map((p) => <Person p={p} role={p.title || 'Member'} />)}
-        {!teamPeople(tm).some((p) => p.name || p.phone) && <div class="li static mute">No contacts yet.{full ? ' Add them in Settings → Teams.' : ''}</div>}
+        {!teamPeople(tm).some((p) => p.name || p.phone) && <div class="li static mute">No contacts yet.{full ? ' ' + (isOwner ? 'Add them in Settings → Teams.' : 'The owner can add them in Settings.') : ''}</div>}
       </div>
       {full && inTeam.length > 0 && <p class="small mute">Has access: {inTeam.map((m) => m.name || m.email).join(', ')}</p>}
       {full && (<>

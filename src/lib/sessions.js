@@ -1,4 +1,4 @@
-import { today, addDays, lower, clean, splitNames, slotId, isMeIn, iso } from './util.js';
+import { today, addDays, lower, clean, splitNames, slotId, isMeIn, iso, slotOf } from './util.js';
 import { todayItems, clockMins, eventDates } from './plan.js';
 
 /* A session is something a named person leads at a set time: a run-order item of an event, or a lead's slot in the prayer rota. */
@@ -12,9 +12,10 @@ export function sessionsFrom(progs, prayers, days = 2) {
     if (!p.start || p.status === 'idea') return;
     eventDates(p).filter((d) => d >= addDays(t, -1) && d <= addDays(t, days)).forEach((d) => {
       const items = todayItems(p, { live: p.board }, d).items;
+      const skipped = (p.board && p.board.date === d && p.board.skipped) || {}; // left out when the day was ended early
       const cm = clockMins(items);
       items.forEach((r, i) => {
-        if (!clean(r.who) || cm[i] == null) return;
+        if (!clean(r.who) || cm[i] == null || r.prayer || skipped[r.id]) return; // prayer from the rota is counted below, from the rota itself
         /* a session led by several people ("Julius, Ada") is one entry for each of them, so each gets their own notice and reminder */
         splitNames(r.who).forEach((w) => out.push({
           key: p.id + '|' + d + '|' + r.id + '|' + lower(w), kind: 'event', ref: 'programmes/' + p.id, who: w, email: '',
@@ -51,8 +52,15 @@ export function sessionsFrom(progs, prayers, days = 2) {
 /** The same prayer can be on the rota and in an event's plan. The rota's own entry counts; the plan's copy for the same person and time is dropped. */
 function withoutDoubles(list) {
   const slots = list.filter((s) => s.kind === 'prayer' && !s.isHost);
-  return list.filter((s) => s.kind !== 'event' ||
+  return list.filter((s) => s.kind !== 'event' || !/prayer/i.test(s.title) && !String(s.itemId).startsWith('pr-') ||
     !slots.some((x) => x.at.getTime() === s.at.getTime() && (isMeIn(s.who, x.who) || isMeIn(x.who, s.who))));
+}
+
+/** The time of the slot a cover is about, as it is now. Times can change after someone covers. */
+export function coverTime(doc, cover) {
+  if (cover.itemId === doc.id + 'host') return doc.start;
+  const slot = doc.leads ? slotOf(doc, cover) : todayItems(doc, { live: doc.board }, cover.date).items.find((r) => r.id === cover.itemId);
+  return (slot && (slot.start || slot.time)) || (doc.leads && doc.start) || cover.time;
 }
 
 /** When a session ends: the planned end time, or 45 minutes after it starts when the plan has none. */

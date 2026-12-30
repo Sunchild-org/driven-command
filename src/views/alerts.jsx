@@ -6,16 +6,18 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Sec, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
-import { alertState, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
+import { alertState, refreshAlerts, isInstalled, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
 import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
 import { personFor, whoFits } from '../lib/people.js';
-import { lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
+import { firstName, lower, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
 
 const ANDROID_TIPS = [
   'Long-press the Chrome icon, tap App info, then Battery, and choose Unrestricted (or "Allow background activity").',
-  'On Tecno and Infinix, open Phone Master and add Chrome to the protected or whitelist apps, so cleaning does not close it.',
+  'On Tecno and Infinix, open Phone Master and add Chrome to the protected or whitelist apps, so cleaning does not close it. If you see Auto-start management, switch Chrome on there.',
+  'On Samsung, open Settings, Battery, Background usage limits, and make sure Chrome is not under Sleeping apps or Deep sleeping apps.',
+  'On Xiaomi and Redmi, open App info for Chrome, switch Autostart on, and set Battery saver to No restrictions.',
   'Do not use "Force stop" on Chrome. Swiping it away is fine.',
   'Alerts arrive when your data is on. Switch data on before your session.'
 ];
@@ -50,7 +52,9 @@ function useAlerts() {
       if (!isIphone()) location.hash = '#/alerts';
     } catch (e) {
       if (e.message === 'blocked') setState('blocked');
-      else if (e.message !== 'not-now') toast(e.message || 'Could not turn alerts on. Try again.', true);
+      else if (e.message === 'not-now') toast('Alerts are still off. Tap "Turn on" again and choose Allow.', true);
+      else if (/module/i.test(e.message)) { toast('Driven Command was updated. Opening the new version…'); setTimeout(() => location.reload(), 1200); }
+      else toast(e.message || 'Could not turn alerts on. Try again.', true);
     } finally {
       setBusy(false);
     }
@@ -85,7 +89,7 @@ function useAlerts() {
 const card = (children) => <div class="card" style="margin:12px 0;padding:12px 14px">{children}</div>;
 const head = (title, text, button) => (
   <div style="display:flex;align-items:center;gap:12px">
-    <span style="color:var(--gold)"><Icon n="bell" /></span>
+    <span style="color:var(--gold-ink)"><Icon n="bell" /></span>
     <span class="grow"><b>{title}</b><div class="small mute">{text}</div></span>
     {button}
   </div>
@@ -93,24 +97,36 @@ const head = (title, text, button) => (
 
 /** What a phone needs to do before alerts can work, or null when there is nothing to do. */
 function Setup({ state, setState, busy, turnOn }) {
+  const { email, name } = useApp();
   if (state === 'add-to-home') {
     return card(<>
       {head('Get alerts on this iPhone', 'iPhones only allow alerts for apps on the Home Screen.')}
       <Steps list={IPHONE_STEPS} />
     </>);
   }
+  const checkAgain = () => {
+    const now = alertState();
+    setState(now);
+    if (now === 'on') refreshAlerts({ email, name }); // blocking cancelled the old address
+    if (now === 'blocked') toast('Still blocked on this phone. Follow the steps above, then close the app fully and open it again.', true);
+  };
   if (state === 'blocked') {
     return card(<>
       {head('Alerts are blocked', 'This phone said no to alerts from Driven Command.')}
-      <Steps list={[
+      <Steps list={isIphone() ? [
+        'Open the iPhone Settings app, then Notifications.',
+        'Find Driven Command in the list and switch on Allow Notifications.',
+        'Come back here and tap the button below.'
+      ] : [
         'In Chrome: tap the icon to the left of the web address, then Permissions or Notifications, and choose Allow.',
         'From the Home Screen icon: long-press it, tap App info, then Notifications, and allow them.',
         'Then reopen the app and tap "Turn on".'
       ]} />
-      <button class="btn sm" style="margin-top:8px" onClick={() => setState(alertState())}>I've allowed them</button>
+      <button class="btn sm" style="margin-top:8px" onClick={checkAgain}>I've allowed them</button>
     </>);
   }
   if (state === 'unsupported') {
+    if (isIphone() && isInstalled()) return card(head('Update your iPhone', 'Alerts need iOS 16.4 or newer. Open Settings, General, Software Update.'));
     return card(head('Alerts need Chrome', 'This browser cannot get alerts. Open the app in Chrome (Android) or Safari (iPhone).'));
   }
   if (state === 'off') {
@@ -159,8 +175,9 @@ function TestAlert({ busy, reset, fix }) {
   }, []);
 
   const send = async () => {
+    if (!navigator.onLine) { toast('You are offline. Switch data on, then send the test.', true); return; }
     const at = Date.now();
-    await requestTest();
+    requestTest();
     try { localStorage.setItem(TEST_KEY, String(at)); } catch (e) { /* private mode */ }
     setAsked(at);
     setNow(at);
@@ -267,6 +284,24 @@ export function AlertHealth() {
   return isOwner ? <a class={cls} href="#/settings/people">{text}</a> : <div class={cls}>{text}</div>;
 }
 
+/**
+ * For owners on Today: the 7:00 am alert goes out on every day someone leads prayer. When it has not reached a phone that had
+ * alerts before, either this phone or the robot that sends them has stopped, and nobody else would notice.
+ */
+export function RobotQuiet({ isPrayerDay }) {
+  const [last, setLast] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), 60e3); return () => clearInterval(h); }, []);
+  useEffect(() => { lastAlertAt().then(setLast); }, [now]);
+  const brief = new Date(now).setHours(7, 0, 0, 0);
+  if (!isPrayerDay || alertState() !== 'on' || !last || last >= brief || now < brief + 3600e3) return null;
+  return (
+    <a class="warn" href="#/alerts" style="display:block;color:inherit;text-decoration:none">
+      <b>No morning alert reached this phone today.</b> Tap here and send a test. If the test does not come either, alerts may have stopped for everyone: the owner should check the robot in Apps Script, under Executions.
+    </a>
+  );
+}
+
 const DAY_MS = 24 * 3600e3;
 const whenWas = (ms) => {
   const midnight = new Date().setHours(0, 0, 0, 0);
@@ -285,7 +320,7 @@ function phoneState(phones) {
 }
 
 const alertsHelp = (name, isOn) =>
-  'Hi ' + (clean(name).split(' ')[0] || 'there') + ', ' +
+  'Hi ' + (firstName(name) || 'there') + ', ' +
   (isOn
     ? 'please open Driven Command so your phone alerts keep working: '
     : 'please turn on your Driven Command alerts so you do not miss a session. Open this, then tap Turn on: ') +

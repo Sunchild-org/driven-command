@@ -3,14 +3,14 @@ import { useApp, Icon, Text, Sheet, Empty, Sec, StatusBadge, toast } from '../ui
 import { AlertsCard } from './alerts.jsx';
 import { useCol, usePrayers, useLinkedPrayer, homeDays } from '../lib/hooks.js';
 import { markTask, flagTask, noteTask, seeTask, saveSession } from '../lib/model.js';
-import { range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
+import { slotCovers, firstName, range, today, fmtShort, fmtDay, rel, span, hm, lower, clean, addDays } from '../lib/util.js';
 import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
 import { LiveCard } from './livecard.jsx';
 import { Live } from './live.jsx';
-import { sessionsOn } from '../lib/sessions.js';
+import { atTime, minsOf, sessionsOn } from '../lib/sessions.js';
 import { useMySessions, MySessions } from './reminders.jsx';
 import { PersonText } from './person.jsx';
 import { repeatLabel } from '../lib/tasksync.js';
@@ -51,7 +51,7 @@ export function MyTasks() {
   const next = events.filter((e) => (e.end || e.start) >= t).sort((a, b) => (a.start || '').localeCompare(b.start || '')).slice(0, 3);
   return (
     <div>
-      <h1 class="greet">Hello, {clean(name).split(' ')[0]}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
+      <h1 class="greet">Hello, {firstName(name)}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
 
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>
@@ -153,38 +153,48 @@ function MyTaskSheet({ t, mode: startMode, onClose }) {
         <div>
           <textarea rows="3" placeholder="What's in the way? What do you need?" value={flag} onInput={(e) => setFlag(e.target.value)} />
           <div class="btns">
-            <button class="btn pri" onClick={() => { if (!clean(flag)) return; flagTask(t.id, clean(flag), email); markTask(t.id, 'blocked', email); toast('Problem sent to Operations'); setMode(''); setFlag(''); }}>Send to Operations</button>
-            {t.flag && t.flag.open && <button class="btn" onClick={() => { flagTask(t.id, '', email); toast('Problem cleared'); setMode(''); }}>It's sorted now</button>}
+            <button class="btn pri" onClick={() => { if (!clean(flag)) { toast('Say what is wrong first.', true); return; } flagTask(t.id, clean(flag), email); markTask(t.id, 'blocked', email); toast('Problem sent to Operations'); setMode(''); setFlag(''); }}>Send to Operations</button>
+            {t.flag && t.flag.open && <button class="btn" onClick={() => { flagTask(t.id, '', email); if (t.status === 'blocked') markTask(t.id, 'doing', email); toast('Problem cleared'); setMode(''); }}>It's sorted now</button>}
           </div>
         </div>
       )}
       {mode === 'note' && (
         <div>
           <textarea rows="3" placeholder="An update for Operations" value={note} onInput={(e) => setNote(e.target.value)} />
-          <button class="btn pri" style="margin-top:8px" onClick={() => { if (!clean(note)) return; noteTask(t, clean(note), email); toast('Note added'); setMode(''); setNote(''); }}>Add note</button>
+          <button class="btn pri" style="margin-top:8px" onClick={() => { if (!clean(note)) { toast('Type the note first.', true); return; } noteTask(t, clean(note), email); toast('Note added'); setMode(''); setNote(''); }}>Add note</button>
         </div>
       )}
     </Sheet>
   );
 }
 
+const hasEnded = (s) => {
+  const start = minsOf(s.start), end = minsOf(s.end);
+  return start != null && end != null && atTime(s.date, end <= start ? end + 1440 : end) < new Date();
+};
+
 /** Technical lead: set the host for upcoming sessions. */
 function HostDuty() {
   const { email } = useApp();
+  const setHost = (s, host) => {
+    saveSession(s.id, { host, updatedBy: email });
+    /* only Operations can remove a cover, so until then the person who took it still shows */
+    if (slotCovers(s, 'host').some(([, c]) => lower(c.from) === lower(host))) toast('Someone is covering for ' + host + '. Ask Operations to tap Undo.', true);
+  };
   const [sessions] = usePrayers(homeDays());
   const [all, setAll] = useState(false);
   const ahead = sessions.filter((s) => s.date > today() && s.date <= addDays(today(), 7));
-  const week = [...sessionsOn(today(), sessions), ...ahead].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  const week = [...sessionsOn(today(), sessions), ...ahead].filter((s) => !hasEnded(s)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   if (!week.length) return null;
   const need = week.filter((s) => !clean(s.host)).length;
   const soon = all ? week : week.slice(0, 3);
   return (<>
-    <Sec title="Hosting this week" count={need ? need + ' need a host' : 'all covered'} />
+    <Sec title="Hosting this week" count={need ? need + (need === 1 ? ' needs a host' : ' need a host') : 'all covered'} />
     <div class="card" style="padding:4px 14px">
       {soon.map((s) => (
         <div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
           <span style="width:92px;flex:none" class="small"><b>{fmtDay(s.date)}</b><div class="mute">{hm(s.start)}</div></span>
-          <span class="grow"><PersonText value={s.host} placeholder="Host's name" onSave={(v) => saveSession(s.id, { host: clean(v), updatedBy: email })} /></span>
+          <span class="grow"><PersonText check value={s.host} placeholder="Host's name" onSave={(v) => setHost(s, clean(v))} /></span>
         </div>
       ))}
     </div>
@@ -228,8 +238,8 @@ export function DirectorEvent({ prog: progIn }) {
       {!(running && !isMulti(prog)) && (<>
       <Sec title="Run order" />
       {mineCount > 0 && <p class="small" style="margin:-4px 0 8px">You lead {mineCount === 1 ? '1 item' : mineCount + ' items'} in the run order. They are marked <b>You</b>.</p>}
-      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={names} /> : (prog.runOrder || []).length ? (
-        <ReadItems items={prog.runOrder} me={names} now={prog.start === today()} />
+      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={names} /> : planFor(prog, null, prog.start).items.length ? (
+        <ReadItems items={planFor(prog, null, prog.start).items} me={names} now={prog.start === today()} />
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
       </>)}
       {myTeams.length > 0 && (<>

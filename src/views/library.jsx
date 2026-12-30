@@ -57,7 +57,7 @@ function Lessons() {
               <span class="grow"><span class={'badge ' + cls[x.kind]}>{x.kind}</span>{pinned.includes(key(x)) && <span class="badge gold" style="margin-left:4px">Pinned</span>}
                 <div class="t" style="margin-top:4px">{x.t}</div>
                 <div class="s">{x.sub ? x.sub + ' · ' : ''}<a href={'#/programmes/' + x.p.id}>{x.p.name}</a>{x.p.start ? ' · ' + fmtShort(x.p.start) : ''}{x.done ? ' · fixed' : ''}</div></span>
-              {full && <button class="icon" aria-label={pinned.includes(key(x)) ? 'Unpin' : 'Pin'} onClick={() => pin(key(x))} style={pinned.includes(key(x)) ? 'color:var(--gold)' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill={pinned.includes(key(x)) ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" /></svg></button>}
+              {full && <button class="icon" aria-label={pinned.includes(key(x)) ? 'Unpin' : 'Pin'} onClick={() => pin(key(x))} style={pinned.includes(key(x)) ? 'color:var(--gold-ink)' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill={pinned.includes(key(x)) ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" /></svg></button>}
             </div>
           ))}
         </div>
@@ -96,7 +96,7 @@ function Templates() {
   return (
     <div style="margin-top:12px">
       {isOwner && missing.length > 0 && <div class="note">New standard messages are available: {missing.map((m) => m.name).join(', ')}. <button class="lnk" onClick={() => save([...tp, ...missing.map((m) => ({ id: uid(), ...m }))])}>Add them</button></div>}
-      <p class="small mute">Placeholders fill in automatically where the app uses them: {'{name}'}, {'{event}'}, {'{date}'}, {'{task}'}, {'{due}'}, {'{time}'}, {'{link}'}. Keep the names "New task", "Prayer slot" and "Team note request": the app uses those three when it prepares WhatsApp messages.</p>
+      <p class="small mute">Placeholders fill in automatically where the app uses them: {'{name}'}, {'{event}'}, {'{date}'}, {'{task}'}, {'{due}'}, {'{time}'}, {'{link}'}. Keep the names "New task", "Reminder", "Session reminder", "Prayer slot", "Team note request" and "Invite": the app looks for them.</p>
       {tp.map((t, i) => (
         <div class="card">
           {isOwner ? (<>

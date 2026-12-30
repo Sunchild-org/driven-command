@@ -73,17 +73,33 @@ async function messaging() {
   return { m, messaging: m.getMessaging(getApp()) };
 }
 
+/** A phone on weak data must not leave someone looking at "One moment…" for ever. */
+const inTime = (work, ms = 25e3) => Promise.race([
+  work,
+  new Promise((_, no) => setTimeout(() => no(new Error('Your data is weak, so this did not finish. Try again in a better spot.')), ms))
+]);
+
+/* Checking, repairing, resetting and turning off all change this phone's address, so they run one after another.
+   Side by side, the address of one could be saved after another had already cancelled it. */
+let queue = Promise.resolve();
+const inTurn = (job) => {
+  const run = queue.then(job, job);
+  queue = run.catch(() => {});
+  return run;
+};
+
 async function currentToken() {
   const { m, messaging: msg } = await messaging();
+  await navigator.serviceWorker.register('./sw.js'); // does nothing when it is already there
   const registration = await navigator.serviceWorker.ready;
   const options = { serviceWorkerRegistration: registration };
   if (VAPID_KEY) options.vapidKey = VAPID_KEY;
   return m.getToken(msg, options);
 }
 
-async function saveToken(token, user) {
+function saveToken(token, user) {
   const now = Date.now();
-  await setDoc(tokenPath(deviceId()), {
+  setDoc(tokenPath(deviceId()), {
     email: lower(user.email),
     name: user.name || '',
     token,
@@ -103,19 +119,22 @@ async function saveToken(token, user) {
 export async function turnOnAlerts(user) {
   const answer = await Notification.requestPermission();
   if (answer !== 'granted') throw new Error(answer === 'denied' ? 'blocked' : 'not-now');
-  const token = await currentToken();
-  if (!token) throw new Error('No alert address came back. Check your data connection and try again.');
-  await saveToken(token, user);
+  await inTurn(() => inTime((async () => {
+    const token = await currentToken();
+    if (!token) throw new Error('No alert address came back. Check your data connection and try again.');
+    saveToken(token, user);
+  })()));
 }
 
-export async function turnOffAlerts() {
+export const turnOffAlerts = () => inTurn(turnOff);
+async function turnOff() {
+  delDoc(tokenPath(deviceId())); // first: on weak data the next step can take longer than signing out waits
   try {
     const { m, messaging: msg } = await messaging();
     await m.deleteToken(msg);
   } catch (e) {
-    /* already gone; the saved token is removed below either way */
+    /* already gone; the robot stops either way, because the saved token is removed */
   }
-  await delDoc(tokenPath(deviceId()));
   store.del(ON_KEY);
 }
 
@@ -140,12 +159,13 @@ export function testResult(askedAt, arrivedAt, now = Date.now()) {
 }
 
 /** Give this phone a new alert address. If the connection drops halfway, refreshAlerts finishes it the next time the app opens. */
-export async function resetAlerts(user) {
+export const resetAlerts = (user) => inTurn(() => inTime(reset(user)));
+async function reset(user) {
   const { m, messaging: msg } = await messaging();
   await m.deleteToken(msg);
   const token = await currentToken();
   if (!token) throw new Error('No alert address came back.');
-  await saveToken(token, user);
+  saveToken(token, user);
 }
 
 const QUIET_DAYS = 3;
@@ -200,7 +220,7 @@ async function shareLastAlert() {
 /** Ask the robot to send this phone a test alert. */
 export async function requestTest() {
   const now = Date.now();
-  await patchDoc(tokenPath(deviceId()), { testAt: now, at: now });
+  return patchDoc(tokenPath(deviceId()), { testAt: now, at: now });
 }
 
 /**
@@ -208,19 +228,20 @@ export async function requestTest() {
  * phone's current one (browsers sometimes renew it), and mark the phone as seen
  * at most once a day so Operations can tell which phones are still active.
  */
-export async function refreshAlerts(user) {
+export const refreshAlerts = (user) => inTurn(() => inTime(refresh(user)).catch(() => {}));
+async function refresh(user) {
   if (alertState() !== 'on' || !user || !user.email) return;
   try {
     const token = await currentToken();
     if (!token) return;
     /* a new address, or someone else now signs in on this phone: save it under the right person */
     if (token !== store.get(ON_KEY) || store.get(ON_KEY + '-email') !== lower(user.email)) {
-      await saveToken(token, user);
+      saveToken(token, user);
       return;
     }
     const lastSeen = Number(store.get(ON_KEY + '-seen')) || 0;
     if (Date.now() - lastSeen > SEEN_EVERY) {
-      await patchDoc(tokenPath(deviceId()), { seen: Date.now(), name: user.name || '' });
+      patchDoc(tokenPath(deviceId()), { seen: Date.now(), name: user.name || '' });
       store.set(ON_KEY + '-seen', String(Date.now()));
     }
     await shareLastAlert();

@@ -79,7 +79,7 @@ async def main():
         chk(all((x['note']=='Charge in tongues')==(datetime.date.fromisoformat(x['date']).weekday()==0) for x in ps),'only Mondays got the focus (%d)'%len(mon))
         # delete all 10
         await card.get_by_role('button',name='All 10').click()
-        await card.get_by_role('button',name='Delete 10').click(); await card.get_by_role('button',name='Tap again').click(); await pg.wait_for_timeout(700)
+        await card.get_by_role('button',name='Delete 10').click(); await pg.wait_for_timeout(600); await card.get_by_role('button',name='Tap again').click(); await pg.wait_for_timeout(700)
         ps=[x for x in await prayers(pg) if day(20).isoformat()<=x['date']<=day(29).isoformat()]
         chk(len(ps)==0,'deleted all 10 at once')
         chk(len(await prayers(pg))>=7,'sessions outside the range are untouched')

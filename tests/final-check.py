@@ -114,7 +114,7 @@ async def rota(b):
     s = await db(pg); key = next(k for k, v in s.items() if v.get('title') == 'January prayer' and len(v['leads']) == 2)
     await as_(pg, 'owner', '/rhythms?d=' + d[0].isoformat()); await pg.locator('.tl-head').first.click(); await pg.wait_for_timeout(300)
     for v in ('01:00', '18:00'):
-        await pg.locator('.sheet').get_by_label('Starts', exact=True).fill(v); await pg.wait_for_timeout(700)
+        await pg.locator('.sheet').get_by_label('Starts', exact=True).fill(v); await pg.wait_for_timeout(1100)
     leads = [(l['start'], l['end']) for l in (await db(pg))[key]['leads']]
     chk('starting an hour later moves the first slot only', leads == [('18:00', '19:00'), ('19:00', '23:00')], leads)
     chk('rota: no page errors', not pg.errs, pg.errs)

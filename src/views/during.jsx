@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, todayItems, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
+import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
 import { saveProg, savePriv, addTask } from '../lib/model.js';
-import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, clean, lower, openWA, num, isMeIn } from '../lib/util.js';
+import { uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, fromMin, clean, lower, openWA, num, plural, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
 import { PersonText } from './person.jsx';
@@ -218,14 +218,17 @@ export function RunSheet({ prog, priv, readOnly }) {
   const sm = (v) => saveProg(prog.id, { meet: { ...meet, ...v } });
   const online = prog.format !== 'Physical';
   const nSpecial = (prog.specialDays || []).length;
+  const oneDay = planFor(useLinkedPrayer(prog), null, prog.start).items; // with covers and linked prayer
+  const isAdjusted = !!priv && !!priv.live && priv.live.date === today() && Array.isArray(priv.live.items);
   return (
     <div>
-      <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? ro.length + ' items' : null} />
+      <Sec title={multi ? 'Plan' : 'Run order'} count={!multi && ro.length ? plural(ro.length, 'item') : null} />
       <p class="small mute" style="margin-top:-4px">Directors serving at this event can see this once the event is approved.</p>
+      {!readOnly && isAdjusted && <div class="warn"><b>Today's order was changed in Live.</b> Changes here do not reach today until you tap <b>Adjust today</b>, then <b>Back to the plan</b>.</div>}
       {!readOnly && <LinkPrayer prog={prog} />}
       {multi && !readOnly && <Seg value={view} options={RUN_VIEWS.map(([k, l]) => [k, k === 'special' && nSpecial ? l + ' (' + nSpecial + ')' : l])} onChange={setView} />}
       {readOnly ? (
-        multi ? <DayPlans prog={prog} limit={60} /> : ro.length ? <ReadItems items={ro} /> : <Empty title="No run order yet" />
+        multi ? <DayPlans prog={prog} limit={60} /> : oneDay.length ? <ReadItems items={oneDay} /> : <Empty title="No run order yet" />
       ) : (<>
         {(!multi || view === 'usual') && (<>
           {multi && <p class="small mute" style="margin:10px 0">The usual day: the order every day follows unless a special day is set. Leaders can differ per day, so leave them empty here if they change.</p>}
@@ -275,7 +278,7 @@ function PasteRun({ onClose, onAdd }) {
     <Sheet title="Paste a run order" onClose={onClose}>
       <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00-10:30 Opening prayer - Bro. Tunde</b>. The end time is optional.</p>
       <textarea rows="8" value={t} onInput={(e) => setT(e.target.value)} />
-      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length || ''} items</button>
+      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length ? plural(parse().length, 'item') : 'items'}</button>
     </Sheet>
   );
 }
@@ -378,42 +381,41 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
   /* the Day log follows the Plan: a special day, a new session or a new time shows here without any extra step */
   const days = (priv.days || []).reduce((acc, d) => (d.date ? followPlan(acc, d.date, planFor(prog, priv, d.date).items) : acc), priv.days || []);
   const save = (d) => savePriv(prog.id, { days: d });
-  const sess = () => ({ id: uid(), title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
+  const sess = () => ({ id: uid(), own: true, title: '', who: '', ps: '', pe: '', as: '', ae: '', note: '' });
   const mk = () => {
     if (!prog.start) { toast('Set the dates first.', true); return; }
     const n = (daysBetween(prog.start, prog.end || prog.start) || 0) + 1;
-    save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [sess()] })));
+    save(Array.from({ length: Math.min(n, 60) }, (_, i) => ({ id: uid(), label: 'Day ' + (i + 1), date: addDays(prog.start, i), sessions: [] })));
   };
   /* A finished session nobody started in Live is assumed to have run exactly as planned (marked "assumed"; typing a real time replaces it). */
   /* A session that started but never got an end (End was not tapped) gets its planned length, also marked assumed. Skipped sessions are left alone. */
-  const t0 = today(), now0 = new Date().getHours() * 60 + new Date().getMinutes();
-  const openEnd = (s, d) => {
-    if (!s.as || s.ae || s.skip || !s.ps || !s.pe || !d.date) return null;
-    const len = (toMin(s.pe === '24:00' ? '23:59' : s.pe) - toMin(s.ps) + 1440) % 1440;
-    const endM = toMin(s.as) + len;
-    /* minutes past the start of today; a night session from yesterday that ends after midnight counts from yesterday */
-    const nowRel = d.date === t0 ? now0 : d.date === addDays(t0, -1) ? now0 + 1440 : Infinity;
-    const over = endM + 30 <= nowRel;
-    return over ? String(Math.floor((endM % 1440) / 60)).padStart(2, '0') + ':' + String(endM % 60).padStart(2, '0') : null;
+  /* Nothing is filled in while the day is still going, so the log never says something ran before it did. */
+  const runningDay = liveDate(prog, priv);
+  const isOver = (date) => {
+    if (date !== runningDay) return !!date && date < runningDay;
+    const live = priv.live && priv.live.date === date ? priv.live : null;
+    return finishState(todayItems(prog, priv, date).items, live, minutesOn(date)).done;
   };
+  const clock24 = (t) => (t === '24:00' ? '23:59' : t);
+  const filled = (s) => {
+    if (s.skip || !s.ps) return s;
+    if (s.as && !s.ae && s.pe) {
+      const end = toMin(s.as) + ((toMin(clock24(s.pe)) - toMin(s.ps) + 1440) % 1440);
+      return { ...s, ae: fromMin(end), estEnd: true };
+    }
+    if (s.as || s.ae) return s;
+    return { ...s, as: s.ps, ae: s.pe ? clock24(s.pe) : '', est: true };
+  };
+  const isOpen = (d, s) => isOver(d.date) && filled(s) !== s;
   const assumed = (quiet) => {
-    const t = today(), now = new Date().getHours() * 60 + new Date().getMinutes();
-    let n = 0;
-    const out = days.map((d) => ({ ...d, sessions: d.sessions.map((s) => {
-      const oe = openEnd(s, d);
-      if (oe) { n++; return { ...s, ae: oe, estEnd: true }; }
-      if (s.skip || s.as || s.ae || !s.ps || !d.date) return s;
-      const pe = s.pe === '24:00' ? 1440 : toMin(s.pe);
-      if (!(d.date < t || (d.date === t && pe != null && pe <= now))) return s;
-      n++; return { ...s, as: s.ps, ae: s.pe === '24:00' ? '23:59' : s.pe || '', est: true };
-    }) }));
-    if (n) save(out);
-    if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished session is missing its actual times.');
+    const n = days.reduce((a, d) => a + d.sessions.filter((s) => isOpen(d, s)).length, 0);
+    if (n) save(days.map((d) => (isOver(d.date) ? { ...d, sessions: d.sessions.map(filled) } : d)));
+    if (!quiet) toast(n ? 'Filled ' + n + ' session' + (n > 1 ? 's' : '') + ' from the plan.' : 'Nothing to fill: no finished day is missing its actual times.');
     return n;
   };
-  const pending = !readOnly && days.some((d) => d.sessions.some((s) => openEnd(s, d) || !s.skip && !s.as && !s.ae && s.ps && d.date && (d.date < today() || (d.date === today() && (s.pe === '24:00' ? 1440 : toMin(s.pe)) <= new Date().getHours() * 60 + new Date().getMinutes()))));
+  const pending = !readOnly && days.some((d) => d.sessions.some((s) => isOpen(d, s)));
   useEffect(() => { if (pending) assumed(true); }, [pending, days.length]);
-  const setS = (di, si, v) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
+  const setS = (di, si, v, asIs) => save(days.map((d, i) => (i !== di ? d : { ...d, sessions: arr.set(d.sessions, si, !asIs && ('as' in v || 'ae' in v) ? { ...v, est: false, estEnd: false, skip: false } : v) })));
   return (
     <div>
       <p class="small mute">Planned against actual times for every session, so you can see where time slipped.</p>
@@ -450,7 +452,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
                   </div>
                 )}
                 {!readOnly && <Text label="Note" value={s.note} onSave={(v) => setS(di, si, { note: v })} />}
-                {!readOnly && d.sessions.length > 1 && <button class="lnk" style="color:var(--bad)" onClick={() => save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) })))}>Remove session</button>}
+                {!readOnly && !s.skip && <button class="lnk" style="color:var(--bad)" onClick={() => (s.pid ? setS(di, si, { skip: true, as: '', ae: '', est: false, estEnd: false }, true) : save(days.map((x, i) => (i !== di ? x : { ...x, sessions: arr.del(x.sessions, si) }))))}>{s.pid ? 'It did not run' : 'Remove session'}</button>}
               </div>
             );
           })}

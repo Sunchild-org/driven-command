@@ -135,8 +135,15 @@ export function duplicateProgramme(settings, prog, priv, shiftDays = 0, override
     year: start ? +start.slice(0, 4) : prog.year, createdAt: Date.now(), updatedAt: Date.now(), ...overrides
   };
   delete main.id; delete main._path;
+  /* what belongs to a date moves with the dates; what happened on the day stays behind */
+  delete main.board; delete main.covers;
+  const moved = (byDate) => Object.fromEntries(Object.entries(byDate || {}).map(([d, v]) => [addDays(d, shiftDays), v]));
+  main.leaders = moved(prog.leaders);
+  main.dayTitles = moved(prog.dayTitles);
+  main.dayInfo = Object.fromEntries(Object.entries(moved(prog.dayInfo)).map(([d, v]) => [d, { questions: (v && v.questions) || '' }]));
+  main.specialDays = (prog.specialDays || []).map((x) => ({ ...x, id: uid(), date: x.date ? addDays(x.date, shiftDays) : '' }));
   main.published = isPublished(main.status);
-  const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map((i) => ({ ...i, id: uid(), d: false })) }));
+  const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map(({ taskId, synced, ...i }) => ({ ...i, id: uid(), d: false })) }));
   batch([
     { op: 'set', path: P.prog(id), data: main },
     { op: 'set', path: P.priv(id), data: { checklist, briefings: {}, days: [], attendance: [], issues: [], review: { ratings: {} }, venue: {}, series: [], notes: '' } }

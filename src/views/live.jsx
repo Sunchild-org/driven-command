@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, Text, Confirm } from '../ui.jsx';
 import { savePriv, saveBoard, saveLiveParts, saveBoardParts } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
@@ -72,7 +72,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const cur = Array.isArray(next.items) ? next.items : base;
     const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
     const differs = JSON.stringify(withWho) !== JSON.stringify(base);
-    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, items: differs ? withWho : null };
+    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, who: next.who || {}, adjusted: Array.isArray(next.items), items: differs ? withWho : null };
     if (isRunning && prog.board && prog.board.date === t) saveBoardParts(prog.id, partsOf('board', board, prog.board));
     else saveBoard(prog.id, board);
     return p;
@@ -90,7 +90,18 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   };
   /* the log holds every planned item (even ones removed today) plus anything added today */
   const logItems = () => { const base = planFor(prog, priv, t).items; const cur = new Map(items.map((r) => [r.id, r])); return [...base.map((r) => cur.get(r.id) || r), ...items.filter((r) => !base.some((x) => x.id === r.id))]; };
-  const withLog = (fn) => fn(ensureDay(followPlan(priv.days || [], t, planFor(prog, priv, t).items), t, logItems(), dayLabel(), planFor(prog, priv, t).items));
+  const withLog = (fn) => {
+    const base = planFor(prog, priv, t).items;
+    return fn(ensureDay(followPlan(ensureDay(priv.days || [], t, base, dayLabel(), base), t, base), t, logItems(), dayLabel(), base));
+  };
+  /* Starting an item ends the one before it, unless that one was planned to run alongside (a prayer slot beside the programme). */
+  const endBefore = (days, i, at) => {
+    const prev = items[i - 1];
+    if (!prev || !live.started[prev.id]) return days;
+    const pe = toMin(prev.end), ps = toMin(prev.time), ns = toMin(items[i].time);
+    const alongside = pe != null && ps != null && ns != null && (pe - ps + 1440) % 1440 > (ns - ps + 1440) % 1440;
+    return alongside ? days : patchSession(days, t, prev.id, { ae: at, estEnd: false });
+  };
   const now = new Date(tick);
   const nowMin = minutesOn(t, now);
   const nowSec = nowMin * 60 + now.getSeconds();
@@ -131,53 +142,58 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
   /* The item the big button starts: the one running now if nobody has tapped it yet, else the next one (-1 when everything has started). */
   const ti = now_ && !live.started[now_.id] ? cur : next ? cur + 1 : -1;
-  const startNext = () => startAt(nowHM());
+  /* a quick second tap must not start the item after it */
+  const lastTap = useRef(0);
+  const startNext = () => {
+    if (Date.now() - lastTap.current < 2000) return;
+    lastTap.current = Date.now();
+    startAt(nowHM());
+  };
   const startOnTime = () => {
     if (!items[ti] || toMin(items[ti].time) == null) { toast('This item has no planned time.', true); return; }
     startAt(items[ti].time);
   };
   const startAt = (at) => {
     if (readOnly) return;
-    if (ti < 0) {
-      /* nothing left to start: this is the end of the programme */
-      endNow(at);
-      return;
-    }
+    if (ti < 0) return;
     const target = items[ti];
-    const prev = items[ti - 1];
-    save({ started: { ...live.started, [target.id]: at } }, withLog((d) => {
-      let out = patchSession(d, t, target.id, { as: at });
-      if (prev && live.started[prev.id]) out = patchSession(out, t, prev.id, { ae: at });
-      return out;
-    }));
+    save({ started: { ...live.started, [target.id]: at } }, withLog((d) => endBefore(patchSession(d, t, target.id, { as: at, who: whoOf(target), est: false, skip: false }), ti, at)));
   };
-  /* End the day now, even with items still to come: those are marked skipped (no made-up times in the Day log or report).
-     The item running now gets its end; if nobody tapped its start, its planned start is used and marked assumed. */
+  /*
+    End the day now. Items planned for after this moment did not run: they are marked skipped, with no made-up times.
+    Items whose time has passed but nobody tapped are taken to have run as planned, and marked assumed.
+    The item that was on gets this moment as its end.
+  */
   const endNow = (at) => {
     if (readOnly || live.ended) return;
     const endAt = at || nowHM();
-    const curI = Math.max(cur, 0);
-    const running = cur >= 0 ? items[cur] : null;
-    const rest = items.filter((r, i) => (cur < 0 ? true : i > curI) && !live.started[r.id]);
-    const skip = Object.fromEntries(rest.map((r) => [r.id, true]));
-    const startRunning = running && !live.started[running.id] ? { [running.id]: running.time || endAt } : {};
-    save({ ended: endAt, skipped: skip, keepUntil: null, started: { ...live.started, ...startRunning } }, withLog((d) => {
+    const endMin = at ? Math.max(...[toMin(at), toMin(at) + 1440].filter((m) => m <= nowMin)) : nowMin;
+    const mins = clockMins(items);
+    const lastOn = Math.max(cur, clockIndex(items, endMin));
+    const rest = items.filter((r, i) => i > lastOn && !live.started[r.id]);
+    save({ ended: endAt, skipped: Object.fromEntries(rest.map((r) => [r.id, true])), keepUntil: null }, withLog((d) => {
       let out = d;
-      if (running) out = patchSession(out, t, running.id, { ae: endAt, ...(live.started[running.id] ? {} : { as: running.time || endAt, est: true }) });
-      rest.forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false }); });
+      items.forEach((r, i) => {
+        if (i < cur || i > lastOn) return;
+        const tapped = !!live.started[r.id];
+        const end = i === lastOn ? endAt : r.end || (items[i + 1] && items[i + 1].time) || '';
+        const begin = tapped ? {} : { as: mins[i] == null ? '' : r.time, est: mins[i] != null };
+        out = patchSession(out, t, r.id, { ...begin, ae: end, estEnd: i !== lastOn, skip: false });
+      });
+      rest.forEach((r) => { out = patchSession(out, t, r.id, { skip: true, as: '', ae: '', est: false, estEnd: false }); });
       return out;
     }));
     toast('Programme ended at ' + hm(endAt) + (rest.length ? '. ' + rest.length + ' item' + (rest.length > 1 ? 's' : '') + ' marked skipped.' : '.'));
   };
-  /* Reopen an ended day: start times stay, skipped items come back, and the end time is cleared. */
+  /* Reopen an ended day: tapped start times stay, skipped items come back, and what End filled in is cleared. */
   const undoEnd = () => {
     if (readOnly || !live.ended) return;
-    const ids = Object.keys(skipped);
-    const running = items.filter((r) => live.started[r.id]).pop();
     save({ ended: '', skipped: {}, keepUntil: null }, withLog((d) => {
       let out = d;
-      if (running) out = patchSession(out, t, running.id, { ae: '' });
-      ids.forEach((id) => { out = patchSession(out, t, id, { skip: false }); });
+      items.forEach((r, i) => {
+        if (skipped[r.id]) out = patchSession(out, t, r.id, { skip: false });
+        else if (i >= cur) out = patchSession(out, t, r.id, { ae: '', estEnd: false, ...(live.started[r.id] ? {} : { as: '', est: false }) });
+      });
       return out;
     }));
   };
@@ -195,10 +211,24 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /* Set the real start (and end) of any item, for example when you were late tapping. */
   const saveTimes = (r, start, end) => {
     const i = items.findIndex((x) => x.id === r.id);
-    const prev = items[i - 1];
-    save({ started: { ...live.started, [r.id]: start || '' } }, withLog((d) => {
-      let out = patchSession(d, t, r.id, { as: start || '', ae: end || '' });
-      if (prev && start) out = patchSession(out, t, prev.id, { ae: start });
+    const { [r.id]: was, ...others } = skipped;
+    save({ started: { ...live.started, [r.id]: start || '' }, ...(was ? { skipped: others } : {}) }, withLog((d) => {
+      const out = patchSession(d, t, r.id, { as: start || '', ae: end || '', who: whoOf(r), est: false, estEnd: false, skip: false });
+      return start ? endBefore(out, i, start) : out;
+    }));
+  };
+  /* An item taken out for today did not run; one that comes back can. */
+  const adjust = (next) => {
+    const all = [...planFor(prog, priv, t).items, ...items];
+    const kept = new Set((next || planFor(prog, priv, t).items).map((r) => r.id));
+    const gone = new Set(all.filter((r) => !kept.has(r.id)).map((r) => r.id));
+    const day = (priv.days || []).find((x) => x.date === t);
+    const back = day ? day.sessions.filter((x) => x.skip && x.pid && kept.has(x.pid) && !skipped[x.pid]).map((x) => x.pid) : [];
+    if (!gone.size && !back.length) { save({ items: next }); return; }
+    save({ items: next }, withLog((d) => {
+      let out = d;
+      gone.forEach((id) => { out = patchSession(out, t, id, { skip: true }); });
+      back.forEach((id) => { out = patchSession(out, t, id, { skip: false }); });
       return out;
     }));
   };
@@ -215,7 +245,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   return (
     <div class="live">
       {rehearsal && (
-        <div class="note"><b>Practice.</b> This event isn't today, so you can try Live mode freely. Taps and headcounts here do not go into the Day log, the attendance or what directors see.</div>
+        <div class="note"><b>Practice.</b> This event isn't today, so you can try Live mode freely. Taps and headcounts here do not go into the Day log, the attendance or what directors see. An issue you log is kept.</div>
       )}
 
       {plan.title && <div class="small" style="margin:0 0 8px"><span class="badge gold">{plan.title}</span></div>}
@@ -228,18 +258,18 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
         {curDiff != null && curDiff !== 0 && <div class="slipnote">{curDiff > 0 ? 'Started ' + curDiff + ' min late' : 'Started ' + -curDiff + ' min early'}</div>}
       </div>
 
-      {behind > 0 && (
+      {behind > 0 && !finished && (
         <div class="slip" role="alert">
           <b>Running {behind} min behind.</b> "{next.item}" was due at {hm(next.time)}. Start it, or tell the team to trim time.
         </div>
       )}
 
-      <div class="countdown">
+      {!finished && <div class="countdown">
         <div class="bignum">{next && toNext != null ? (toNext > 0 ? clock(toNext) : '0:00') : '--:--'}</div>
         <div class="small mute">{next ? 'until ' + next.item + ' (' + hm(next.time) + ')' : 'no more items'}</div>
-      </div>
+      </div>}
 
-      {next && (
+      {next && !finished && (
         <div class="upnext">
           <span class="lbl">Up next</span>
           <b>{next.item}</b>
@@ -257,7 +287,9 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
       {!readOnly && (
         <div class="liveacts">
-          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished') : ti < 0 ? 'End programme' : cur < 0 ? 'Start first item' : ti === cur ? 'Start this item' : 'Start next item'}</button>
+          {ti < 0 && !finished
+            ? <Confirm className="main" confirmText="Tap again: end the programme" onYes={() => endNow()}><Icon n="check" />End programme</Confirm>
+            : <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished') : cur < 0 ? 'Start first item' : ti === cur ? 'Start this item' : 'Start next item'}</button>}
           <button onClick={() => setSheet('issue')}><Icon n="flag" />Log issue</button>
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
         </div>
@@ -295,14 +327,14 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
             <div class={'li static runrow ' + state + (you ? ' mine' : '')} style={readOnly ? '' : 'cursor:pointer'} onClick={() => !readOnly && setSheet({ times: r })}>
               <span class="rt">{hm(r.time) || '-'}</span>
               <span class="grow"><span class="t">{r.item}</span><div class="s">{[whoOf(r), r.end ? 'to ' + hm(r.end) : ''].filter(Boolean).join(' · ')}</div></span>
-              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : skipped[r.id] ? <span class="badge">Skipped</span> : i === cur && !finished ? <span class="badge gold">Now</span> : you ? <span class="badge gold">You</span> : null}
+              {st ? <span class={'badge ' + (d > 5 ? 'bad' : d > 0 ? 'warn' : 'good')}>{d == null ? hm(st) : d === 0 ? 'On time' : d > 0 ? '+' + d + ' min' : d + ' min'}</span> : skipped[r.id] ? <span class="badge">Skipped</span> : i === cur && !finished ? <span class="badge gold">Now</span> : you ? <span class="badge gold">You</span> : null}
             </div>
           );
         })}
       </div>
 
       {sheet && sheet.times && <TimesSheet r={sheet.times} started={live.started[sheet.times.id] || ''} ended={actualEnd(sheet.times)} onSave={(a, b) => { saveTimes(sheet.times, a, b); setSheet(null); }} onClose={() => setSheet(null)} />}
-      {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} cur={cur} adjusted={plan.adjusted} onChange={(x) => save({ items: x })} onReset={() => { save({ items: null }); setSheet(null); }} onClose={() => setSheet(null)} />}
+      {sheet === 'adjust' && <AdjustSheet items={items} started={live.started} cur={cur} adjusted={plan.adjusted} onChange={adjust} onReset={() => { adjust(null); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'who' && <WhoSheet item={now_} current={whoOf(now_)} onSave={(n) => { setWho(n); setSheet(null); }} onClose={() => setSheet(null)} />}
       {sheet === 'issue' && <IssueSheet prog={prog} priv={priv} by={name} onClose={() => setSheet(null)} />}
       {sheet === 'count' && <CountSheet live={live} onSave={saveCounts} onClose={() => setSheet(null)} />}
@@ -314,7 +346,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose }) {
   const [edit, setEdit] = useState(-1);
   /* the running item and everything before it are locked, whether it was tapped or just followed the clock */
-  const locked = (i) => i <= cur || !!started[items[i].id];
+  const locked = (i) => i <= cur || !!started[items[i].id] || !!items[i].prayer;
   const firstOpen = items.findIndex((_, i) => !locked(i));
   const move = (i) => onChange(swapNext(items, i));
   const shift = (m) => { if (firstOpen < 0) return; onChange(shiftFrom(items, firstOpen, m)); toast(m > 0 ? 'Pushed everything later by ' + m + ' min.' : 'Brought everything forward by ' + -m + ' min.'); };
@@ -326,15 +358,15 @@ function AdjustSheet({ items, started, cur, adjusted, onChange, onReset, onClose
   };
   return (
     <Sheet title="Adjust today" onClose={onClose}>
-      <p class="small mute">This changes today only, and directors see the new order at once. The usual plan is not touched. Items that have already started are locked.</p>
+      <p class="small mute">This changes today only, and directors see the new order at once. The usual plan is not touched. Items that have already started are locked, and prayer from the rota keeps its own times.</p>
       <b class="small">Push everything not started yet</b>
       <div class="btns" style="margin:6px 0 12px">{[-5, 5, 10, 15].map((m) => <button class="btn sm" onClick={() => shift(m)}>{m > 0 ? '+' + m : m} min</button>)}</div>
       {items.map((r, i) => (
         <div style="border-top:1px solid var(--line);padding:8px 0" key={r.id}>
           <div class="row">
-            <span class="grow"><b>{r.item}</b><div class="small mute">{[hm(r.time) && span(r.time, r.end), r.who].filter(Boolean).join(' · ')}{locked(i) ? ' · started' : ''}</div></span>
+            <span class="grow"><b>{r.item}</b><div class="small mute">{[hm(r.time) && span(r.time, r.end), r.who].filter(Boolean).join(' · ')}{r.prayer ? ' · change it on the Prayer rota' : locked(i) ? ' · started' : ''}</div></span>
             {!locked(i) && (<>
-              <button class="icon" aria-label={'Move ' + r.item + ' down'} disabled={i === items.length - 1} onClick={() => move(i)}><Icon n="down" /></button>
+              <button class="icon" aria-label={'Move ' + r.item + ' down'} disabled={i === items.length - 1 || locked(i + 1)} onClick={() => move(i)}><Icon n="down" /></button>
               <button class="icon" aria-label={'Move ' + r.item + ' up'} disabled={i === 0 || locked(i - 1)} onClick={() => move(i - 1)}><Icon n="up" /></button>
               <button class="icon" aria-label={'Edit ' + r.item} onClick={() => setEdit(edit === i ? -1 : i)}><Icon n="edit" /></button>
               <button class="icon" aria-label={'Remove ' + r.item} onClick={() => { onChange(items.filter((_, j) => j !== i)); setEdit(-1); }}><Icon n="trash" /></button>
@@ -412,7 +444,11 @@ function CountSheet({ live, onSave, onClose }) {
     <Sheet title="Headcount" onClose={onClose}>
       <p class="small mute">Only the total is kept. Take it from Meet's people list or the extension.</p>
       <input type="number" inputMode="numeric" autoFocus placeholder="How many are here?" value={v} onInput={(e) => setV(e.target.value)} />
-      {counts.length > 0 && <p class="small mute" style="margin-top:10px">Earlier today: {counts.map((c) => c.n + ' at ' + hm(c.at)).join(', ')}</p>}
+      {counts.length > 0 && (
+        <div class="list" style="margin-top:10px">{counts.map((c) => (
+          <div class="li static"><span class="grow">{c.n} at {hm(c.at)}</span><button class="lnk" style="color:var(--bad)" onClick={() => onSave(counts.filter((x) => x.id !== c.id))}>Remove</button></div>
+        ))}</div>
+      )}
       <button class="btn pri block" style="margin-top:12px" onClick={add}>Save</button>
     </Sheet>
   );

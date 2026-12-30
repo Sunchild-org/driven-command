@@ -1,12 +1,12 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Toggle, Seg, Empty, Sec, Confirm, toast, arr } from '../ui.jsx';
-import { useDoc } from '../lib/hooks.js';
+import { useDoc, useLinkedPrayer } from '../lib/hooks.js';
 import { P, savePriv, saveFin, saveProg, checkpoint } from '../lib/model.js';
 import { patchDoc } from '../lib/db.js';
 import { uid, today, num, sum, money, range, fmtDate, fmtShort, diffMin, variance, span, hm, openWA, appUrl, fillTpl, download, slug, plural, teamLead } from '../lib/util.js';
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
-import { dayLogTiming } from '../lib/plan.js';
+import { dayLogTiming, planFor, isMulti } from '../lib/plan.js';
 
 /* ---------------- review ---------------- */
 export function Review({ prog, priv, notes, tasks, readOnly }) {
@@ -100,7 +100,7 @@ export function TeamNoteForm({ prog, teamId }) {
   return (
     <div class="card">
       <b>{team ? team.name : 'Your team'}: post-event note</b>
-      <p class="small mute">Three quick answers. Only Operations sees them.</p>
+      <p class="small mute">Three quick answers. Operations and the Setman read them, and they go into the event's report.</p>
       <Text label="What worked" multiline value={v.worked} onSave={s('worked')} />
       <Text label="What broke" multiline value={v.broke} onSave={s('broke')} />
       <Text label="What to change next time" multiline value={v.change} onSave={s('change')} />
@@ -294,6 +294,8 @@ function Rows({ title, items, onChange, fields, amountKey, blank, M, paste, comp
 export function Report({ prog, priv, tasks, notes, readOnly }) {
   const timing = dayLogTiming(priv);
   const { settings, full } = useApp();
+  const withPrayer = useLinkedPrayer(prog);
+  const runOrder = isMulti(prog) ? prog.runOrder || [] : planFor(withPrayer, null, prog.start).items;
   const [fin] = useDoc(full ? P.fin(prog.id) : null);
   const [withFin, setWithFin] = useState(false);
   const cur = settings.currency || '₦';
@@ -303,8 +305,9 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
   const rv = priv.review || {};
   const done = tasks.filter((t) => t.status === 'done').length;
   const sessions = (priv.days || []).flatMap((d) => d.sessions.map((s) => ({ ...s, day: d.label, date: d.date })));
-  const lateStarts = sessions.filter((s) => !s.skip && (diffMin(s.ps, s.as) || 0) > 0);
-  const ran = sessions.filter((s) => !s.skip), skippedN = sessions.length - ran.length;
+  const lateStarts = sessions.filter((s) => !s.skip && (diffMin(s.ps, s.as) || 0) > 5); // the same 5 minutes as "Started on time"
+  const ran = sessions.filter((s) => !s.skip && s.as), skippedN = sessions.filter((s) => s.skip).length;
+  const assumedN = ran.filter((s) => s.est).length;
   const ratings = settings.reviewAreas.filter((a) => +(rv.ratings || {})[a.id]);
   const T = finTotals(fin);
   const issues = (priv.issues || []).filter((x) => x.issue);
@@ -343,9 +346,9 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
           {prog.objective && <p><b>Objective:</b> {prog.objective}</p>}
           {rv.summary && <p>{rv.summary}</p>}
         </div>
-        {(prog.runOrder || []).length > 0 && (
+        {runOrder.length > 0 && (
           <div class="r-sec"><h2>Run order</h2>
-            <table><tbody>{prog.runOrder.map((r) => <tr><td class="nowrap" style="width:80px">{hm(r.time)}</td><td>{r.item}</td><td class="mute">{r.who}</td></tr>)}</tbody></table></div>
+            <table><tbody>{runOrder.map((r) => <tr><td class="nowrap" style="width:80px">{hm(r.time)}</td><td>{r.item}</td><td class="mute">{r.who}</td></tr>)}</tbody></table></div>
         )}
         {att.length > 0 && (
           <div class="r-sec"><h2>Attendance</h2>
@@ -354,7 +357,7 @@ export function Report({ prog, priv, tasks, notes, readOnly }) {
         )}
         {sessions.some((s) => s.as || s.ae) && (
           <div class="r-sec"><h2>Timekeeping</h2>
-            <p>{lateStarts.length ? `${plural(lateStarts.length, 'session')} of ${ran.length} started late.` : `All ${ran.length} sessions started on time.`}{skippedN ? ` ${plural(skippedN, 'planned session')} did not run.` : ''}</p>
+            <p>{lateStarts.length ? `${lateStarts.length} of ${plural(ran.length, 'session')} started more than 5 minutes late.` : ran.length === 1 ? 'The session started on time.' : `All ${ran.length} sessions started within 5 minutes of the plan.`}{assumedN ? ` ${plural(assumedN, 'start time')} ${assumedN === 1 ? 'was' : 'were'} not recorded, so the plan is used.` : ''}{skippedN ? ` ${plural(skippedN, 'planned session')} did not run.` : ''}</p>
             <table><thead><tr><th>Session</th><th>Planned</th><th>Actual</th><th>Start</th><th>End</th></tr></thead>
               <tbody>{sessions.map((s) => <tr><td>{s.title || s.day}<div class="tiny mute">{s.day}</div></td><td>{span(s.ps, s.pe)}</td><td>{s.skip ? 'Skipped' : span(s.as, s.ae)}</td><td>{s.skip ? '' : variance(diffMin(s.ps, s.as))}</td><td>{s.skip ? '' : variance(diffMin(s.pe, s.ae))}</td></tr>)}</tbody></table></div>
         )}

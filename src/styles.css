@@ -908,3 +908,10 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
   justify-self: start;
   margin-top: 6px;
 }
+
+/* for a moment after a sheet closes, see holdPage in ui.jsx */
+body.just-closed .nav,
+body.just-closed main,
+body.just-closed .fab {
+  pointer-events: none;
+}

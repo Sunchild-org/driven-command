@@ -134,6 +134,9 @@ const holdPage = () => {
   document.body.style.overflow = 'hidden';
   return () => {
     openSheets--;
+    /* the second tap of a double tap must not land on whatever was under the sheet */
+    document.body.classList.add('just-closed');
+    setTimeout(() => document.body.classList.remove('just-closed'), 400);
     if (!openSheets) document.body.style.overflow = '';
   };
 };
@@ -160,9 +163,17 @@ export function Sheet({ title, onClose, children }) {
 /** A button that asks for a second tap instead of a blocking browser dialog. */
 export function Confirm({ children, onYes, className, confirmText }) {
   const [ask, setAsk] = useState(false);
+  const askedAt = useRef(0);
+  /* a double tap is one tap: the second must come after the question has been seen */
+  const tap = () => {
+    if (!ask) { askedAt.current = Date.now(); setAsk(true); return; }
+    if (Date.now() - askedAt.current < 500) return;
+    setAsk(false);
+    onYes();
+  };
   useEffect(() => { if (ask) { const t = setTimeout(() => setAsk(false), 4000); return () => clearTimeout(t); } }, [ask]);
   return (
-    <button type="button" class={(className || 'btn dng') + (ask ? ' pri' : '')} onClick={() => (ask ? (setAsk(false), onYes()) : setAsk(true))}>
+    <button type="button" class={(className || 'btn dng') + (ask ? ' pri' : '')} onClick={tap}>
       {ask ? confirmText || 'Tap again to confirm' : children}
     </button>
   );

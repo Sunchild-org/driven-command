@@ -228,8 +228,8 @@ export function DirectorEvent({ prog: progIn }) {
       {!(running && !isMulti(prog)) && (<>
       <Sec title="Run order" />
       {mineCount > 0 && <p class="small" style="margin:-4px 0 8px">You lead {mineCount === 1 ? '1 item' : mineCount + ' items'} in the run order. They are marked <b>You</b>.</p>}
-      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={names} /> : (prog.runOrder || []).length ? (
-        <ReadItems items={prog.runOrder} me={names} now={prog.start === today()} />
+      {isMulti(prog) && ((prog.runOrder || []).length || (prog.specialDays || []).length) ? <DayPlans prog={prog} me={names} /> : planFor(prog, null, prog.start).items.length ? (
+        <ReadItems items={planFor(prog, null, prog.start).items} me={names} now={prog.start === today()} />
       ) : <Empty title="Not shared yet">The run order will appear here once Programmes and Operations finish it.</Empty>}
       </>)}
       {myTeams.length > 0 && (<>

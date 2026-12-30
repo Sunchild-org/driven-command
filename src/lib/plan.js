@@ -28,12 +28,30 @@ export function prayerItems(sessions, date) {
     return leads.map((l, i) => ({ id: 'pr-' + s.id + '-' + (l.id || i), time: l.start || s.start || '', end: l.end || '', item: title, who: l.name, usualWho: l.name, prayer: true, sid: s.id }));
   });
 }
-const after4 = (t) => { const m = toMin(t); return m == null ? 1e9 : m < 240 ? m + 1440 : m; };
+/**
+ * The items in the order they happen, whatever order they were typed in. Going back more than 12 hours means the clock
+ * passed midnight (23:00, then 00:30); going back less means the item was added in the wrong place (20:00, then 17:30).
+ * An item with no time stays after the one it follows.
+ */
+export function inOrder(items) {
+  let day = 0, before = null, at = -1;
+  const placed = items.map((r, i) => {
+    const m = toMin(r.time);
+    if (m != null) {
+      if (before != null && before - m > 720) day += 1440;
+      else if (before != null && m - before > 720 && day) day -= 1440;
+      before = m;
+      at = m + day;
+    }
+    return { r, i, at };
+  });
+  return placed.sort((a, b) => a.at - b.at || a.i - b.i).map((x) => x.r);
+}
 /** Put prayer items into the day in time order. A plan item that is the same prayer session (named prayer, same start) is replaced. */
 function mergePrayer(items, pr) {
   const starts = new Set(pr.map((x) => x.time));
   const keep = items.filter((r) => !(/prayer/i.test(r.item) && starts.has(r.time)));
-  return [...keep, ...pr].map((r, i) => ({ r, i })).sort((a, b) => after4(a.r.time) - after4(b.r.time) || a.i - b.i).map((x) => x.r);
+  return inOrder([...keep, ...pr]);
 }
 
 export function planFor(prog, priv, date) {
@@ -48,7 +66,7 @@ export function planFor(prog, priv, date) {
     base = d ? d.sessions.filter((s) => clean(s.title)).map((s) => ({ id: s.pid || s.id, time: s.ps, end: s.pe, item: s.title, who: s.who })) : [];
     src = 'daylog';
   }
-  let items = base.filter((r) => clean(r.item)).map((r) => ({ ...r, who: withCover(lead[r.id] ? lead[r.id] : r.who || '', prog.covers, date, r.id), usualWho: r.who || '' }));
+  let items = inOrder(base.filter((r) => clean(r.item))).map((r) => ({ ...r, who: withCover(lead[r.id] ? lead[r.id] : r.who || '', prog.covers, date, r.id), usualWho: r.who || '' }));
   const pr = prayerItems(prog.linkedPrayer, date);
   if (pr.length) items = mergePrayer(items, pr);
   /* A title typed for the date (e.g. Prayerthon), else the special day's name. */
@@ -63,7 +81,7 @@ export function ensureDay(days, date, items, label, base) {
   let di = out.findIndex((d) => d.date === date);
   if (di < 0) { out.push({ id: uid(), label: label || 'Day', date, sessions: [] }); di = out.length - 1; }
   const d = { ...out[di] };
-  const ses = (d.sessions || []).filter((s) => clean(s.title) || s.as || s.ae).map((s) => ({ ...s }));
+  const ses = (d.sessions || []).filter((s) => clean(s.title) || s.as || s.ae || s.own).map((s) => ({ ...s }));
   items.forEach((r, i) => {
     const at = ses.findIndex((s) => s.pid === r.id || (!s.pid && s.title === r.item && s.ps === r.time));
     /* planned times always come from the plan; items added or re-timed in Adjust today have no planned time */
@@ -88,8 +106,11 @@ export function todayItems(prog, priv, date) {
   const p = planFor(prog, priv, date);
   /* the owner's own live data, or the board the owner shares with directors */
   const lv = priv && priv.live && priv.live.date === date ? priv.live : prog && prog.board && prog.board.date === date ? prog.board : null;
-  if (lv && Array.isArray(lv.items)) return { ...p, items: lv.items.filter((r) => clean(r.item)).map((r) => ({ ...r, who: withCover(r.who, prog.covers, date, r.id) })), adjusted: true };
-  return { ...p, adjusted: false };
+  if (!lv) return { ...p, adjusted: false };
+  /* "Led by someone else" alone does not freeze the order: the plan is still followed, with the new name on that item */
+  const isOwnOrder = Array.isArray(lv.items) && lv.adjusted !== false;
+  const items = isOwnOrder ? inOrder(lv.items.filter((r) => clean(r.item))) : p.items;
+  return { ...p, adjusted: isOwnOrder, items: items.map((r) => ({ ...r, who: withCover((lv.who && lv.who[r.id]) || r.who, prog.covers, date, r.id) })) };
 }
 
 const lengthOf = (a, next) => {
@@ -117,7 +138,7 @@ export function swapNext(items, i) {
 /** Push every item from index `from` onwards later (or earlier) by `mins`. */
 export function shiftFrom(items, from, mins) {
   return items.map((r, i) => {
-    if (i < from) return r;
+    if (i < from || r.prayer) return r; // the prayer rota keeps its own times
     const s = toMin(r.time), e = toMin(r.end);
     return { ...r, time: s != null ? fromMin(s + mins) : r.time, end: e != null ? fromMin(e + mins) : r.end };
   });
@@ -143,9 +164,9 @@ export function clockIndex(items, nowMin) {
 
 /* ---- an event day that runs past midnight ---- */
 const covers = (p, d) => !!(p && p.start && p.start <= d && (p.end || p.start) >= d);
-const EARLY = 4; // before 4am, a day that was running is still that day
+const EARLY = 12; // before noon, a night programme that is still going is still that day
 
-/** Is this event running right now? Until 4am that includes yesterday's event unless Live was ended. */
+/** Is this event running right now? Until its end that includes yesterday's event unless Live was ended. */
 export function runningNow(p, priv, now = new Date()) {
   const d = liveDate(p, priv, now);
   return covers(p, d) && p.status !== 'idea';
@@ -155,21 +176,15 @@ export function liveDate(p, priv, now = new Date()) {
   const t = iso(now);
   if (now.getHours() < EARLY) {
     const y = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-    const lv = priv && priv.live;
-    const endedYesterday = lv && lv.date === y && lv.ended;
-    const startedToday = lv && lv.date === t;
-    if (covers(p, y) && !endedYesterday && !startedToday) {
-      /* only when yesterday's own run order is still going: an item after midnight that has not finished yet.
+    const own = priv && priv.live;
+    const lv = own && own.date === y ? own : p.board && p.board.date === y ? p.board : null;
+    const startedToday = !!own && own.date === t && Object.values(own.started || {}).some(Boolean);
+    if (covers(p, y) && !(lv && lv.ended) && !startedToday) {
+      /* only while yesterday's own order is still going: later than planned, pushed back in "Adjust today" or kept live all count.
          Otherwise midnight is simply a new day (the next day of a several-day event, for example). */
-      const items = planFor(p, priv, y).items;
-      const cm = clockMins(items).filter((m) => m != null);
-      if (cm.length) {
-        const last = items[clockMins(items).lastIndexOf(Math.max(...cm))];
-        const lastStart = Math.max(...cm);
-        const e = toMin(last.end);
-        const lastEnd = e != null ? lastStart + ((e - toMin(last.time) + 1440) % 1440) : lastStart + 60;
-        if (lastEnd > 1440 && lastEnd > now.getHours() * 60 + now.getMinutes() + 1440) return y;
-      }
+      const end = expectedEnd(todayItems(p, lv ? { ...priv, live: lv } : priv, y).items, lv);
+      const until = end == null ? -1 : Math.max(end + FINISH_GRACE, lv && lv.keepUntil != null ? +lv.keepUntil : -1);
+      if (until > now.getHours() * 60 + now.getMinutes() + 1440) return y;
     }
   }
   return t;
@@ -207,15 +222,22 @@ export function mergeSeries(prog, priv) {
 export function dayLogTiming(priv, grace = 5) {
   const days = ((priv && priv.days) || []).filter((d) => (d.sessions || []).some((s) => s.as));
   if (!days.length) return null;
-  const mins = (t) => toMin(t);
-  const signed = (plan, act) => { const a = mins(plan), b = mins(act); if (a == null || b == null) return null; return ((b - a + 720 + 1440) % 1440) - 720; };
-  const lastDay = days[days.length - 1].sessions;
-  const first = days[0].sessions.find((s) => s.as && s.ps), last = [...lastDay].reverse().find((s) => s.ae);
-  const plannedEnd = [...lastDay].reverse().find((s) => s.pe); // the day's planned end, even when the last items were skipped
-  const start = first ? signed(first.ps, first.as) : null, end = last && plannedEnd ? signed(plannedEnd.pe, last.ae) : null;
+  /* minutes from the day's first planned start, so the order of the list and midnight do not matter; up to 4 hours early counts as early */
+  const measure = (day) => {
+    const planned = inOrder((day.sessions || []).map((x) => ({ ...x, time: x.ps }))).filter((x) => toMin(x.ps) != null);
+    if (!planned.length) return null;
+    const base = toMin(planned[0].ps);
+    const from = (t) => { const m = toMin(t); return m == null ? null : ((m - base + 240 + 1440) % 1440) - 240; };
+    const list = (k, only = () => true) => day.sessions.filter(only).map((x) => from(x[k])).filter((x) => x != null);
+    return { ps: list('ps'), pe: list('pe'), as: list('as', (x) => x.ps), ae: list('ae') };
+  };
+  const first = measure(days[0]), last = measure(days[days.length - 1]);
+  const start = first && first.as.length ? Math.min(...first.as) - Math.min(...first.ps) : null;
+  const end = last && last.ae.length && last.pe.length ? Math.max(...last.ae) - Math.max(...last.pe) : null;
+  const signed = (plan, act) => { const a = toMin(plan), b = toMin(act); return a == null || b == null ? null : ((b - a + 720 + 1440) % 1440) - 720; };
   const late = days.flatMap((d) => d.sessions.filter((s) => s.as && s.ps).map((s) => signed(s.ps, s.as))).filter((x) => x != null);
   const worst = late.length ? Math.max(...late) : 0;
-  const say = (d, what) => d == null ? '' : d === 0 ? what + ' on time' : what + ' ' + Math.abs(d) + ' min ' + (d > 0 ? (what === 'Started' ? 'late' : 'late') : 'early');
+  const say = (d, what) => d == null ? '' : d === 0 ? what + ' on time' : what + ' ' + Math.abs(d) + ' min ' + (d > 0 ? 'late' : 'early');
   return { start, end, startOk: start == null ? null : Math.abs(start) <= grace, endOk: end == null ? null : end <= grace, worst, text: [say(start, 'Started'), say(end, 'ended')].filter(Boolean).join(', ') };
 }
 

@@ -650,7 +650,7 @@ function PlanSessions({ progs, onClose }) {
         hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
       <Unread list={unread} />
       {mode === 'date' && <DatesRead byDate={byDate} />}
-      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => l.map(leadText).join(' & ')).join('; ')}</div>}
+      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => l.map(leadText).join(' & ')).join('; ')}<NotUsed titles={list.titles} /></div>}
       {mode !== 'date' && lines.length > 1 && (
         <div class="chips">
           <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {list.leads.length} lead every session</button>

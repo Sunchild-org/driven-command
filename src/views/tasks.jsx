@@ -26,7 +26,7 @@ export function TaskRow({ t, onOpen, showEvent = true, track = false }) {
         <div class="s">
           {[t.assigneeName || teamName(settings, t.teamId), showEvent && t.programmeName].filter(Boolean).join(' · ')}
         </div>
-        {t.flag && t.flag.open && <div class="small" style="color:var(--bad);margin-top:2px">⚑ {t.flag.text}</div>}
+        {t.flag && t.flag.open && <div class="small" style="color:var(--bad);margin-top:2px;overflow-wrap:anywhere">⚑ {t.flag.text}</div>}
         {t.repeat && <div class="tiny mute" style="margin-top:2px">↻ {repeatLabel(t.repeat)}</div>}
         {track && t.status !== 'done' && noApp(t, members) && <div class="tiny" style="margin-top:2px;color:var(--bad)">Not in anyone's app yet. Send it on WhatsApp.</div>}
         {track && notSeen(t, email, members) && <div class="tiny mute" style="margin-top:2px">Not seen yet</div>}

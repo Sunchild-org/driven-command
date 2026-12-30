@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
 import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
-import { sessionsFrom, endOf, coverOpensAt } from '../lib/sessions.js';
+import { sessionsFrom, endOf, coverOpensAt, coverTime } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
 

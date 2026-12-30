@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Toggle, Empty, Sec, Confirm, Seg, toast, arr, RowTools } from '../ui.jsx';
-import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan } from '../lib/plan.js';
-import { saveProg, savePriv, addTask } from '../lib/model.js';
+import { planFor, todayItems, liveDate, minutesOn, finishState, isMulti, eventDates, mergeSeries, followPlan, sortedPlan } from '../lib/plan.js';
+import { P, saveProg, savePriv, addTask } from '../lib/model.js';
+import { getDoc } from '../lib/db.js';
 import { firstName, uid, today, addDays, daysBetween, fmtDay, fmtShort, hm, toMin, span, diffMin, variance, fromMin, clean, lower, openWA, num, plural, isMeIn } from '../lib/util.js';
 import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../lib/attendance.js';
 import { people } from '../lib/people.js';
@@ -408,7 +409,7 @@ export function DayLog({ prog: progIn, priv, readOnly }) {
     const live = priv.live && priv.live.date === date ? priv.live : null;
     return finishState(todayItems(prog, priv, date).items, live, minutesOn(date)).done;
   };
-  const isPlanned = (s) => !!s.pid && !s.own; // from the plan, not typed here
+  const isPlanned = (s) => !!s.pid && !s.own && s.pid !== s.id; // from the plan, not typed here
   const clock24 = (t) => (t === '24:00' ? '23:59' : t);
   const filled = (s) => {
     if (s.skip || !s.ps) return s;

@@ -325,7 +325,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
       )}
       {!readOnly && !finished && ti >= 0 && items[ti] && (
         <div class="row" style="margin-top:8px;gap:16px">
-          {items[ti].time && <button class="lnk" onClick={startOnTime}>Started on time ({hm(items[ti].time)})</button>}
+          {cm[ti] != null && cm[ti] <= nowMin && <button class="lnk" onClick={startOnTime}>Started on time ({hm(items[ti].time)})</button>}
           <button class="lnk" onClick={() => setSheet({ times: items[ti] })}>Set start time</button>
         </div>
       )}

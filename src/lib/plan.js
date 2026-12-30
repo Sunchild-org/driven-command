@@ -229,11 +229,13 @@ export function dayLogTiming(priv, grace = 5) {
     const base = toMin(planned[0].ps);
     const from = (t) => { const m = toMin(t); return m == null ? null : ((m - base + 240 + 1440) % 1440) - 240; };
     const list = (k, only = () => true) => day.sessions.filter(only).map((x) => from(x[k])).filter((x) => x != null);
-    return { ps: list('ps'), pe: list('pe'), as: list('as', (x) => x.ps), ae: list('ae') };
+    /* the item that started last says whether the day has ended: until it has an end time, nobody knows */
+    const begun = day.sessions.filter((x) => from(x.as) != null).sort((a, b) => from(b.as) - from(a.as))[0];
+    return { ps: list('ps'), pe: list('pe'), as: list('as', (x) => x.ps), ae: list('ae'), over: !!begun && !!begun.ae };
   };
   const first = measure(days[0]), last = measure(days[days.length - 1]);
   const start = first && first.as.length ? Math.min(...first.as) - Math.min(...first.ps) : null;
-  const end = last && last.ae.length && last.pe.length ? Math.max(...last.ae) - Math.max(...last.pe) : null;
+  const end = last && last.over && last.pe.length ? Math.max(...last.ae) - Math.max(...last.pe) : null;
   const signed = (plan, act) => { const a = toMin(plan), b = toMin(act); return a == null || b == null ? null : ((b - a + 720 + 1440) % 1440) - 720; };
   const late = days.flatMap((d) => d.sessions.filter((s) => s.as && s.ps).map((s) => signed(s.ps, s.as))).filter((x) => x != null);
   const worst = late.length ? Math.max(...late) : 0;

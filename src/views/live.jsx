@@ -252,7 +252,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
         <span class="lbl">{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished (by the clock)') : now_ ? 'Now' : 'Not started'}</span>
         <div class="what">{now_ ? now_.item : 'Waiting for the first item'}</div>
         <div class="who">
-          {now_ ? [whoOf(now_), 'planned ' + span(now_.time, now_.end), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
+          {now_ ? [whoOf(now_), now_.time && 'planned ' + span(now_.time, now_.end), live.started[now_.id] && 'started ' + hm(live.started[now_.id])].filter(Boolean).join(' · ') : items[0] ? 'First item: ' + items[0].item + ' at ' + hm(items[0].time) : ''}
         </div>
         {curDiff != null && curDiff !== 0 && <div class="slipnote">{curDiff > 0 ? 'Started ' + curDiff + ' min late' : 'Started ' + -curDiff + ' min early'}</div>}
       </div>
@@ -265,7 +265,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
       {!finished && <div class="countdown">
         <div class="bignum">{next && toNext != null ? (toNext > 0 ? clock(toNext) : '0:00') : '--:--'}</div>
-        <div class="small mute">{next ? 'until ' + next.item + ' (' + hm(next.time) + ')' : 'no more items'}</div>
+        <div class="small mute">{next ? 'until ' + next.item + (next.time ? ' (' + hm(next.time) + ')' : '') : 'no more items'}</div>
       </div>}
 
       {next && !finished && (

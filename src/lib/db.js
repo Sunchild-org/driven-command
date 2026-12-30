@@ -150,7 +150,7 @@ async function firestoreEngine() {
     set(path, data) { return fs.setDoc(fs.doc(db, path), strip(data)); },
     patch(path, data) { return fs.setDoc(fs.doc(db, path), patchData(data), { merge: true }); },
     /** Like patch, but each field sent takes the place of the old one, so an emptied map really becomes empty. */
-    replace(path, data) { return fs.setDoc(fs.doc(db, path), strip(data), { mergeFields: Object.keys(data) }); },
+    replace(path, data) { const d = strip(data); return fs.setDoc(fs.doc(db, path), d, { mergeFields: Object.keys(d) }); },
     /** Add a cover only if the slot is still free. It asks the server, so two people can never both be told they have it. Returns the cover already there, or null. */
     takeCover(path, key, cover) {
       const ref = fs.doc(db, path);

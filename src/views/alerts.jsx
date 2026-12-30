@@ -15,7 +15,9 @@ import { lower, plural, clean, openWA, appUrl, fmtShort, iso } from '../lib/util
 
 const ANDROID_TIPS = [
   'Long-press the Chrome icon, tap App info, then Battery, and choose Unrestricted (or "Allow background activity").',
-  'On Tecno and Infinix, open Phone Master and add Chrome to the protected or whitelist apps, so cleaning does not close it.',
+  'On Tecno and Infinix, open Phone Master and add Chrome to the protected or whitelist apps, so cleaning does not close it. If you see Auto-start management, switch Chrome on there.',
+  'On Samsung, open Settings, Battery, Background usage limits, and make sure Chrome is not under Sleeping apps or Deep sleeping apps.',
+  'On Xiaomi and Redmi, open App info for Chrome, switch Autostart on, and set Battery saver to No restrictions.',
   'Do not use "Force stop" on Chrome. Swiping it away is fine.',
   'Alerts arrive when your data is on. Switch data on before your session.'
 ];
@@ -50,7 +52,8 @@ function useAlerts() {
       if (!isIphone()) location.hash = '#/alerts';
     } catch (e) {
       if (e.message === 'blocked') setState('blocked');
-      else if (e.message !== 'not-now') toast(e.message || 'Could not turn alerts on. Try again.', true);
+      else if (e.message === 'not-now') toast('Alerts are still off. Tap "Turn on" again and choose Allow.', true);
+      else toast(e.message || 'Could not turn alerts on. Try again.', true);
     } finally {
       setBusy(false);
     }
@@ -99,15 +102,24 @@ function Setup({ state, setState, busy, turnOn }) {
       <Steps list={IPHONE_STEPS} />
     </>);
   }
+  const checkAgain = () => {
+    const now = alertState();
+    setState(now);
+    if (now === 'blocked') toast('Still blocked on this phone. Follow the steps above, then close the app fully and open it again.', true);
+  };
   if (state === 'blocked') {
     return card(<>
       {head('Alerts are blocked', 'This phone said no to alerts from Driven Command.')}
-      <Steps list={[
+      <Steps list={isIphone() ? [
+        'Open the iPhone Settings app, then Notifications.',
+        'Find Driven Command in the list and switch on Allow Notifications.',
+        'Come back here and tap the button below.'
+      ] : [
         'In Chrome: tap the icon to the left of the web address, then Permissions or Notifications, and choose Allow.',
         'From the Home Screen icon: long-press it, tap App info, then Notifications, and allow them.',
         'Then reopen the app and tap "Turn on".'
       ]} />
-      <button class="btn sm" style="margin-top:8px" onClick={() => setState(alertState())}>I've allowed them</button>
+      <button class="btn sm" style="margin-top:8px" onClick={checkAgain}>I've allowed them</button>
     </>);
   }
   if (state === 'unsupported') {
@@ -159,6 +171,7 @@ function TestAlert({ busy, reset, fix }) {
   }, []);
 
   const send = async () => {
+    if (!navigator.onLine) { toast('You are offline. Switch data on, then send the test.', true); return; }
     const at = Date.now();
     await requestTest();
     try { localStorage.setItem(TEST_KEY, String(at)); } catch (e) { /* private mode */ }

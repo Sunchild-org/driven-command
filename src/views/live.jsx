@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Sheet, Empty, toast, Text, Confirm } from '../ui.jsx';
-import { savePriv, saveBoard } from '../lib/model.js';
+import { savePriv, saveLive, saveBoard } from '../lib/model.js';
 import { useLinkedPrayer } from '../lib/hooks.js';
 import { uid, today, pad, toMin, hm, span, diffMin, clean, num } from '../lib/util.js';
 import { isMeIn } from './during.jsx';
@@ -37,6 +37,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const items = plan.items;
   const live = priv.live && priv.live.date === t ? priv.live : { date: t, started: {}, counts: [], who: {} };
   const whoOf = (r) => (live.who && live.who[r.id]) || r.who;
+  /* outside the event's own dates this is a rehearsal: only the clock is kept, never the records or what directors see */
+  const rehearsal = !prog.start || t < prog.start || t > (prog.end || prog.start);
   const [tick, setTick] = useState(Date.now());
   const [sheet, setSheet] = useState(null);
 
@@ -48,7 +50,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   /* Saving can also write into the Day log, so the log fills itself while the day runs. */
   const save = (patch, days, extra) => {
     const next = { ...live, ...patch };
-    const p = savePriv(prog.id, { live: next, ...(days ? { days } : {}), ...(extra || {}) });
+    if (rehearsal) return saveLive(prog.id, { live: next });
+    const p = saveLive(prog.id, { live: next, ...(days ? { days } : {}), ...(extra || {}) });
     /* share the running order with directors: only when something differs from the plan or has started */
     const base = planFor(prog, priv, t).items;
     const cur = Array.isArray(next.items) ? next.items : base;
@@ -109,8 +112,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const mineAt = me ? items.findIndex((r, i) => i >= Math.max(cur, 0) && isMeIn(whoOf(r), me)) : -1;
   const s_mine = mineAt >= 0 && !finished ? { i: mineAt, r: items[mineAt], in: cm[mineAt] != null ? cm[mineAt] - nowMin : null } : null;
 
-  /* The item that "Start next item" would start (-1 when everything has started). */
-  const ti = next ? cur + 1 : cur < 0 ? 0 : now_ && !live.started[now_.id] ? cur : -1;
+  /* The item the big button starts: the one running now if nobody has tapped it yet, else the next one (-1 when everything has started). */
+  const ti = now_ && !live.started[now_.id] ? cur : next ? cur + 1 : -1;
   const startNext = () => startAt(nowHM());
   const startOnTime = () => {
     if (!items[ti] || toMin(items[ti].time) == null) { toast('This item has no planned time.', true); return; }
@@ -127,7 +130,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const prev = items[ti - 1];
     save({ started: { ...live.started, [target.id]: at } }, withLog((d) => {
       let out = patchSession(d, t, target.id, { as: at });
-      if (prev) out = patchSession(out, t, prev.id, { ae: at });
+      if (prev && live.started[prev.id]) out = patchSession(out, t, prev.id, { ae: at });
       return out;
     }));
   };
@@ -194,8 +197,8 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
   return (
     <div class="live">
-      {prog.start !== t && (prog.end || prog.start) !== t && !(prog.start < t && (prog.end || prog.start) > t) && (
-        <div class="note">This event isn't today. Live mode works any time, so you can rehearse the run order here before the day.</div>
+      {rehearsal && (
+        <div class="note"><b>Practice.</b> This event isn't today, so you can try Live mode freely. Taps and headcounts here do not go into the Day log, the attendance or what directors see.</div>
       )}
 
       {plan.title && <div class="small" style="margin:0 0 8px"><span class="badge gold">{plan.title}</span></div>}
@@ -237,7 +240,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
 
       {!readOnly && (
         <div class="liveacts">
-          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished') : next ? 'Start next item' : cur < 0 ? 'Start first item' : now_ && !live.started[now_.id] ? 'Start this item' : 'End programme'}</button>
+          <button class="main" onClick={startNext} disabled={finished}><Icon n="check" />{finished ? (fin.by === 'tap' ? 'Ended ' + hm(fin.at) : 'Finished') : ti < 0 ? 'End programme' : cur < 0 ? 'Start first item' : ti === cur ? 'Start this item' : 'Start next item'}</button>
           <button onClick={() => setSheet('issue')}><Icon n="flag" />Log issue</button>
           <button onClick={() => setSheet('count')}><Icon n="user" />Headcount{peak ? ' (' + peak + ')' : ''}</button>
         </div>

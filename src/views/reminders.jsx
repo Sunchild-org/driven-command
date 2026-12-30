@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
-import { setDoc, getDoc, patchDoc, DELETE } from '../lib/db.js';
+import { setDoc, getDoc, patchDoc, takeCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel, tookOver } from '../lib/util.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, coverKey, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota } from '../lib/util.js';
 import { sessionsFrom, endOf, coverOpensAt } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
@@ -178,18 +178,25 @@ export function CoverNotice() {
   });
   /* the person who could not make it is told who took over */
   const forYou = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) forYou.push({ ...c, k }); }));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (lower(c.fromEmail) === email && c.date >= today() && !dismissed({ key: k }, 'cv')) {
+    /* if the first person to take it later could not make it either, name whoever has it now; if it came back to you, there is nothing to say */
+    const holder = lastCover(p.covers, c.date, [c.itemId], c.from) || c;
+    if (lower(holder.email) !== email) forYou.push({ ...c, name: holder.name, k });
+  } }));
   if (!hits.length && !forYou.length) return null;
   const take = async (h) => {
-    if (busy) return; setBusy(true);
+    if (busy) return;
+    if (!navigator.onLine) { toast('You are offline. Connect first, then tap again.', true); return; }
+    setBusy(true);
     try {
-      const fresh = await getDoc(h.s.ref);
-      const covers = (fresh && fresh.covers) || {};
-      const key = coverKey(h.s.date, h.s.itemId, h.s.who);
-      if (covers[key]) { toast('Already taken by ' + covers[key].name + '.', true); return; }
-      await patchDoc(h.s.ref, { covers: { ...covers, [key]: { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref } } });
+      const cover = { from: h.s.who, fromEmail: lower(h.c.email), name: names[0], email, at: Date.now(), item: h.s.title, date: h.s.date, itemId: h.s.itemId, time: h.s.time || '', event: h.s.event, ref: h.s.ref };
+      const noAnswer = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20e3));
+      const other = await Promise.race([takeCover(h.s.ref, coverKey(h.s.date, h.s.itemId, h.s.who), cover), noAnswer]);
+      if (other) { toast(other.email === email ? 'You already have this session.' : 'Already taken by ' + other.name + '.', true); return; }
       toast('You are now ' + (h.s.isHost ? 'hosting ' : 'leading ') + h.s.event + '.');
-    } catch (e) { toast('Someone else may have taken it first. Check again.', true); } finally { setBusy(false); }
+    } catch (e) {
+      toast(/permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);
+    } finally { setBusy(false); }
   };
   return [...forYou.slice(0, 2).map((c) => (
     <div class="snotice" key={c.k}>
@@ -242,11 +249,18 @@ export function OwnerReminders({ part = 'all' }) {
   const unsent = all.filter((s) => { const st = dueStage(s); return s.kind === 'event' && st != null && (sentStage(s) == null || sentStage(s) > st) && person(s) && person(s).phone && !hasAlerts(person(s)); });
   const notReadyOnly = notReady.filter((s) => !unsent.includes(s));
   const covered = [];
-  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k }); }));
-  covered.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const undo = (c) => patchDoc(c.ref, { ['covers.' + c.k]: DELETE }).then(() => toast('Back to ' + c.from + '.'));
+  [...progs, ...prayers].forEach((p) => Object.entries(p.covers || {}).forEach(([k, c]) => { if (c.date >= addDays(today(), -1)) covered.push({ ...c, k, replaced: isSuperseded(p.covers, c) }); }));
+  const coveredNow = covered.filter((c) => !c.replaced);
+  coveredNow.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const undo = async (c) => {
+    const isRota = c.ref.startsWith('prayers/');
+    const saved = isRota ? await getDoc(c.ref).catch(() => null) : null;
+    const plan = saved && saved.covers && saved.covers[c.k] ? undoOnRota(saved, c.k) : {};
+    patchDoc(c.ref, { ...plan, ['covers.' + c.k]: DELETE });
+    toast('Back to ' + c.from + '.');
+  };
   const top = part !== 'later', later = part !== 'top';
-  if (!(top && (cant.length || unsent.length || covered.length)) && !(later && notReadyOnly.length)) return null;
+  if (!(top && (cant.length || unsent.length || coveredNow.length)) && !(later && notReadyOnly.length)) return null;
   const send = (s) => {
     const p = person(s), pr = prog(s); if (!p) return;
     const info = (pr && pr.dayInfo && pr.dayInfo[s.date]) || {};
@@ -261,7 +275,7 @@ export function OwnerReminders({ part = 'all' }) {
   );
   return (
     <div style="margin-top:14px">
-      {top && covered.length > 0 && <><h2>Covered ({covered.length})</h2><div class="list">{covered.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is {coverText(c.item)}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
+      {top && coveredNow.length > 0 && <><h2>Covered ({coveredNow.length})</h2><div class="list">{coveredNow.map((c) => <div class="li static" key={c.k}><span class="grow"><span class="t">{c.name} is {coverText(c.item)}</span><div class="s">Took over from {c.from} · {fmtDay(c.date)}{c.time ? ', ' + hm(c.time) : ''}</div></span><button class="btn sm" onClick={() => undo(c)}>Undo</button></div>)}</div></>}
       {top && cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
       {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><p class="small mute" style="margin:-6px 0 8px">These people do not have phone alerts on, so a WhatsApp reminder is still needed.</p><div class="list">{unsent.slice(0, 6).map((s) => row(s))}</div></>}
       {later && notReadyOnly.length > 0 && <><h2>Not confirmed yet ({notReadyOnly.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the person has not tapped "I'm ready".</p><div class="list">{notReadyOnly.slice(0, 6).map((s) => row(s))}</div></>}

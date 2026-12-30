@@ -22,7 +22,6 @@ export async function initAuth() {
   authMod = await import('firebase/auth');
   auth = authMod.getAuth(getEngine().app);
   try { await authMod.setPersistence(auth, authMod.browserLocalPersistence); } catch (e) {}
-  try { await authMod.getRedirectResult(auth); } catch (e) { console.warn(e); }
   authMod.onAuthStateChanged(auth, (u) => {
     current = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), displayName: u.displayName || '', photo: u.photoURL || '' } : null;
     subs.forEach((f) => f(current));
@@ -31,6 +30,16 @@ export async function initAuth() {
 
 export const onUser = (f) => { subs.add(f); if (current !== undefined) f(current); return () => subs.delete(f); };
 
+/* What to tell someone when Google's window could not open. (The redirect way of signing in cannot work on GitHub Pages.) */
+const SIGN_IN_HELP = {
+  'auth/popup-blocked': 'This browser blocked the Google window. Allow pop-ups for this site, then tap the button again.',
+  'auth/operation-not-supported-in-this-environment': 'This browser cannot open Google sign-in. Open the app in Chrome (Android) or Safari (iPhone).',
+  'auth/web-storage-unsupported': 'This browser is blocking storage. Open the app in Chrome or Safari, not in a private window.',
+  'auth/network-request-failed': 'No connection. Check your data, then tap the button again.'
+};
+const CLOSED = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'];
+
+/** Opens Google's sign-in window. Closing it is not an error; anything else throws words the person can act on. */
 export async function signIn() {
   if (DEMO) return;
   const p = new authMod.GoogleAuthProvider();
@@ -38,10 +47,8 @@ export async function signIn() {
   try {
     await authMod.signInWithPopup(auth, p);
   } catch (e) {
-    if (/popup-blocked|popup-closed-by-user|cancelled-popup|operation-not-supported/.test(e.code || '')) {
-      if (e.code === 'auth/popup-closed-by-user') return;
-      await authMod.signInWithRedirect(auth, p);
-    } else throw e;
+    if (CLOSED.includes(e.code)) return;
+    throw new Error(SIGN_IN_HELP[e.code] || 'Google sign-in did not finish. Try again. (' + (e.code || e.message) + ')');
   }
 }
 

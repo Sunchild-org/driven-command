@@ -85,21 +85,39 @@ export const Toggle = ({ label, on, onChange, hint, disabled }) => (
   </div>
 );
 
-export const Seg = ({ value, options, onChange, className }) => (
-  <div class={'seg ' + (className || '')} role="tablist">
-    {options.map(([k, l]) => (
-      <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
-    ))}
-  </div>
-);
+/** A row of tabs that scrolls sideways: the chosen one is always brought into view. */
+function useChosenInView(value) {
+  const row = useRef(null);
+  useEffect(() => {
+    const on = row.current && row.current.querySelector('.on');
+    if (!on) return;
+    const { left, right } = on.getBoundingClientRect(), box = row.current.getBoundingClientRect();
+    if (left < box.left + 16 || right > box.right - 16) row.current.scrollLeft += left - box.left - (box.width - on.offsetWidth) / 2;
+  }, [value]);
+  return row;
+}
 
-export const Tabs = ({ value, options, onChange }) => (
-  <div class="tabs noprint" role="tablist">
-    {options.map(([k, l]) => (
-      <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
-    ))}
-  </div>
-);
+export function Seg({ value, options, onChange, className }) {
+  const row = useChosenInView(value);
+  return (
+    <div class={'seg ' + (className || '')} role="tablist" ref={row}>
+      {options.map(([k, l]) => (
+        <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Tabs({ value, options, onChange }) {
+  const row = useChosenInView(value);
+  return (
+    <div class="tabs noprint" role="tablist" ref={row}>
+      {options.map(([k, l]) => (
+        <button type="button" role="tab" aria-selected={k === value} class={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
 
 export const Empty = ({ title, children }) => (
   <div class="empty"><b>{title}</b>{children}</div>
@@ -109,14 +127,24 @@ export const Sec = ({ title, count, children }) => (
   <div class="sec"><h2>{title}</h2>{count != null && <span class="count">{count}</span>}<span class="sp" />{children}</div>
 );
 
+/* The page behind stays still while any sheet is open. Counted, because one sheet can open another. */
+let openSheets = 0;
+const holdPage = () => {
+  openSheets++;
+  document.body.style.overflow = 'hidden';
+  return () => {
+    openSheets--;
+    if (!openSheets) document.body.style.overflow = '';
+  };
+};
+
 /** Bottom sheet modal. */
 export function Sheet({ title, onClose, children }) {
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
     addEventListener('keydown', k);
-    const o = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { removeEventListener('keydown', k); document.body.style.overflow = o; };
+    const release = holdPage();
+    return () => { removeEventListener('keydown', k); release(); };
   }, []);
   return (
     <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>

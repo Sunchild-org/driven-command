@@ -170,6 +170,7 @@ function ChangeSessions({ chosen, onClose }) {
       if (clean(f.title)) d.title = clean(f.title);
       if (f.start || f.end) { d.start = f.start || s.start; d.end = f.end || s.end; d.leads = moveLeads(s, d.start, d.end); }
       if (f.clearHost) d.host = ''; else if (clean(f.host)) d.host = clean(f.host);
+      if ('host' in d) slotCovers(s, 'host').forEach(([k]) => { d['covers.' + k] = DELETE; }); // the new host is who you just named
       if (clean(f.moderator)) d.moderator = clean(f.moderator);
       if (clean(f.note)) d.note = clean(f.note);
       return { id: s.id, data: d };
@@ -436,7 +437,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
             <div class="acts row" style="gap:0">
               {phoneOf(l) && <button class="icon" aria-label={'WhatsApp ' + l.name} onClick={() => openWA(phoneOf(l), leadMessage(settings, l, d))}><Icon n="wa" /></button>}
               {!isNew && <button class="icon" aria-label="Swap with another lead" onClick={() => setSwap(i)}><Icon n="swap" /></button>}
-              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => setLeads(arr.del(leads, i))} />
+              <RowTools i={i} n={leads.length} onMove={(i, dd) => setLeads(arr.move(leads, i, dd))} onDel={(i) => { beforeTimes.current = null; saveSlot({ leads: arr.del(leads, i) }, dropCovers(slotId(leads[i], i), 'l' + i)); }} />
             </div>
           </div>
         ))}

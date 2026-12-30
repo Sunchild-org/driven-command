@@ -194,7 +194,7 @@ function HostDuty() {
       {soon.map((s) => (
         <div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
           <span style="width:92px;flex:none" class="small"><b>{fmtDay(s.date)}</b><div class="mute">{hm(s.start)}</div></span>
-          <span class="grow"><PersonText value={s.host} placeholder="Host's name" onSave={(v) => setHost(s, clean(v))} /></span>
+          <span class="grow"><PersonText check value={s.host} placeholder="Host's name" onSave={(v) => setHost(s, clean(v))} /></span>
         </div>
       ))}
     </div>

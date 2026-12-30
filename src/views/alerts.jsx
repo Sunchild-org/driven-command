@@ -284,6 +284,23 @@ export function AlertHealth() {
   return isOwner ? <a class={cls} href="#/settings/people">{text}</a> : <div class={cls}>{text}</div>;
 }
 
+/**
+ * For owners on Today: the 7:00 am alert goes out on every day someone leads prayer. When it has not reached a phone that had
+ * alerts before, either this phone or the robot that sends them has stopped, and nobody else would notice.
+ */
+export function RobotQuiet({ isPrayerDay }) {
+  const [last, setLast] = useState(0);
+  const now = useNow(60000);
+  useEffect(() => { lastAlertAt().then(setLast); }, [now]);
+  const brief = new Date(now).setHours(7, 0, 0, 0);
+  if (!isPrayerDay || alertState() !== 'on' || !last || last >= brief || now < brief + 3600e3) return null;
+  return (
+    <a class="warn" href="#/alerts" style="display:block;color:inherit;text-decoration:none">
+      <b>No morning alert reached this phone today.</b> Tap here and send a test. If the test does not come either, alerts may have stopped for everyone: the owner should check the robot in Apps Script, under Executions.
+    </a>
+  );
+}
+
 const DAY_MS = 24 * 3600e3;
 const whenWas = (ms) => {
   const midnight = new Date().setHours(0, 0, 0, 0);

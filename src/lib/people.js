@@ -7,13 +7,14 @@ import { lower, clean, teamPeople, isMeIn, splitNames, nameTokens, titlesIn } fr
 export function people(settings, members) {
   const out = [];
   const byKey = new Map();
-  /* a Teams contact saved without an email is the one member with exactly that name, not a second person */
+  /* a Teams contact saved with no Gmail, or with one that has no access, is the one member with exactly that name, not a second person */
   const memberCalled = (name) => {
     const same = members.filter((m) => lower(m.name) === lower(name));
     return same.length === 1 ? lower(same[0].email) : '';
   };
   const add = (name, email, phone, teamId, tag) => {
-    const key = lower(email) || memberCalled(name) || lower(name);
+    const isMember = members.some((m) => lower(m.email) === lower(email));
+    const key = (isMember && lower(email)) || memberCalled(name) || lower(email) || lower(name);
     if (!key) return;
     const known = byKey.get(key);
     if (known) {

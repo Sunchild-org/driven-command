@@ -9,7 +9,7 @@ import { runningNow } from '../lib/plan.js';
 import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, useMySessions, MySessions } from './reminders.jsx';
-import { AlertsCard, AlertHealth } from './alerts.jsx';
+import { AlertsCard, AlertHealth, RobotQuiet } from './alerts.jsx';
 import { useMyTasks } from './director.jsx';
 
 export function Today() {
@@ -40,6 +40,7 @@ export function Today() {
   const todayPrayer = sessionsOn(t, prayers).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)); // last night's too, while it is still on
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
+  const noLeadsLater = prayers.filter((s) => s.date > t && s.date <= addDays(t, 3) && !(s.leads || []).some((l) => clean(l.name)));
   const needs = [...flagged, ...overdue];
   /* Anyone leading or hosting in the next 14 days, in an event or on the prayer rota, who has marked that date unavailable. */
   const clashes = [];
@@ -66,6 +67,7 @@ export function Today() {
 
       <AlertsCard />
       <AlertHealth />
+      <RobotQuiet isPrayerDay={prayers.some((s) => s.date === t && (s.leads || []).some((l) => clean(l.name)))} />
 
       {/* ---- Act now: what needs you before anything else ---- */}
       <div class="month group">Act now</div>
@@ -89,9 +91,10 @@ export function Today() {
           <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
         </a>
       ))}
-      {(clashes.length > 0 || noHostLater.length > 0) && (
+      {(clashes.length > 0 || noHostLater.length > 0 || noLeadsLater.length > 0) && (
         <div class="warn"><b>Rota needs attention</b> (tap one to fix it)
           {noHostLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">No host yet · {x.title || 'Prayer'} · {x.date === t ? 'today' : fmtDay(x.date)} →</a>)}
+          {noLeadsLater.map((x) => <a href={'#/rhythms?d=' + x.date} style="display:block;margin-top:6px;color:inherit">Nobody leads yet · {x.title || 'Prayer'} · {fmtDay(x.date)} →</a>)}
           {clashes.map((c) => <a href={goTo(c)} style="display:block;margin-top:6px;color:inherit">{c.who} is {c.isHost ? 'hosting' : 'leading'} but unavailable · {c.kind === 'prayer' ? c.event : c.item + ', ' + c.event} · {c.date === t ? 'today' : fmtDay(c.date)} →</a>)}
         </div>
       )}

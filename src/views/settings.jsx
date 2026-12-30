@@ -126,6 +126,15 @@ function MemberSheet({ m, myRole, me, onClose }) {
   const roles = ROLES.filter(([k]) => k !== 'owner' || ownerRec).map(([k]) => [k, roleLabel(k, settings)]);
   const tech = settings.teams.find((t) => lower(t.name) === 'technical');
   const invite = () => openWA(f.phone, inviteMessage(settings, { name: f.name, email: f.email }));
+  /* their Gmail leaves Teams too, or "Give access to team contacts" would let them back in */
+  const remove = () => {
+    const isTheirs = (p) => lower(p.email) === lower(f.email);
+    if (settings.teams.some((t) => teamPeople(t).some(isTheirs))) {
+      ss({ teams: settings.teams.map((t) => (teamPeople(t).some(isTheirs) ? { ...t, people: teamPeople(t).map((p) => (isTheirs(p) ? { ...p, email: '' } : p)) } : t)) });
+    }
+    removeMember(f.email);
+    onClose();
+  };
   return (
     <Sheet title={isNew ? 'Add a person' : f.name || f.email} onClose={onClose}>
       {isNew ? <Text label="Gmail address" type="email" value={f.email} autoFocus onSave={(v) => setF({ ...f, email: v })} /> : <p class="small mute">{f.email}</p>}
@@ -137,6 +146,7 @@ function MemberSheet({ m, myRole, me, onClose }) {
         <div class="chips" style="margin-top:-6px">{settings.teams.map((t) => (
           <button class={'chip' + ((f.teamIds || []).includes(t.id) ? ' on' : '')} onClick={() => up({ teamIds: (f.teamIds || []).includes(t.id) ? f.teamIds.filter((x) => x !== t.id) : [...(f.teamIds || []), t.id] })}>{t.name}</button>
         ))}</div>
+        {!(f.teamIds || []).length && <p class="tiny mute">No team chosen yet. They will only see tasks given to them by name.</p>}
         <Toggle label="Technical lead" hint="Can also set the host on the prayer rota." on={!!f.techLead} onChange={(v) => up({ techLead: v, ...(v && tech && !(f.teamIds || []).includes(tech.id) ? { teamIds: [...(f.teamIds || []), tech.id] } : {}) })} />
       </>)}
       {!isNew && !self && canEdit && <Toggle label="Access paused" hint="Keeps their record but stops them signing in." on={f.active === false} onChange={(v) => up({ active: !v })} />}
@@ -148,12 +158,12 @@ function MemberSheet({ m, myRole, me, onClose }) {
           const known = members.find((x) => lower(x.email) === e);
           if (known) { toast((known.name || e) + ' is already on the list. Close this and tap their name to change anything.', true); return; }
           saveMember(e, { ...f, email: e, addedAt: Date.now() });
-          toast('Added. They can sign in now.'); onClose();
+          toast('Added. They can sign in now. Their alerts can start in about 20 minutes.'); onClose();
         }}>Give access</button>
       ) : (
         <div class="btns">
-          {f.phone && <button class="btn wa" onClick={invite}><Icon n="wa" />Send invite</button>}
-          {!self && canEdit && <Confirm onYes={() => { removeMember(f.email); onClose(); }}>Remove access</Confirm>}
+          {f.phone ? <button class="btn wa" onClick={invite}><Icon n="wa" />Send invite</button> : <p class="tiny mute grow">Add their WhatsApp number to send the invite.</p>}
+          {!self && canEdit && <Confirm onYes={remove}>Remove access</Confirm>}
         </div>
       )}
     </Sheet>

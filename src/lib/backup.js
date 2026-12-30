@@ -122,8 +122,7 @@ export function convertOldHub(data, settings) {
       review: { start: rv.start || '', end: rv.end || '', late: rv.late || '', ratings: Object.fromEntries(Object.entries(rv.rate || {}).filter(([, n]) => n).map(([k, n]) => { const area = ((data.cfg && data.cfg.areas) || []).find((a) => a.id === k); const na = area && settings.reviewAreas.find((x) => lower(x.name) === lower(area.n)); return [na ? na.id : k, +n]; })),
         summary: o.sum || '', keep: rv.keep || '', change: rv.chg || '', workload: rv.wl || '', feedback: rv.fb || '', tpl: rv.tpl || '', by: rv.by || '', shared: rv.shared || '', done: !!rv.done },
       venue: { acc: v.acc || '', backup: v.bk || '', setupDone: v.sd || '', firstSession: v.fs || '', setup: v.su || '', lessons: v.les || '', contact: v.vc || '' },
-      series: [], notes: [o.notes, o.anote].filter(Boolean).join('\n\n'),
-      legacy: JSON.stringify(o)
+      series: [], notes: [o.notes, o.anote].filter(Boolean).join('\n\n')
     };
     const f = o.fin || {};
     const amt = (x) => String(num(x && (x.a != null ? x.a : x.amount)));

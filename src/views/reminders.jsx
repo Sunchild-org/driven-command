@@ -178,7 +178,7 @@ export function CoverNotice() {
   const sessions = sessionsFrom(progs, prayers, 1).filter((s) => now >= coverOpensAt(s.at.getTime()) && s.at - now > -60e3);
   const hits = [];
   cants.filter((c) => lower(c.email) !== email).forEach((c) => {
-    const s = sessions.find((x) => isAnswerTo(c, x) && (x.email ? x.email === lower(c.email) : isMeIn(x.who, [c.name])));
+    const s = sessions.find((x) => isAnswerTo(c, x) && (x.email ? x.email === lower(c.email) : isMeIn(x.who, [c.name]) || (personFor(x.who, '', everyone) || {}).email === lower(c.email)));
     if (s && !isMySession(s, email, names, everyone) && !hits.some((h) => h.s.key === s.key)) hits.push({ c, s });
   });
   /* the person who could not make it is told who took over */

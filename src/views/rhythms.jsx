@@ -3,7 +3,7 @@ import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, to
 import { useCol, usePrayers, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
-import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers } from '../lib/util.js';
+import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { PersonText } from './person.jsx';
@@ -116,7 +116,7 @@ export function Rhythms({ q }) {
       </>)}
       {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} newDate={open.date} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
       {plan && <PlanSessions progs={progs} onClose={() => setPlan(false)} />}
-      {mark && <MarkUnavailable full={full} onClose={() => setMark(false)} />}
+      {mark && <MarkUnavailable full={full} unav={unav} onClose={() => setMark(false)} />}
     </div>
   );
 }
@@ -189,7 +189,7 @@ function ChangeSessions({ chosen, onClose }) {
         <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
       </div>
       <div class="g2">
-        <PersonText label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
+        <PersonText check label="Host" value={f.host} onSave={(v) => up({ host: v, clearHost: false })} />
         <PersonText label="Moderator" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Toggle label="Remove the host from these sessions" on={f.clearHost} onChange={(v) => up({ clearHost: v })} />
@@ -319,20 +319,23 @@ function Unavailable({ unav, seeAll, full, email, onMark }) {
   );
 }
 
-function MarkUnavailable({ full, onClose }) {
+function MarkUnavailable({ full, unav, onClose }) {
   const { email, name, everyone: ppl } = useApp();
   const t = today();
   const [f, setF] = useState({ who: full ? '' : email, from: addDays(t, 1), to: '', note: '' });
   const up = (v) => setF({ ...f, ...v });
   const person = full ? ppl.find((p) => (p.email || p.name) === f.who) : null;
   const save = () => {
-    const to = f.to && f.to >= f.from ? f.to : f.from;
-    const dates = [];
-    for (let d = f.from; d <= to && dates.length < 31; d = addDays(d, 1)) dates.push(d);
     if (!f.from) { toast('Pick a date first.', true); return; }
+    if (f.to && f.to < f.from) { toast('"Until" is before the first date. Check both.', true); return; }
+    const to = f.to || f.from;
+    if (daysBetween(f.from, to) > 92) { toast('That is more than 3 months. Mark it in shorter parts.', true); return; }
+    const dates = [];
+    for (let d = f.from; d <= to; d = addDays(d, 1)) dates.push(d);
     const who = full ? person || { name: clean(f.who), email: '' } : { name, email };
     if (!clean(who.name) && !who.email) { toast('Say who is unavailable.', true); return; }
-    addUnavailable(dates.map((date) => ({ date, email: lower(who.email || ''), name: who.name || '', note: clean(f.note), by: email })));
+    const isNew = (date) => !isUnavailable(who, date, unav); // a date marked before is not listed twice
+    addUnavailable(dates.filter(isNew).map((date) => ({ date, email: lower(who.email || ''), name: who.name || '', note: clean(f.note), by: email })));
     toast(plural(dates.length, 'date') + ' marked unavailable');
     onClose();
   };
@@ -412,11 +415,16 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
     const start = !last ? d.start : last.end && last.end !== d.end ? last.end : '';
     setLeads([...leads, { id: uid(), name: '', email: '', start, end: start ? d.end : '' }]);
   };
-  const create = () => { setDoc(P.prayer(uid()), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added'); onClose(); };
+  const wrongEnd = endsWrong(d.start, d.end);
+  const create = () => {
+    if (wrongEnd) { toast('Check the times: it ends before it starts.', true); return; }
+    setDoc(P.prayer(uid()), { ...d, createdAt: Date.now(), updatedAt: Date.now() }); toast('Session added');
+    onClose();
+  };
   if (!full) {
     return (
       <Sheet title={fmtDay(d.date) + ' · ' + span(d.start, d.end)} onClose={onClose}>
-        <PersonText label="Host (Technical)" value={d.host} onSave={setHost} />
+        <PersonText check label="Host (Technical)" value={d.host} onSave={setHost} />
         <Text label="Headcount (optional)" inputMode="numeric" value={d.headcount} onSave={(v) => up({ headcount: v })} hint="One number, if you glanced at the participant count. Never required." />
         <p class="small mute">Leads: {leads.map((l) => l.name).join(', ') || 'none yet'}</p>
       </Sheet>
@@ -430,8 +438,9 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
         <Text label="Starts" type="time" value={d.start} onSave={(v) => setTime({ start: v })} />
         <Text label="Ends" type="time" value={d.end} onSave={(v) => setTime({ end: v })} />
       </div>
+      {wrongEnd && <div class="warn"><b>Check the times.</b> {hm(d.end)} is not after {hm(d.start)}.</div>}
       <div class="g2">
-        <PersonText label="Host (Technical)" value={d.host} onSave={setHost} />
+        <PersonText check label="Host (Technical)" value={d.host} onSave={setHost} />
         <PersonText label="Moderator (optional)" value={d.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <div class="row" style="margin-top:4px"><b class="grow">Leads ({leads.length})</b>
@@ -445,7 +454,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
           <div class="lead-row">
             <span class="num">{i + 1}</span>
             <div class="grow">
-              <PersonText className="nm" value={l.name} known={!!l.email} placeholder="Lead's name" onSave={(v) => clean(v) !== l.name && setName(i, clean(v))} />
+              <PersonText check className="nm" value={l.name} known={!!l.email} placeholder="Lead's name" onSave={(v) => clean(v) !== l.name && setName(i, clean(v))} />
               <div class="times" style="margin-top:6px">
                 <input type="time" value={l.start} aria-label="From" onChange={(e) => setLeads(arr.set(leads, i, { start: e.target.value }))} />
                 <input type="time" value={l.end} aria-label="To" onChange={(e) => setLeads(arr.set(leads, i, { end: e.target.value }))} />
@@ -643,7 +652,7 @@ function PlanSessions({ progs, onClose }) {
         <div class="chips" style="margin-top:-6px">{W.map((w, i) => <button class={'chip' + (f.days.includes(i) ? ' on' : '')} onClick={() => up({ days: f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i] })}>{w}</button>)}</div>
       </>)}
       <div class="g2">
-        <PersonText label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
+        <PersonText check label="Host (optional)" value={f.host} onSave={(v) => up({ host: v })} hint="Technical can fill this in later." />
         <PersonText label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
@@ -661,7 +670,8 @@ function PlanSessions({ progs, onClose }) {
       <Text label="Note (optional)" value={f.note} onSave={(v) => up({ note: v })} placeholder="e.g. Prayer focus" hint="Goes on every session made here. To give each weekday its own focus, use Select afterwards." />
       <Select label="Part of an event (optional)" value={f.programmeId} onSave={(v) => up({ programmeId: v })} options={[['', 'No, regular prayer'], ...progs.map((p) => [p.id, p.name])]} />
       <div class="note">{plural(rows.length, 'session')} will be created.{skipped.length ? ' ' + plural(skipped.length, 'date') + ' already ' + (skipped.length === 1 ? 'has' : 'have') + ' this session and will be left as they are (' + skipped.slice(0, 4).map(fmtShort).join(', ') + (skipped.length > 4 ? ' …' : '') + '). To redo them, delete them first with Select.' : ''}</div>
-      <button class="btn pri block" disabled={!rows.length || busy || !known || fix} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : !known ? 'Checking the rota. This needs a connection…' : 'Create ' + plural(rows.length, 'session')}</button>
+      {wrongEnd && <div class="warn"><b>Check the times.</b> A session ends before it starts, or at the same time.</div>}
+      <button class="btn pri block" disabled={!rows.length || busy || !known || fix || wrongEnd} onClick={make}>{fix ? 'Fix the red ' + (unread.length === 1 ? 'line' : 'lines') + ' first' : busy ? 'Creating…' : !known ? 'Checking the rota. This needs a connection…' : 'Create ' + plural(rows.length, 'session')}</button>
     </Sheet>
   );
 }

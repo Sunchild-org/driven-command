@@ -299,6 +299,12 @@ export const undoOnRota = (s, key) => {
   return { leads: s.leads.map((l, i) => (i === at ? { ...l, name: cover.from, email: cover.fromEmail || '' } : l)) };
 };
 
+/** Does a session's end look like a mistake? 22:00 to 21:00 is; 23:30 to 00:30 only runs past midnight. */
+export const endsWrong = (start, end) => {
+  const a = toMin(start), b = toMin(end);
+  return a != null && b != null && (a === b || (b - a + 1440) % 1440 > 720);
+};
+
 /** The lead's slot a cover is about. */
 export const slotOf = (s, cover) => (s.leads || []).find((x, i) => cover.itemId === s.id + slotId(x, i) || cover.itemId === s.id + 'l' + i);
 

@@ -301,8 +301,8 @@ export function CalendarButton({ always = false }) {
     toast('Open the file to add ' + mine.length + ' session' + (mine.length > 1 ? 's' : '') + ' to your calendar.');
   };
   return (
-    <div class="card" style="margin:12px 0;padding:12px 14px;display:flex;align-items:center;gap:12px">
-      <span style="color:var(--gold)"><Icon n="bell" /></span>
+    <div class="card calcard">
+      <span class="ic"><Icon n="bell" /></span>
       <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Its alarms ring even with data off. Plan changed? Tap again.</div></span>
       <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>

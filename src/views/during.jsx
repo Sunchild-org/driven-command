@@ -188,8 +188,8 @@ function LinkPrayer({ prog }) {
   const mine = inRange.filter((s) => s.programmeId === prog.id);
   const free = inRange.filter((s) => !s.programmeId);
   if (!full || (!mine.length && !free.length)) return null;
-  const link = async () => { await Promise.all(free.map((s) => saveSession(s.id, { programmeId: prog.id }))); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
-  const unlink = async () => { await Promise.all(mine.map((s) => saveSession(s.id, { programmeId: '' }))); toast('Unlinked.'); };
+  const link = () => { free.forEach((s) => saveSession(s.id, { programmeId: prog.id })); toast('Linked ' + free.length + (free.length > 1 ? ' prayer sessions.' : ' prayer session.')); };
+  const unlink = () => { mine.forEach((s) => saveSession(s.id, { programmeId: '' })); toast('Unlinked.'); };
   return (
     <div class="card" style="margin:8px 0">
       <b>Prayer in this event</b>
@@ -288,8 +288,8 @@ export function SeriesTracker({ prog, priv, readOnly }) {
   const ppl = people(settings, members);
   const moveIn = async () => {
     const r = mergeSeries(prog, priv);
-    await saveProg(prog.id, r.prog);
-    await savePriv(prog.id, { attendance: r.attendance });
+    saveProg(prog.id, r.prog);
+    savePriv(prog.id, { attendance: r.attendance });
     toast('Moved into the plan.'); go('programmes/' + prog.id + '?s=during&t=run');
   };
   const mk = () => {
@@ -575,13 +575,13 @@ export function Issues({ prog, priv, readOnly, tasks = [] }) {
   const save = (l) => savePriv(prog.id, { issues: l });
   const [adding, setAdding] = useState('');
   /* The fix becomes a real task for the fix owner, so they see it in their app and you can follow it. When they finish it, the fix is marked in place by itself. */
-  const giveFix = async (x, i) => {
+  const giveFix = (x, i) => {
     const want = lower(clean(x.owner));
     const ppl = people(settings, members);
     const exact = ppl.filter((p) => lower(p.name) === want);
     const loose = want ? ppl.filter((p) => isMeIn(x.owner, p.name)) : [];
     const who = exact.length === 1 ? exact[0] : loose.length === 1 ? loose[0] : null;
-    const id = await addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
+    const id = addTask({ title: clean(x.fix), programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, deadline: x.deadline || '', createdBy: email,
       assigneeName: who ? who.name : clean(x.owner), assigneeEmail: who ? who.email : '', teamId: who ? who.teamId : '' });
     save(arr.set(list, i, { taskId: id }));
     toast(who ? 'Task given to ' + who.name.split(' ')[0] : clean(x.owner) ? 'Task made. ' + clean(x.owner) + ' is not in Teams or People yet, so send it on WhatsApp.' : 'Task made. Pick who does it in All tasks.');

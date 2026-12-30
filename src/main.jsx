@@ -18,7 +18,9 @@ initTheme();
     document.getElementById('app').innerHTML = '<div style="padding:24px;font-family:sans-serif"><h2>Driven Command could not start</h2><p>' + String(e.message || e) + '</p></div>';
     return;
   }
-  render(<App />, document.getElementById('app'));
+  const root = document.getElementById('app');
+  root.innerHTML = ''; // the "Loading" words from index.html
+  render(<App />, root);
 })();
 
 /* Keep the app's files on the phone so it opens with no signal (see public/sw.js). */

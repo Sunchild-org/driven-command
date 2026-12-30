@@ -136,11 +136,12 @@ h3 { font-size: 0.95rem; font-weight: 600; margin: 18px 0 6px; }
   color: var(--gold);
   flex: none;
 }
-.brand { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 2px; white-space: nowrap; flex: none; }
 .wm { height: 22px; width: auto; display: block; }
 .wm.big { height: auto; width: 230px; max-width: 72%; margin: 0 auto; }
 :root[data-theme='daybreak'] .wm { filter: invert(1); } /* the logo is white; on the light theme it turns black */
 .brand small { font: 500 0.72rem var(--body); letter-spacing: 0.04em; color: var(--mute); margin-left: 6px; }
+@media (max-width: 379px) { .brand small { display: none; } }
 .top .back { background: none; border: 0; color: var(--ink); padding: 6px 8px 6px 0; display: flex; align-items: center; cursor: pointer; }
 .top .ttl { font: 600 1rem var(--display); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -154,9 +155,10 @@ h3 { font-size: 0.95rem; font-weight: 600; margin: 18px 0 6px; }
   padding: 4px 10px;
   color: var(--mute);
   white-space: nowrap;
+  min-width: 0;
   background: var(--card);
 }
-.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 .pill[data-s='off'] i { background: var(--bad); }
 .pill[data-s='busy'] i { background: var(--gold); }
 
@@ -634,7 +636,7 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
     --acc: #1b2a4a; --gold: #b8862b; --sh: none; --sa: #f2f2f2; --on-gold: #fff;
   }
   body { background: #fff; font-size: 10.5pt; }
-  .top, .nav, .fab, .noprint, .demo-bar, .tabs, .seg, .stickyhead { display: none !important; }
+  .top, .nav, .fab, .noprint, .demo-bar, .tabs, .seg, .stickyhead, .hero, .snotice, .toast { display: none !important; }
   main { padding: 0; max-width: none; }
   .sheet-doc { border: 0; box-shadow: none; padding: 0; }
   .print-only { display: block; }
@@ -785,6 +787,8 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .tl-session { margin-top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px 8px; box-shadow: var(--sh); }
 .tl-head { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; text-align: left; padding: 0 0 8px; cursor: pointer; color: inherit; }
 .tl-head:disabled { cursor: default; }
+.tl-role { margin: 0 0 6px 4px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.tl-role span { color: var(--mute); margin-right: 6px; }
 .tl { position: relative; margin-left: 4px; padding-left: 0; }
 .tl-item { position: relative; display: flex; gap: 12px; padding: 8px 0 8px 18px; border-left: 2px solid var(--line); }
 .tl-item::before { content: ''; position: absolute; left: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--mute); border: 2px solid var(--card); }
@@ -886,4 +890,21 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .phones .state {
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+/* the calendar backup: words first, the button under them on a phone */
+.calcard {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
+}
+.calcard .ic {
+  color: var(--gold);
+}
+.calcard .btn {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 6px;
 }

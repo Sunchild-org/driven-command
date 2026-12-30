@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { refreshAlerts } from './lib/push.js';
 import { onStatus, onError, getDoc, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
+import { pageFor, navFor } from './lib/routes.js';
 import { syncPlan, nextRepeat } from './lib/tasksync.js';
 import { P, claimOwnership, savePriv } from './lib/model.js';
 import { batch } from './lib/db.js';
@@ -50,13 +51,21 @@ function Splash({ children }) {
 
 function SignIn() {
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const start = async () => {
+    setBusy(true);
+    setProblem('');
+    try { await signIn(); } catch (e) { setProblem(e.message || 'Sign-in failed. Try again.'); }
+    setBusy(false);
+  };
   return (
     <Splash>
       <p>The operations command centre for Driven Ecclesia.</p>
-      <button class="gbtn" disabled={busy} onClick={async () => { setBusy(true); try { await signIn(); } catch (e) { toast('Sign-in failed: ' + (e.message || e), true); } setBusy(false); }}>
+      <button class="gbtn" disabled={busy} onClick={start}>
         <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
         {busy ? 'Opening Google…' : 'Sign in with Google'}
       </button>
+      {problem && <p class="warn err" role="alert" style="text-align:left">{problem}</p>}
       <Toaster />
     </Splash>
   );
@@ -64,21 +73,48 @@ function SignIn() {
 
 function Session({ user }) {
   const [member, mOk] = useDoc(P.member(user.email));
+  /* has anyone set this app up? undefined: still asking, 'offline': could not ask */
   const [boot, setBoot] = useState(undefined);
-  useEffect(() => { if (mOk && !member) getDoc(P.boot).then((b) => setBoot(b)).catch(() => setBoot(null)); }, [mOk, member]);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => { setBoot(undefined); setAttempt((n) => n + 1); };
+  useEffect(() => {
+    if (!mOk || member) return;
+    getDoc(P.boot).then(setBoot).catch(() => setBoot('offline'));
+  }, [mOk, member, attempt]);
+  useEffect(() => {
+    if (boot !== 'offline') return;
+    addEventListener('online', retry);
+    return () => removeEventListener('online', retry);
+  }, [boot]);
+
   if (!mOk) return <Splash><p>Checking your access…</p></Splash>;
-  if (!member || member.active === false) {
-    if (boot === undefined) return <Splash><p>Checking your access…</p></Splash>;
-    if (!boot) return <Claim user={user} />;
+  if (member && member.active !== false) return <Shell user={user} member={member} />;
+  if (member) {
     return (
       <Splash>
-        <p>You're signed in as <b>{user.email}</b>, but you haven't been given access yet.</p>
-        <p>Ask the Operations Director to add this email in Driven Command.</p>
+        <p>Your access is paused. You're signed in as <b>{user.email}</b>.</p>
+        <p>Ask the Operations Director to turn it back on.</p>
         <button class="btn" onClick={signOut}>Use a different account</button>
       </Splash>
     );
   }
-  return <Shell user={user} member={member} />;
+  if (boot === undefined) return <Splash><p>Checking your access…</p></Splash>;
+  if (boot === 'offline') {
+    return (
+      <Splash>
+        <p><b>No connection.</b> The first time on a phone, Driven Command needs the internet to check your access.</p>
+        <button class="btn pri" onClick={retry}>Try again</button>
+      </Splash>
+    );
+  }
+  if (!boot) return <Claim user={user} />;
+  return (
+    <Splash>
+      <p>You're signed in as <b>{user.email}</b>, but you haven't been given access yet.</p>
+      <p>Ask the Operations Director to add this email in Driven Command.</p>
+      <button class="btn" onClick={signOut}>Use a different account</button>
+    </Splash>
+  );
 }
 
 function Claim({ user }) {
@@ -180,6 +216,13 @@ function Shell({ user, member }) {
     return () => removeEventListener('scroll', onScroll);
   }, []);
 
+  /* a new page starts at the top, with its + button showing. Opening a tab inside the same page keeps your place. */
+  const path = route.parts.join('/');
+  useLayoutEffect(() => {
+    scrollTo(0, 0);
+    document.body.classList.remove('scroll-down');
+  }, [path]);
+
   /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
   useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
 
@@ -197,11 +240,11 @@ function Shell({ user, member }) {
   if (!sOk) return <Splash><p>Loading…</p></Splash>;
   if (!settings) return <Splash><p>Settings could not be loaded. Check your connection and try again.</p><button class="btn" onClick={() => location.reload()}>Retry</button></Splash>;
   const [sec, a, b] = route.parts;
-  const page = sec || 'today';
+  const page = pageFor(sec, { full, isOwner, leader });
   let view;
   if (page === 'today') view = full ? <Today /> : <MyTasks />;
-  else if (page === 'overview' && (full || leader)) view = <Overview />;
-  else if (page === 'tasks' && full) view = <AllTasks />;
+  else if (page === 'overview') view = <Overview />;
+  else if (page === 'tasks') view = <AllTasks />;
   else if (page === 'year') view = <YearPlan />;
   else if (page === 'programmes') view = a ? <ProgrammeDetail id={a} q={route.q} /> : <ProgrammeList q={route.q} />;
   else if (page === 'rhythms') view = <Rhythms q={route.q} />;
@@ -214,9 +257,9 @@ function Shell({ user, member }) {
   else view = <NoAccess />;
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];
-  const navKey = page === 'year' ? 'programmes' : page === 'tasks' && full ? 'tasks' : ['teams', 'library', 'settings', 'account', 'overview', 'tasks', 'alerts'].includes(page) ? 'more' : page;
+  const navKey = navFor(page);
   const syncState = !st.online ? 'off' : st.pending ? 'busy' : 'on';
-  const syncText = !st.online ? (st.pending ? 'Offline · saved on phone' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
+  const syncText = !st.online ? (st.pending ? 'Offline · saved' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
 
   return (
     <Ctx.Provider value={ctx}>
@@ -224,7 +267,7 @@ function Shell({ user, member }) {
       <header class="top"><div class="in">
         <span class="brand"><img class="wm" src={import.meta.env.BASE_URL + 'logo.png'} alt="Driven" /><small>Command</small></span>
         <span class="sp" />
-        <span class="pill" data-s={syncState} title={syncText}><i />{syncText}</span>
+        <span class="pill" data-s={syncState} title={st.pending && !st.online ? 'Your changes are saved on this phone and will be sent when you are back online' : syncText}><i /><span class="ell">{syncText}</span></span>
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
       <PeopleList />

@@ -75,9 +75,9 @@ export function NewProgramme({ onClose, start }) {
   const { settings } = useApp();
   const [f, setF] = useState({ name: '', typeId: settings.types[0] ? settings.types[0].id : '', format: settings.types[0] ? settings.types[0].format : 'Online', start: start || '', end: '', status: 'idea', theme: '' });
   const up = (v) => setF({ ...f, ...v });
-  const create = async () => {
+  const create = () => {
     if (!clean(f.name)) { toast('Give the event a name.', true); return; }
-    const id = await createProgramme(settings, { ...f, end: f.end || f.start });
+    const id = createProgramme(settings, { ...f, end: f.end || f.start });
     onClose();
     go('programmes/' + id);
   };
@@ -281,10 +281,10 @@ const countItems = (checklist) => (checklist || []).reduce((n, ph) => n + ph.ite
 function FormatSwitchSheet({ prog, priv, swap, onClose }) {
   const { format, checklist, lost } = swap;
   const ticked = checklist.reduce((n, ph) => n + ph.items.filter((i) => i.d).length, 0);
-  const keep = async () => { await saveProg(prog.id, { format }); toast('Format changed; checklist kept'); onClose(); };
-  const change = async () => {
-    await saveProg(prog.id, { format });
-    await savePriv(prog.id, { checklist });
+  const keep = () => { saveProg(prog.id, { format }); toast('Format changed; checklist kept'); onClose(); };
+  const change = () => {
+    saveProg(prog.id, { format });
+    savePriv(prog.id, { checklist });
     toast('Format and checklist changed');
     onClose();
   };
@@ -319,9 +319,9 @@ function DuplicateSheet({ prog, priv, onClose }) {
       <p class="small mute">Copies the details, run order and checklist (all unticked). Tasks, logs, attendance, review and finance are not copied.</p>
       <Text label="New name" value={name} onSave={setName} />
       <Text label="New start date" type="date" value={start} onSave={setStart} />
-      <button class="btn pri block" onClick={async () => {
+      <button class="btn pri block" onClick={() => {
         const shift = start && prog.start ? Math.round((new Date(start) - new Date(prog.start)) / 864e5) : 0;
-        const id = await duplicateProgramme(settings, prog, priv, shift, { name });
+        const id = duplicateProgramme(settings, prog, priv, shift, { name });
         onClose(); go('programmes/' + id);
       }}>Duplicate</button>
     </Sheet>
@@ -426,9 +426,9 @@ function ChecklistToTask({ prog, item, onClose, onDone }) {
       <Select label="Team" value={teamId} onSave={setTeam} options={[['', 'Choose a team'], ...settings.teams.map((t) => [t.id, t.name])]} />
       <Text label="Deadline" type="date" value={deadline} onSave={setDeadline} />
       <p class="small mute">The task goes to the team's director. You can pick a specific person and send the WhatsApp message from the Tasks tab.</p>
-      <button class="btn pri block" onClick={async () => {
+      <button class="btn pri block" onClick={() => {
         const team = settings.teams.find((t) => t.id === teamId);
-        const id = await addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
+        const id = addTask({ title: item.it.t, programmeId: prog.id, programmeName: prog.name, programmeDate: prog.start, teamId, deadline, source: item.it.id, createdBy: email,
           assigneeEmail: (teamLead(team) || {}).email || '', assigneeName: (teamLead(team) || {}).name || '' });
         toast('Task created'); onDone(id);
       }}>Create task</button>

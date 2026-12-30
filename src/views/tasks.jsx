@@ -77,9 +77,9 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
     if (!contact.phone) { toast('No WhatsApp number for this person yet. Add one in Teams or People.', true); return; }
     openWA(contact.phone, taskMessage({ ...t, programmeName: prog ? prog.name : t.programmeName, programmeDate: prog ? prog.start : t.programmeDate }, settings, contact));
   };
-  const create = async (andSend) => {
+  const create = (andSend) => {
     if (!clean(t.title)) { toast('Give the task a name first.', true); return; }
-    await addTask({ ...t, programmeName: prog ? prog.name : t.programmeName || '', programmeDate: prog ? prog.start : t.programmeDate || '', createdBy: email });
+    addTask({ ...t, programmeName: prog ? prog.name : t.programmeName || '', programmeDate: prog ? prog.start : t.programmeDate || '', createdBy: email });
     if (andSend) send();
     toast('Task added');
     onClose();

@@ -99,13 +99,13 @@ function People() {
         <Sheet title="Give access to team contacts" onClose={() => setBulk(false)}>
           <p class="small">These team people have an email in Teams but cannot yet see their team's tasks. New people get the Director role. People who already have access are added to the extra team.</p>
           <div class="list">{contacts.map((c) => <div class="li static"><span class="grow"><span class="t">{c.name || c.email}</span><div class="s">{c.team} {c.k} · {c.email}</div></span></div>)}</div>
-          <button class="btn pri block" style="margin-top:12px" onClick={async () => {
+          <button class="btn pri block" style="margin-top:12px" onClick={() => {
             const by = {};
             contacts.forEach((c) => { const e = lower(c.email); by[e] = by[e] || { name: c.name, phone: c.phone, teamIds: [] }; by[e].teamIds.push(c.teamId); });
             for (const [e, v] of Object.entries(by)) {
               const m = members.find((x) => x.email === e);
-              if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
-              else await saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
+              if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), ...v.teamIds])] });
+              else saveMember(e, { name: v.name || e, phone: v.phone || '', role: 'director', teamIds: [...new Set(v.teamIds)], techLead: false, active: true, addedAt: Date.now() });
             }
             toast(plural(Object.keys(by).length, 'person') + ' can now sign in'); setBulk(false);
           }}>Give access</button>
@@ -116,7 +116,7 @@ function People() {
 }
 
 function MemberSheet({ m, myRole, me, onClose }) {
-  const { settings } = useApp();
+  const { settings, members } = useApp();
   const isNew = !m.email;
   const [f, setF] = useState({ email: '', name: '', phone: '', role: 'director', teamIds: [], techLead: false, active: true, ...m });
   const up = (v) => { const n = { ...f, ...v }; setF(n); if (!isNew) saveMember(f.email, v); };
@@ -141,10 +141,12 @@ function MemberSheet({ m, myRole, me, onClose }) {
       </>)}
       {!isNew && !self && canEdit && <Toggle label="Access paused" hint="Keeps their record but stops them signing in." on={f.active === false} onChange={(v) => up({ active: !v })} />}
       {isNew ? (
-        <button class="btn pri block" onClick={async () => {
+        <button class="btn pri block" onClick={() => {
           const e = lower(f.email);
           if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('Enter a valid email address.', true); return; }
-          await saveMember(e, { ...f, email: e, addedAt: Date.now() });
+          const known = members.find((x) => lower(x.email) === e);
+          if (known) { toast((known.name || e) + ' is already on the list. Close this and tap their name to change anything.', true); return; }
+          saveMember(e, { ...f, email: e, addedAt: Date.now() });
           toast('Added. They can sign in now.'); onClose();
         }}>Give access</button>
       ) : (
@@ -189,10 +191,10 @@ function TeamSheet({ t, teams, save, onClose }) {
   const people = teamPeople(t);
   const setP = (j, v) => up({ people: arr.set(people, j, v) });
   const access = (p) => { const m = p.email && (members || []).find((x) => x.email === lower(p.email)); return !m ? 'none' : (m.teamIds || []).includes(t.id) ? 'yes' : 'other'; };
-  const give = async (p) => {
+  const give = (p) => {
     const e = lower(p.email), m = (members || []).find((x) => x.email === e);
-    if (m) await saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
-    else await saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
+    if (m) saveMember(e, { teamIds: [...new Set([...(m.teamIds || []), t.id])] });
+    else saveMember(e, { name: p.name || e, phone: p.phone || '', role: 'director', teamIds: [t.id], techLead: false, active: true, addedAt: Date.now() });
     toast((p.name || e) + ' can now see ' + t.name + ' tasks');
   };
   return (

@@ -165,7 +165,7 @@ export function checkpoint(prog, priv) {
 /* ---------- tasks ---------- */
 export function newTask(fields) {
   return {
-    title: '', programmeId: '', programmeName: '', programmeDate: '', assigneeEmail: '', assigneeName: '', teamId: '',
+    title: '', programmeId: '', programmeName: '', programmeDate: '', assigneeName: '', teamId: '',
     deadline: '', status: 'todo', notes: [], flag: null, seenAt: 0, createdAt: Date.now(), updatedAt: Date.now(), ...fields,
     assigneeEmail: lower(fields && fields.assigneeEmail)
   };

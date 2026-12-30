@@ -15,6 +15,7 @@ const levelOf = (ms) => { for (const [lim, k] of LEVELS) if (ms <= lim) return k
 const until = (ms) => { const m = Math.round(ms / 60e3); if (m < 1) return 'now'; if (m < 60) return 'in ' + m + ' min'; const h = Math.floor(m / 60); return 'in ' + h + ' hour' + (h > 1 ? 's' : '') + (m % 60 >= 10 && h < 6 ? ' ' + (m % 60) + ' min' : ''); };
 
 const DAYS_AHEAD = 14;
+const READY_DAYS = 3;
 
 /** Is this saved answer about this session? A prayer session is known by its own id, so linking it to an event changes nothing. */
 const isAnswerTo = (c, s) => c.date === s.date && isForSession(c, s) && (s.kind === 'prayer' || c.progId === (s.progId || 'x'));
@@ -121,9 +122,11 @@ export function useMySessions() {
 /** The answer line under one session: two buttons until it is answered, then what was said and a way to change it. */
 function AnswerLine({ s, said, answer }) {
   if (!said) {
+    /* "I'm ready" is asked close to the day: a yes two weeks ahead means little, and every answer is read again and again */
+    const isClose = s.date <= addDays(today(), READY_DAYS);
     return (
       <div class="answers">
-        <button class="btn sm pri" onClick={() => answer([s], 'ready')}>I'm ready</button>
+        {isClose && <button class="btn sm pri" onClick={() => answer([s], 'ready')}>I'm ready</button>}
         <button class="btn sm" onClick={() => answer([s], 'cant')}>Can't make it</button>
       </div>
     );
@@ -201,9 +204,10 @@ export function CoverNotice() {
       const noAnswer = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20e3));
       const spot = await Promise.race([addCover(h.s.ref, cover, placeCover), noAnswer]);
       if (spot.taken) { toast(names.some((n) => lower(n) === lower(spot.taken)) ? 'You already have this session.' : 'Already taken by ' + spot.taken + '.', true); return; }
-      /* taking back a session you had said no to is a yes */
+      /* taking it is a yes, also after an earlier no. The robot looks at new answers every minute, so its alerts change at once. */
       const saidNo = cants.find((c) => lower(c.email) === email && isAnswerTo(c, h.s));
-      if (saidNo) setDoc(P.confirm(saidNo.id), { email, name: names[0], progId: saidNo.progId, date: saidNo.date, itemId: saidNo.itemId, item: saidNo.item, status: 'ready', at: Date.now() });
+      const { progId, date, itemId, item } = saidNo || { progId: h.s.progId || 'x', date: h.s.date, itemId: h.s.itemId, item: h.s.title };
+      setDoc(P.confirm(saidNo ? saidNo.id : confId(h.s, email)), { email, name: names[0], progId, date, itemId, item, status: 'ready', at: Date.now() });
       toast('You are now ' + (h.s.isHost ? 'hosting ' : 'leading ') + h.s.event + '.');
     } catch (e) {
       toast(e.message === 'gone' ? 'This session was just removed.' : /permission/.test(e.code || '') ? 'Someone else took it first.' : 'No answer from the server. Check your connection, then look here again before you count on it.', true);

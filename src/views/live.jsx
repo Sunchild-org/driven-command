@@ -76,8 +76,13 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     const base = planFor(prog, priv, t).items;
     const cur = Array.isArray(next.items) ? inOrder(next.items) : base;
     const withWho = cur.map((r) => ({ ...r, who: (next.who && next.who[r.id]) || r.who }));
-    const differs = JSON.stringify(withWho) !== JSON.stringify(base);
-    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, who: next.who || {}, adjusted: Array.isArray(next.items), items: differs ? withWho.filter((r) => !r.prayer) : null }; // prayer comes from the rota, on every phone
+    /* the robot reminds whoever is named here, so an item skipped by ending early is shared without its leader */
+    const mins = clockMins(cur), left = next.skipped || {};
+    const isCalledOff = (r, i) => left[r.id] && mins[i] != null && mins[i] > minutesOn(t, new Date());
+    const shared = withWho.map((r, i) => (isCalledOff(r, i) ? { ...r, who: '' } : r));
+    /* "Led by someone else" alone does not freeze the order, or later changes to the plan would not reach the robot */
+    const isShared = (Array.isArray(next.items) && JSON.stringify(withWho) !== JSON.stringify(base)) || cur.some(isCalledOff);
+    const board = { date: t, started: next.started || {}, ended: next.ended || '', skipped: next.skipped || {}, keepUntil: next.keepUntil != null ? next.keepUntil : null, who: next.who || {}, adjusted: Array.isArray(next.items), items: isShared ? shared.filter((r) => !r.prayer) : null }; // prayer comes from the rota, on every phone
     if (isRunning && prog.board && prog.board.date === t) saveBoardParts(prog.id, partsOf('board', board, prog.board));
     else saveBoard(prog.id, board);
     return p;

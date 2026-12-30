@@ -98,3 +98,17 @@ export function settleNames(text, everyone) {
   });
   return { text: changed ? full.join(', ') : clean(text), unclear };
 }
+
+/** Teams with every empty Gmail filled from the one member with exactly that name. Null when there is nothing to fill. */
+export function withGmails(teams, members) {
+  let filled = false;
+  const fill = (p) => {
+    if (clean(p.email) || !clean(p.name)) return p;
+    const same = members.filter((m) => m.active !== false && lower(m.name) === lower(p.name));
+    if (same.length !== 1) return p;
+    filled = true;
+    return { ...p, email: lower(same[0].email) };
+  };
+  const out = teams.map((t) => ({ ...t, people: teamPeople(t).map(fill) }));
+  return filled ? out : null;
+}

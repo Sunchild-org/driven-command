@@ -169,6 +169,15 @@ function Shell({ user, member }) {
     const missing = NEWER_TYPES().filter((n) => !seen.includes(n.id) && !settings.types.some((t) => t.id === n.id));
     if (missing.length || NEWER_TYPES().some((n) => !seen.includes(n.id))) patchDoc(P.settings, { types: [...settings.types, ...missing], typesSeen: [...new Set([...seen, ...NEWER_TYPES().map((n) => n.id)])] });
   }, [isOwner, settings && settings.types && settings.types.length]);
+  /* A Teams contact with no Gmail would be a second person to the robot, and neither gets alerts: fill it in from People. */
+  useEffect(() => {
+    if (!isOwner || !settings || !Array.isArray(settings.teams) || !members) return;
+    const h = setTimeout(() => {
+      const teams = withGmails(settings.teams, members);
+      if (teams) patchDoc(P.settings, { teams });
+    }, 5000); // not while a person is being added or removed
+    return () => clearTimeout(h);
+  }, [isOwner, settings && settings.teams, members]);
   /* the owner's phone ticks the checklist item / marks the fix in place when a task made from it is finished (last 30 days) */
   const cut30 = Math.floor((Date.now() - 30 * 864e5) / 864e5) * 864e5;
   const [recentT] = useCol(full ? 'tasks' : null, [['updatedAt', '>=', cut30]]);

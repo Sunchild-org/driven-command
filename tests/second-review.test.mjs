@@ -72,4 +72,9 @@ t('a morning that ended yesterday does not come back today', liveDate(morning, {
 const filled = withGmails([{ id: 't', name: 'Music', people: [{ name: 'Bisi', email: '' }, { name: 'Guest', email: '' }] }], [{ name: 'Bisi', email: 'bisi@x' }]);
 t('an empty Gmail in Teams is filled from People', filled[0].people[0].email === 'bisi@x' && filled[0].people[1].email === '' && withGmails(filled, [{ name: 'Bisi', email: 'bisi@x' }]) === null);
 
+const crossover = { start: '2026-12-31', end: '2027-01-01', runOrder: [item(1, '22:00', '23:30'), item(2, '23:30', '02:00')] };
+const nextDay = { live: { date: '2027-01-01', started: {}, counts: [{ n: 80 }] } };
+t('a crossover night that ended does not go live again', liveDate({ ...crossover, board: { date: '2027-01-01', started: {} } }, nextDay, new Date(2027, 0, 1, 1, 0)) === '2027-01-01' && liveDate(crossover, null, new Date(2027, 0, 1, 1, 0)) === '2026-12-31');
+t('"Fri 8 - 17:00-19:00 Ada" is asked about', (parseByDate('Fri 8 - 17:00-19:00 Ada', '2027-01-01', '2027-01-30', evening) || parseList('Fri 8 - 17:00-19:00 Ada', evening)).unread.length === 1);
+
 process.exit(failed ? 1 : 0);

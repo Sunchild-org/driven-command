@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Confirm, StatusBadge, toast } from '../ui.jsx';
 import { TASK_STATUS } from '../lib/defaults.js';
-import { addTask, saveTask, delTask, seeTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
+import { P, addTask, saveTask, delTask, seeTask, taskContact, taskMessage, bundleMessage } from '../lib/model.js';
+import { useDoc } from '../lib/hooks.js';
 import { REPEATS, repeatLabel } from '../lib/tasksync.js';
 import { firstName, fmtShort, rel, today, openWA, lower, clean, fmtDate, iso } from '../lib/util.js';
 import { people } from '../lib/people.js';
@@ -54,7 +55,7 @@ export const taskSort = (a, b) => {
 
 /** Add or edit a task (owner view). */
 export function TaskSheet({ task, programmes, defaults, onClose }) {
-  const { settings, members, email, isOwner } = useApp();
+  const { settings, members, email, isOwner, full } = useApp();
   const ppl = people(settings, members);
   const isNew = !task;
   const [t, setT] = useState(task || { title: '', status: 'todo', deadline: '', teamId: '', assigneeEmail: '', assigneeName: '', programmeId: '', ...defaults });

@@ -405,14 +405,14 @@ function Checklist({ prog, priv, readOnly, tasks = [] }) {
         return (
           <div>
             <div class="sec">
-              {edit ? <input value={ph.name} style="font-weight:600" onChange={(e) => save(arr.set(cl, pi, { name: e.target.value }))} /> : <h2 style="font-size:1.05rem">{ph.name}</h2>}
+              {edit ? <Text value={ph.name} style="font-weight:600" onSave={(v) => save(arr.set(cl, pi, { name: v }))} /> : <h2 style="font-size:1.05rem">{ph.name}</h2>}
               <span class="sp" />
               {!edit && due && <span class={'badge ' + (late ? 'bad' : open ? '' : 'good')}>{open ? (late ? 'Late · ' : '') + fmtShort(due) : 'Done'}</span>}
               {edit && <RowTools i={pi} n={cl.length} onMove={(i, d) => save(arr.move(cl, i, d))} onDel={(i) => save(arr.del(cl, i))} />}
             </div>
             {edit && (
               <div class="g2">
-                <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'} (minus = before)<input type="number" value={ph.offset} onChange={(e) => save(arr.set(cl, pi, { offset: +e.target.value || 0 }))} /></label>
+                <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'} (minus = before)<Text type="number" value={ph.offset} onSave={(v) => save(arr.set(cl, pi, { offset: +v || 0 }))} /></label>
                 <label class="f">Counted from<select value={ph.anchor} onChange={(e) => save(arr.set(cl, pi, { anchor: e.target.value }))}><option value="start">Start date</option><option value="end">End date</option></select></label>
               </div>
             )}
@@ -420,7 +420,7 @@ function Checklist({ prog, priv, readOnly, tasks = [] }) {
               {ph.items.map((it, ii) => (
                 <div class={'ck' + (it.d ? ' done' : '')}>
                   <input type="checkbox" checked={it.d} disabled={readOnly} onChange={() => tick(pi, ii)} aria-label={it.t} />
-                  {edit ? <input class="txt" value={it.t} style="min-height:38px;padding:6px 8px" onChange={(e) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} />
+                  {edit ? <Text className="txt" value={it.t} style="min-height:38px;padding:6px 8px" onSave={(v) => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: v }) })))} />
                     : <span class="txt">{it.t}{it.taskId && (() => { const tk = tasks.find((y) => y.id === it.taskId); const bad = tk && tk.flag && tk.flag.open && tk.status !== 'done'; return <span class={'badge' + (bad ? ' bad' : tk && tk.status === 'done' ? ' good' : '')} style="margin-left:6px">{!tk ? 'Task' : tk.status === 'done' ? 'Task done' : bad ? 'Task: problem' : 'Task · ' + (tk.assigneeName || teamName(settings, tk.teamId) || 'open')}</span>; })()}</span>}
                   {edit ? <button class="icon" aria-label="Remove item" onClick={() => save(cl.map((p2, i) => (i !== pi ? p2 : { ...p2, items: arr.del(p2.items, ii) })))}><Icon n="trash" /></button>
                     : !readOnly && !it.d && !it.taskId && <button class="icon" aria-label="Turn into a task" title="Turn into a task" onClick={() => setToTask({ pi, ii, it, due })}><Icon n="user" /></button>}

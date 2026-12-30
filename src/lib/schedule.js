@@ -360,7 +360,8 @@ export function parseList(text, within) {
   const out = { lines: [], leads: [], host: '', moderator: '', unread: [], titles: [] };
   let waiting = null;
   const lines = tidy(text).split('\n').map(tidyLine).filter(Boolean);
-  const isByWeekday = new Set(lines.map(weekdaySaid).filter(Boolean)).size > 1; // "Monday Ada", "Tuesday Ben"
+  const said = lines.map(weekdaySaid).filter(Boolean);
+  const isByWeekday = new Set(said).size > 1 || lines.some((l) => weekdaySaid(l) && /\d/.test(l)); // "Monday Ada", "Tuesday Ben", or "Fri 5-7pm Kay"
   for (const line of lines) {
     if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Nifemi". If it is a name, put a title before it, such as "Bro"' }); continue; }
     if (HEADING.test(line) || HEADING_WORDS.test(line) || HOURS_HEADING.test(line) || NOTE_LABEL.test(line)) { out.titles.push(line); continue; }

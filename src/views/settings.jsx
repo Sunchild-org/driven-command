@@ -340,16 +340,16 @@ function TypeSheet({ t, types, save, onClose }) {
       <Toggle label="Multi-day series" hint="A new event of this type starts with one daily session in its plan. Each day then gets its own leader, title, questions and reminder." on={!!t.series} onChange={(v) => up({ series: v })} />
       {cl.map((ph, pi) => (
         <div class="card flat" style="margin-top:12px">
-          <div class="row"><input value={ph.name} style="font-weight:600" onChange={(e) => setCl(arr.set(cl, pi, { name: e.target.value }))} aria-label="Phase name" />
+          <div class="row"><Text value={ph.name} style="font-weight:600" onSave={(v) => setCl(arr.set(cl, pi, { name: v }))} aria-label="Phase name" />
             <RowTools i={pi} n={cl.length} onMove={(i, d) => setCl(arr.move(cl, i, d))} onDel={(i) => setCl(arr.del(cl, i))} /></div>
           <div class="g2" style="margin-top:8px">
-            <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'}<input type="number" value={ph.offset} onChange={(e) => setCl(arr.set(cl, pi, { offset: +e.target.value || 0 }))} /></label>
+            <label class="f">Days from {ph.anchor === 'end' ? 'end' : 'start'}<Text type="number" value={ph.offset} onSave={(v) => setCl(arr.set(cl, pi, { offset: +v || 0 }))} /></label>
             <label class="f">Counted from<select value={ph.anchor} onChange={(e) => setCl(arr.set(cl, pi, { anchor: e.target.value }))}><option value="start">Start date</option><option value="end">End date</option></select></label>
           </div>
           <p class="tiny mute" style="margin-top:-6px">Use minus for before: −28 is four weeks before.</p>
           {ph.items.map((it, ii) => (
             <div class="ck">
-              <span class="grow"><input value={it.t} style="min-height:40px;padding:6px 8px" onChange={(e) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: e.target.value }) })))} aria-label="Item" />
+              <span class="grow"><Text value={it.t} style="min-height:40px;padding:6px 8px" onSave={(v) => setCl(cl.map((p2, j) => (j !== pi ? p2 : { ...p2, items: arr.set(p2.items, ii, { t: v }) })))} aria-label="Item" />
                 <label class="tiny mute row" style="gap:6px;margin-top:4px">
                   For
                   <select
@@ -384,7 +384,7 @@ function Lists() {
       <p class="small mute" style="margin-top:-4px">Keep "Online", "Physical" and "Hybrid": the app uses them to choose each event's checklist, venue fields and Meet roles. Any other format is treated as physical.</p>
       <div class="card" style="padding:2px 12px">{f.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
-          <input value={x} onChange={(e) => ss({ formats: f.map((y, j) => (j === i ? e.target.value : y)) })} aria-label="Format" />
+          <Text value={x} onSave={(v) => ss({ formats: f.map((y, j) => (j === i ? v : y)) })} aria-label="Format" />
           <button class="icon" aria-label="Remove" onClick={() => ss({ formats: f.filter((_, j) => j !== i) })}><Icon n="trash" /></button>
         </div>
       ))}<button class="lnk" onClick={() => ss({ formats: [...f, 'New format'] })}>+ Add format</button></div>
@@ -392,7 +392,7 @@ function Lists() {
       <p class="small mute" style="margin-top:-4px">What each event review rates, on the scale set in General.</p>
       <div class="card" style="padding:2px 12px">{ra.map((x, i) => (
         <div class="row" style="border-top:1px solid var(--line);padding:6px 0">
-          <input value={x.name} onChange={(e) => ss({ reviewAreas: arr.set(ra, i, { name: e.target.value }) })} aria-label="Area" />
+          <Text value={x.name} onSave={(v) => ss({ reviewAreas: arr.set(ra, i, { name: v }) })} aria-label="Area" />
           <button class="icon" aria-label="Remove" onClick={() => ss({ reviewAreas: arr.del(ra, i) })}><Icon n="trash" /></button>
         </div>
       ))}<button class="lnk" onClick={() => ss({ reviewAreas: [...ra, { id: uid(), name: 'New area' }] })}>+ Add area</button></div>

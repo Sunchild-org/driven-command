@@ -108,6 +108,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
   const endBefore = (days, i, at) => {
     const prev = items[i - 1];
     if (!prev || !live.started[prev.id]) return days;
+    if (signedDiff(live.started[prev.id], at) < 0) return days; // "started on time" tapped late: the one before cannot end before it began
     /* as planned, not as pushed by "Adjust today": an item moved to 7:10 still ends when the 7:00 prayer starts */
     const base = planFor(prog, priv, t).items;
     const planned = (r) => base.find((x) => x.id === r.id) || r;
@@ -246,7 +247,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     if (!gone.size && !back.length) { save({ items: next }); return; }
     save({ items: next }, withLog((d) => {
       let out = d;
-      gone.forEach((id) => { out = patchSession(out, t, id, { skip: true }); });
+      gone.forEach((id) => { if (!live.started[id]) out = patchSession(out, t, id, { skip: true }); }); // one that was started did run
       back.forEach((id) => { out = patchSession(out, t, id, { skip: false }); });
       return out;
     }));

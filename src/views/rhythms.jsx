@@ -432,7 +432,7 @@ function SessionSheet({ s, newDate, all, progs, onClose }) {
   }
   return (
     <Sheet title={isNew ? 'New prayer session' : 'Prayer session'} onClose={onClose}>
-      <Text label="Title" value={d.title} onSave={(v) => up({ title: v })} />
+      <Text label="Title" value={d.title} onSave={(v) => clean(v) && up({ title: v })} />
       <div class="g3">
         <Text label="Date" type="date" value={d.date} onSave={setDate} />
         <Text label="Starts" type="time" value={d.start} onSave={(v) => setTime({ start: v })} />
@@ -645,8 +645,8 @@ function PlanSessions({ progs, onClose }) {
       <div class="g2">
         <Text label="From" type="date" value={f.from} onSave={(v) => v && up({ from: v, to: addDays(v, Math.max(0, daysBetween(f.from, f.to) || 0)) })} />
         <Text label="To" type="date" value={f.to} onSave={(v) => up({ to: v })} />
-        <Text label="Starts" type="time" value={f.start} onSave={(v) => up({ start: v })} />
-        <Text label="Ends" type="time" value={f.end} onSave={(v) => up({ end: v })} />
+        <Text label="Starts" type="time" value={f.start} onSave={(v) => v && up({ start: v })} />
+        <Text label="Ends" type="time" value={f.end} onSave={(v) => v && up({ end: v })} />
       </div>
       {mode !== 'date' && (<>
         <label class="f">On these days</label>

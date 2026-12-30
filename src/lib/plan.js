@@ -205,7 +205,8 @@ export function liveDate(p, priv, now = new Date()) {
     const y = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
     const own = priv && priv.live;
     const lv = own && own.date === y ? own : p.board && p.board.date === y ? p.board : null;
-    const startedToday = !!own && own.date === t && Object.values(own.started || {}).some(Boolean);
+    /* anything recorded for today replaced last night's record, so its "ended" mark is gone and today has begun */
+    const startedToday = (!!own && own.date === t) || (!!p.board && p.board.date === t);
     const nowMin = now.getHours() * 60 + now.getMinutes();
     if (covers(p, y) && lv && lv.ended && !startedToday) {
       const end = toMin(lv.ended);

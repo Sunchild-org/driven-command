@@ -60,6 +60,10 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
   const [t, setT] = useState(task || { title: '', status: 'todo', deadline: '', teamId: '', assigneeEmail: '', assigneeName: '', programmeId: '', ...defaults });
   const [other, setOther] = useState(!!(t.assigneeName && !ppl.some((p) => p.name === t.assigneeName || (t.assigneeEmail && p.email === t.assigneeEmail))));
   const up = (v) => { const n = { ...t, ...v }; setT(n); if (!isNew) saveTask(t.id, v); };
+  /* deleted on another phone while open here: a change now would bring back half a task */
+  const [saved, isLoaded, , isLatest] = useDoc(isNew || !full ? null : P.task(t.id));
+  const isDeleted = !isNew && full && isLoaded && isLatest && !saved;
+  useEffect(() => { if (isDeleted) { toast('This task was just deleted.', true); onClose(); } }, [isDeleted]);
   const prog = (programmes || []).find((p) => p.id === t.programmeId);
   /* opening a task given to you is seeing it */
   useEffect(() => { if (!isNew && task.assigneeEmail === email && (task.createdAt || 0) > (task.seenAt || 0)) seeTask(task.id, email); }, []);
@@ -93,7 +97,7 @@ export function TaskSheet({ task, programmes, defaults, onClose }) {
   const personKey = t.assigneeEmail || t.assigneeName;
   return (
     <Sheet title={isNew ? 'New task' : 'Task'} onClose={onClose}>
-      <Text label="What needs doing" value={t.title} multiline rows={2} autoFocus={isNew} onSave={(v) => up({ title: v })} />
+      <Text label="What needs doing" value={t.title} multiline rows={2} autoFocus={isNew} onSave={(v) => (isNew || clean(v)) && up({ title: v })} />
       {programmes && (
         <Select label="Event" value={t.programmeId} onSave={pickProg} options={[['', 'Not tied to an event'], ...(t.programmeId && !prog ? [[t.programmeId, t.programmeName || 'Its event']] : []), ...programmes.map((p) => [p.id, p.name || 'Untitled'])]} />
       )}

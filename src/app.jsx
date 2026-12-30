@@ -206,7 +206,7 @@ function Shell({ user, member }) {
       const n = newest && newest.status === 'done' && !newest.nextId && nextRepeat(newest, today());
       if (n) batch([{ op: 'set', path: P.task(n.id), data: n.data }, { op: 'patch', path: P.task(x.id), data: { nextId: n.id } }]);
     });
-  }, [full, st.online, repeatDue.map((x) => x.id).join()]);
+  }, [full, st.online, !st.pending, repeatDue.map((x) => x.id).join()]);
   useEffect(() => onStatus(setSt), []);
   // badge: new tasks for a director
   const [myTasks] = useCol(director || leader ? 'tasks' : null, [['assigneeEmail', '==', lower(user.email)]]);

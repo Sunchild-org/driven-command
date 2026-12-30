@@ -165,7 +165,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     if (readOnly || ti < 0 || performance.now() - lastTap.current < 2000) return;
     lastTap.current = performance.now();
     const target = items[ti];
-    save({ started: { ...live.started, [target.id]: at } }, withLog((d) => endBefore(patchSession(d, t, target.id, { as: at, who: whoOf(target), est: false, skip: false }), ti, at)));
+    save({ started: { ...live.started, [target.id]: at } }, withLog((d) => endBefore(patchSession(d, t, target.id, { as: at, ae: '', who: whoOf(target), est: false, estEnd: false, skip: false }), ti, at)));
   };
   /*
     End the day now. Items planned for after this moment did not run: they are marked skipped, with no made-up times.
@@ -223,7 +223,7 @@ export function Live({ prog: progIn, priv, readOnly, me }) {
     lastBack.current = performance.now();
     const prev = items[cur - 1];
     save({ started: { ...live.started, [now_.id]: '' }, ended: '' }, withLog((d) => {
-      let out = patchSession(d, t, now_.id, { as: '' });
+      let out = patchSession(d, t, now_.id, { as: '', ae: '', estEnd: false });
       if (prev) out = patchSession(out, t, prev.id, { ae: '' });
       return out;
     }));

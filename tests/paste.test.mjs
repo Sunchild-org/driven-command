@@ -1,0 +1,22 @@
+import { parseRunOrder, parseAmounts } from '../src/lib/paste.js';
+let bad = 0;
+const t = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' ' + JSON.stringify(got))); };
+const one = (l) => { const r = parseRunOrder(l)[0]; return [r.time, r.end, r.item, r.who]; };
+t('start and end', one('10:00-10:30 Opening prayer - Bro. Tunde'), ['10:00', '10:30', 'Opening prayer', 'Bro. Tunde']);
+t('hours with pm only', one('5pm Welcome'), ['17:00', '', 'Welcome', '']);
+t('a range with one pm', one('5-7pm Word session | Ada'), ['17:00', '19:00', 'Word session', 'Ada']);
+t('across midday', one('11:30-12:30pm Teaching'), ['11:30', '12:30', 'Teaching', '']);
+t('11-1pm starts in the morning', one('11-1pm Teaching'), ['11:00', '13:00', 'Teaching', '']);
+t('both written', one('9am to 10.30am: Setup'), ['09:00', '10:30', 'Setup', '']);
+t('time after the item', one('Opening prayer (10:00am)'), ['10:00', '', 'Opening prayer', '']);
+t('numbered and bulleted', [one('1. 10:00 Opening'), one('• 10:00 – Opening – Ada')], [['10:00', '', 'Opening', ''], ['10:00', '', 'Opening', 'Ada']]);
+t('a number that is not a time', [one('3 songs - Choir'), one('Session 2')], [['', '', '3 songs', 'Choir'], ['', '', 'Session 2', '']]);
+t('afternoon after midday', parseRunOrder('10:00 A\n12:00 B\n1:40 C\n2:40 D').map((r) => r.time), ['10:00', '12:00', '13:40', '14:40']);
+t('after midnight stays', parseRunOrder('11:00pm A\n12:30am B\n1:00am C').map((r) => r.time), ['23:00', '00:30', '01:00']);
+t('a night in 24-hour time stays', parseRunOrder('22:00 A\n23:30 B\n00:30 C\n01:15 D').map((r) => r.time), ['22:00', '23:30', '00:30', '01:15']);
+t('an early day stays', parseRunOrder('5:00 A\n6:00 B\n7:30 C').map((r) => r.time), ['05:00', '06:00', '07:30']);
+const am = (l) => { const r = parseAmounts(l); return r.rows.length ? [r.rows[0].name, r.rows[0].amount] : r.unread; };
+t('amounts', ['Bro. Femi 5000', 'Femi - ₦5,000', 'Femi 5k', 'Femi 5000 paid', '5000 Femi', 'Femi: N5000', 'Femi 5,000.50', 'Femi NGN 2,500'].map(am),
+  [['Bro. Femi', '5000'], ['Femi', '5000'], ['Femi', '5000'], ['Femi paid', '5000'], ['Femi', '5000'], ['Femi', '5000'], ['Femi', '5000.5'], ['Femi', '2500']]);
+t('unclear lines are kept, not dropped', parseAmounts('Femi\n0803 555 1234\nAda 200 or 300 maybe\nBen 100').unread, ['Femi', '0803 555 1234', 'Ada 200 or 300 maybe']);
+process.exitCode = bad ? 1 : 0;

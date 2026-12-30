@@ -553,7 +553,10 @@ function UnclearNames({ names }) {
 /** Swap one lead with a lead in another session; both sessions update at once. */
 function SwapSheet({ s, i, all, onClose, onSwapped }) {
   const a = s.leads[i];
-  const others = all.filter((x) => x.id !== s.id && x.date >= today()).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start)).slice(0, 40);
+  /* further ahead than the rota on screen, so a swap with someone at the end of the month is possible */
+  const [ahead, ok] = usePrayers([['date', '>=', today()], ['date', '<=', addDays(today(), 45)]]);
+  const known = new Map([...all, ...ahead].map((x) => [x.id, x]));
+  const others = [...known.values()].filter((x) => x.id !== s.id && x.date >= today()).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start)).slice(0, 90);
   const doSwap = (o, j) => {
     const b = o.leads[j];
     const nl = arr.set(s.leads, i, { name: b.name, email: b.email || '' });
@@ -568,7 +571,7 @@ function SwapSheet({ s, i, all, onClose, onSwapped }) {
   return (
     <Sheet title={'Swap ' + (a.name || 'this lead')} onClose={onClose}>
       <p class="small mute">Pick who {a.name || 'they'} swaps with. Each takes the other's slot.</p>
-      {!others.some((o) => (o.leads || []).length) && <Empty title="No other leads in upcoming sessions" />}
+      {!others.some((o) => (o.leads || []).length) && (ok ? <Empty title="No other leads in upcoming sessions" /> : <p class="mute">Loading…</p>)}
       {others.filter((o) => (o.leads || []).length).map((o) => (
         <div><div class="month">{fmtDay(o.date)} · {hm(o.start)}</div>
           <div class="list">{o.leads.map((l, j) => <button class="li" onClick={() => doSwap(o, j)}><span class="grow"><span class="t">{l.name}</span><div class="s">{span(l.start || o.start, l.end || o.end)}</div></span><Icon n="swap" /></button>)}</div>

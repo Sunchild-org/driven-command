@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Seg, Tabs, Empty, YearBadge, Meter, Confirm, toast, arr, RowTools } from '../ui.jsx';
 import { useDoc, useCol, useGroup, go } from '../lib/hooks.js';
-import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask } from '../lib/model.js';
+import { P, createProgramme, saveProg, savePriv, deleteProgramme, duplicateProgramme, checkpoint, phaseDue, addTask, moveProgramme, updateEventTasks } from '../lib/model.js';
 import { YEAR_STATUS } from '../lib/defaults.js';
-import { range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural, teamLead } from '../lib/util.js';
+import { addDays, range, today, fmtShort, rel, uid, clean, lower, download, slug, daysBetween, plural, teamLead } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort, teamName, sendBundle } from './tasks.jsx';
 import { RunSheet, SeriesTracker, DayLog, Attendance, Issues } from './during.jsx';
 import { Review, Finance, Report } from './after.jsx';
@@ -222,6 +222,17 @@ function Details({ prog, priv, tasks, readOnly }) {
   const s = (v) => saveProg(prog.id, v);
   const physical = prog.format !== 'Online';
   const [endKey, setEndKey] = useState(0);
+  const [startKey, setStartKey] = useState(0);
+  const [newStart, setNewStart] = useState('');
+  const own = tasks.filter((t) => t.programmeId === prog.id);
+  const move = (v) => { moveProgramme(prog, own, v); toast('Event moved to ' + fmtShort(v) + '.'); };
+  /* one day: it simply moves. Several days: a new first day can mean moving it all, or only a longer or shorter event. */
+  const setStart = (v) => {
+    if (!v || v === prog.start) return;
+    if (!prog.start) { s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) }); return; }
+    if (!prog.end || prog.end <= prog.start) { move(v); return; }
+    setNewStart(v);
+  };
   const setEnd = (v) => {
     if (!v || !prog.start || v >= prog.start) { s({ end: v }); return; }
     toast('The end cannot be before the start.', true);
@@ -254,9 +265,9 @@ function Details({ prog, priv, tasks, readOnly }) {
   return (
     <div>
       <div class="month" style="margin-top:4px">Basics</div>
-      <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => s({ name: v })} />
+      <Text label="Event name" className="title-in" value={prog.name} onSave={(v) => { s({ name: v }); if (clean(v)) updateEventTasks(own, { programmeName: v }); }} />
       <div class="g2">
-        <Text label="Starts" type="date" value={prog.start} onSave={(v) => s({ start: v, ...(!prog.end || prog.end < v ? { end: v } : {}) })} />
+        <Text key={startKey} label="Starts" type="date" value={prog.start} onSave={setStart} />
         <Text key={endKey} label="Ends" type="date" value={prog.end || prog.start} onSave={setEnd} />
       </div>
       <div class="g2">
@@ -289,6 +300,11 @@ function Details({ prog, priv, tasks, readOnly }) {
         <button class="btn" onClick={() => download(slug(prog.name) + '.json', 'application/json', JSON.stringify({ kind: 'driven-command-programme', prog, priv, tasks }, null, 1))}><Icon n="download" />Export</button>
         {isOwner && <Confirm onYes={() => deleteProgramme(prog.id, tasks).then(() => { go('programmes'); toast('Event deleted'); }).catch(() => toast('Connect to the internet first, then delete.', true))} confirmText="Tap again: delete event and its tasks (its prayer sessions stay on the rota)">Delete</Confirm>}
       </div>
+      {newStart && (
+        <StartSheet prog={prog} start={newStart} onMove={() => move(newStart)}
+          onKeep={() => { s({ start: newStart }); updateEventTasks(own, { programmeDate: newStart }); }}
+          onClose={() => { setNewStart(''); setStartKey(startKey + 1); }} />
+      )}
       {dup && <DuplicateSheet prog={prog} priv={priv} onClose={() => setDup(false)} />}
       {swap && (
         <FormatSwitchSheet
@@ -333,6 +349,22 @@ function FormatSwitchSheet({ prog, priv, swap, onClose }) {
       <button class="btn pri block" onClick={change}>Switch checklist</button>
       <button class="btn block" style="margin-top:8px" onClick={keep}>Change format, keep this checklist</button>
       <button class="lnk" style="margin-top:10px" onClick={onClose}>Cancel</button>
+    </Sheet>
+  );
+}
+
+/** Asked when an event of several days gets a new first day. */
+function StartSheet({ prog, start, onMove, onKeep, onClose }) {
+  const days = daysBetween(prog.start, start);
+  const choose = (action) => { action(); onClose(); };
+  return (
+    <Sheet title={'Start on ' + fmtShort(start) + '?'} onClose={onClose}>
+      <button class="btn pri block" onClick={() => choose(onMove)}>Move the whole event</button>
+      <p class="small mute" style="margin:6px 0 16px">It would run {range({ start, end: addDays(prog.end, days) })}. Leaders, day titles and special days move with it. Prayer sessions on the rota keep their own dates.</p>
+      {start <= prog.end && (<>
+        <button class="btn block" onClick={() => choose(onKeep)}>Only change the first day</button>
+        <p class="small mute" style="margin:6px 0 0">It would run {range({ start, end: prog.end })}. Nothing else moves.</p>
+      </>)}
     </Sheet>
   );
 }

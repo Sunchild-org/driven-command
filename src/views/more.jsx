@@ -1,9 +1,10 @@
-import { useApp, Icon, Seg } from '../ui.jsx';
+import { useApp, Icon, Seg, Confirm } from '../ui.jsx';
 import { signOut } from '../lib/auth.js';
 import { roleName } from '../lib/defaults.js';
 import { DEMO } from '../config.js';
 import { THEME_CHOICES, getChoice, setChoice, resolve } from '../lib/theme.js';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { onStatus } from '../lib/db.js';
 
 export function More() {
   const { full, leader, isOwner, settings } = useApp();
@@ -25,6 +26,23 @@ export function More() {
   );
 }
 
+/** Signing out clears this phone's copy of the data, so changes that have not been sent yet would be lost with it. */
+export function SignOut() {
+  const [st, setSt] = useState({ online: true, pending: 0 });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => onStatus(setSt), []);
+  const leave = () => { setBusy(true); signOut().catch(() => setBusy(false)); };
+  if (busy) return <button class="btn block" disabled>Signing out…</button>;
+  if (st.online && !st.pending) return <button class="btn block" onClick={leave}>Sign out</button>;
+  return (
+    <div class="warn">
+      <b>{st.pending ? 'Some changes on this phone are not sent yet.' : 'You are offline.'}</b>
+      <div class="small" style="margin:4px 0 10px">{st.pending ? 'Wait until the top says Synced, or they will be lost.' : 'Connect first, or alerts may keep coming to this phone after you leave.'}</div>
+      <Confirm className="btn sm dng" confirmText={st.pending ? 'Tap again: lose them and sign out' : 'Tap again: sign out offline'} onYes={leave}>Sign out anyway</Confirm>
+    </div>
+  );
+}
+
 export function Account() {
   const { user, member, settings } = useApp();
   const teams = (member.teamIds || []).map((id) => (settings.teams.find((t) => t.id === id) || {}).name).filter(Boolean);
@@ -42,7 +60,7 @@ export function Account() {
       </div>
       <ThemePicker />
       <p class="small mute">To change your details or access, ask the Operations Director.</p>
-      {!DEMO && <button class="btn block" onClick={signOut}>Sign out</button>}
+      {!DEMO && <SignOut />}
       <p class="tiny mute center" style="margin-top:24px">Driven Command · {settings.org}</p>
     </div>
   );

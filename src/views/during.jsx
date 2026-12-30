@@ -8,6 +8,7 @@ import { readFile, parseCSV, detect, clean as cleanRows, summarise } from '../li
 import { people } from '../lib/people.js';
 import { PersonText } from './person.jsx';
 import { settleNames } from '../lib/people.js';
+import { parseRunOrder } from '../lib/paste.js';
 import { usePrayers, useLinkedPrayer, go } from '../lib/hooks.js';
 import { saveSession, sessionMessage } from '../lib/model.js';
 
@@ -285,23 +286,17 @@ export function RunSheet({ prog, priv, readOnly }) {
 function PasteRun({ onClose, onAdd }) {
   const { everyone } = useApp();
   const [t, setT] = useState('');
-  const parse = () => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-    const to24 = (hh, mm, ap) => { let h = +hh; ap = (ap || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return String(h).padStart(2, '0') + ':' + mm; };
-    /* "10:00-10:30 Opening prayer" has a start and an end; "10:00 Opening prayer" has only a start */
-    const rg = /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
-    const m = rg || /^(\d{1,2})[:.](\d{2})\s*(am|pm)?\s*[-–:]?\s*/i.exec(l);
-    let time = '', end = '', rest = l;
-    if (rg) { time = to24(rg[1], rg[2], rg[3] || rg[6]); end = to24(rg[4], rg[5], rg[6]); rest = l.slice(rg[0].length); }
-    else if (m) { time = to24(m[1], m[2], m[3]); rest = l.slice(m[0].length); }
-    rest = rest.replace(/^\d{1,2}[:.]\d{2}\s*(am|pm)?\s*[-–]\s*/i, '');
-    const [item, who] = rest.split(/\s+[-–|]\s+|\s*\|\s*/);
-    return { id: uid(), time, end, item: clean(item), who: settleNames(who || '', everyone).text };
-  });
+  const items = parseRunOrder(t).map((r) => ({ id: uid(), ...r, who: r.who ? settleNames(r.who, everyone).text : '' }));
   return (
     <Sheet title="Paste a run order" onClose={onClose}>
       <p class="small mute">One item per line. Start with the time if you have it. Put a dash before the person, e.g. <b>10:00-10:30 Opening prayer - Bro. Tunde</b>. The end time is optional.</p>
       <textarea rows="8" value={t} onInput={(e) => setT(e.target.value)} />
-      <button class="btn pri block" style="margin-top:12px" onClick={() => onAdd(parse())}>Add {parse().length ? plural(parse().length, 'item') : 'items'}</button>
+      {items.length > 0 && (
+        <div class="note"><b>Check the times:</b>
+          {items.map((r) => <div class="small">{r.time ? span(r.time, r.end) : 'No time'} · {r.item}{r.who ? ' · ' + r.who : ''}</div>)}
+        </div>
+      )}
+      <button class="btn pri block" style="margin-top:12px" disabled={!items.length} onClick={() => onAdd(items)}>Add {items.length ? plural(items.length, 'item') : 'items'}</button>
     </Sheet>
   );
 }

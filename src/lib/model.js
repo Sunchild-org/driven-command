@@ -12,7 +12,7 @@
 // unavailable/{id}                      a date a prayer lead cannot serve (email, name, date, note)
 // library/main                          procedures per type
 import { setDoc, patchDoc, replaceDoc, replaceParts, delDoc, batch, getDoc, listDocs } from './db.js';
-import { firstName, uid, today, addDays, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
+import { firstName, uid, today, addDays, daysBetween, lower, clean, fmtDate, range, appUrl, fillTpl, span, fmtDay, teamPeople, teamLead } from './util.js';
 import { buildChecklist, defaultSettings } from './defaults.js';
 
 export const P = {
@@ -118,6 +118,28 @@ export async function deleteProgramme(id, tasks) {
   sendChunks(ops);
 }
 
+/** Everything in an event that belongs to a date, moved by some days: leaders, day titles, day notes and special days. */
+const datedParts = (prog, days) => {
+  const moved = (byDate) => Object.fromEntries(Object.entries(byDate || {}).map(([d, v]) => [addDays(d, days), v]));
+  return {
+    leaders: moved(prog.leaders),
+    dayTitles: moved(prog.dayTitles),
+    dayInfo: moved(prog.dayInfo),
+    specialDays: (prog.specialDays || []).map((x) => ({ ...x, date: x.date ? addDays(x.date, days) : '' }))
+  };
+};
+/** Move a whole event to a new first day. Its open tasks show the new date. Prayer sessions on the rota keep their own dates. */
+export function moveProgramme(prog, tasks, start) {
+  const days = daysBetween(prog.start, start);
+  const end = addDays(prog.end || prog.start, days);
+  replaceDoc(P.prog(prog.id), { start, end, year: +start.slice(0, 4), ...datedParts(prog, days), updatedAt: Date.now() });
+  updateEventTasks(tasks, { programmeDate: start });
+}
+/** Tasks carry their event's name and date, for the lists and messages. Finished ones are left as they were. */
+export function updateEventTasks(tasks, data) {
+  tasks.filter((t) => t.status !== 'done').forEach((t) => saveTask(t.id, data));
+}
+
 /** Copy a programme (or a whole year's plan) into a new date, resetting everything that happened. */
 export function duplicateProgramme(settings, prog, priv, shiftDays = 0, overrides = {}) {
   const id = uid();
@@ -131,11 +153,10 @@ export function duplicateProgramme(settings, prog, priv, shiftDays = 0, override
   delete main.id; delete main._path;
   /* what belongs to a date moves with the dates; what happened on the day stays behind */
   delete main.board; delete main.covers;
-  const moved = (byDate) => Object.fromEntries(Object.entries(byDate || {}).map(([d, v]) => [addDays(d, shiftDays), v]));
-  main.leaders = moved(prog.leaders);
-  main.dayTitles = moved(prog.dayTitles);
-  main.dayInfo = Object.fromEntries(Object.entries(moved(prog.dayInfo)).map(([d, v]) => [d, { questions: (v && v.questions) || '' }]));
-  main.specialDays = (prog.specialDays || []).map((x) => ({ ...x, id: uid(), date: x.date ? addDays(x.date, shiftDays) : '' }));
+  const { leaders, dayTitles, dayInfo, specialDays } = datedParts(prog, shiftDays);
+  Object.assign(main, { leaders, dayTitles });
+  main.dayInfo = Object.fromEntries(Object.entries(dayInfo).map(([d, v]) => [d, { questions: (v && v.questions) || '' }]));
+  main.specialDays = specialDays.map((x) => ({ ...x, id: uid() }));
   main.published = isPublished(main.status);
   const checklist = (priv && priv.checklist && priv.checklist.length ? priv.checklist : buildChecklist(type, prog.format)).map((ph) => ({ ...ph, items: ph.items.map(({ taskId, synced, ...i }) => ({ ...i, id: uid(), d: false })) }));
   batch([
@@ -203,10 +224,16 @@ export function taskContact(task, settings, members) {
   return lead ? { name: lead.name || '', phone: lead.phone || '' } : { name: '', phone: '' };
 }
 
+/** A task that belongs to no event is not "for Driven ()": those words are left out. */
+function forTask(text, task) {
+  const noDate = task.programmeDate ? text : text.replace(/\s*\(\{date\}\)/g, '');
+  return task.programmeName ? noDate : noDate.replace(/\s+(for|at|in)\s+\{event\}/gi, '');
+}
+
 export function taskMessage(task, settings, contact) {
   const tpl = (settings.templates || []).find((t) => t.name === 'New task');
   const text = tpl ? tpl.text : 'Hi {name}, you have a new task for {event} ({date}): {task}. Due {due}. {link}';
-  return fillTpl(text, {
+  return fillTpl(forTask(text, task), {
     name: firstName(contact.name) || 'there',
     event: task.programmeName || 'Driven',
     date: task.programmeDate ? fmtDate(task.programmeDate) : '',
@@ -220,7 +247,7 @@ export function taskMessage(task, settings, contact) {
 export function reminderMessage(task, settings, contact) {
   const tpl = (settings.templates || []).find((t) => t.name === 'Reminder');
   const text = tpl ? tpl.text : 'Hi {name}, a gentle reminder for {event}: {task} is due {due}. Is everything on track?';
-  return fillTpl(text, {
+  return fillTpl(forTask(text, task), {
     name: firstName(contact.name) || 'there',
     event: task.programmeName || 'Driven',
     date: task.programmeDate ? fmtDate(task.programmeDate) : '',

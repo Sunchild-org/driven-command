@@ -235,7 +235,9 @@ export function switchChecklist(current, type, format) {
     ...ph,
     items: ph.items.map((it) => {
       const was = old.get(key(it.t));
-      return was ? { ...it, id: was.id, d: !!was.d } : it;
+      if (!was) return it;
+      const linked = was.taskId ? { taskId: was.taskId, ...(was.synced ? { synced: true } : {}) } : {}; // a task made from it stays linked
+      return { ...it, ...linked, id: was.id, d: !!was.d };
     })
   }));
 

@@ -7,6 +7,7 @@ import { firstName, uid, today, num, sum, money, range, fmtDate, fmtShort, diffM
 import { teamName } from './tasks.jsx';
 import { typeName } from './programmes.jsx';
 import { dayLogTiming, planFor, isMulti } from '../lib/plan.js';
+import { parseAmounts } from '../lib/paste.js';
 
 /* ---------------- review ---------------- */
 export function Review({ prog, priv, notes, tasks, readOnly }) {
@@ -259,11 +260,11 @@ function Rows({ title, items, onChange, fields, amountKey, blank, M, paste, comp
   const total = sum(items.map((x) => num(x[amountKey])));
   const add = () => onChange([...items, { id: uid(), ...blank }]);
   const doBulk = () => {
-    const rows = txt.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-      const m = /(.*?)[\s,;:\t-]+([₦$£]?\s?[\d,]+(?:\.\d+)?)\s*$/.exec(l);
-      return m ? { id: uid(), ...blank, [fields[0][0]]: m[1].trim(), [amountKey]: m[2].replace(/[^\d.]/g, '') } : null;
-    }).filter(Boolean);
-    onChange([...items, ...rows]); setTxt(''); setBulk(false); toast(plural(rows.length, 'row') + ' added');
+    const { rows, unread } = parseAmounts(txt);
+    if (rows.length) onChange([...items, ...rows.map((r) => ({ id: uid(), ...blank, [fields[0][0]]: r.name, [amountKey]: r.amount }))]);
+    setTxt(unread.join('\n')); // lines that could not be read stay in the box
+    setBulk(unread.length > 0);
+    toast(plural(rows.length, 'row') + ' added' + (unread.length ? '. ' + plural(unread.length, 'line') + ' left in the box: write a name and one amount.' : ''), unread.length > 0);
   };
   return (
     <div style={compact ? '' : 'margin-top:16px'}>

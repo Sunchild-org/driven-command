@@ -24,6 +24,9 @@ const asText = ({ h, m, ap }) => {
 /** A bare number is only a time when something says so: minutes, am or pm. "3 songs" is not one. */
 const isTime = (match, from) => !!(match[from + 1] || match[from + 2]);
 
+/** "14:00 - 3 songs" is one time and an item that starts with a number. "5pm-7" and "5pm to 7" are two times. */
+const endIsItem = (match) => !isTime(match, 4) && /\s[-–—]|[-–—]\s/.test(match[0].trim());
+
 /** "11-1pm" starts at 11 in the morning; "5-7pm" starts in the evening. */
 function withHalf(start, end) {
   if (start.ap || !end.ap || start.h > 12) return start;
@@ -33,7 +36,7 @@ function withHalf(start, end) {
 
 function findTimes(line) {
   const range = RANGE.exec(line) || RANGE_LAST.exec(line);
-  if (range && (isTime(range, 1) || isTime(range, 4))) {
+  if (range && (isTime(range, 1) || isTime(range, 4)) && !endIsItem(range)) {
     const start = timeOf(range[1], range[2], range[3]), end = timeOf(range[4], range[5], range[6]);
     if (start && end) return { start: withHalf(start, end), end, rest: line.replace(range[0], ' ') };
   }

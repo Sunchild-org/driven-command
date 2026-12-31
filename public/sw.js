@@ -70,7 +70,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const hit = await cache.match(req);
+    const hit = await cache.match(req, { ignoreVary: true }); // the same file, whichever way the page asked for it
     if (hit) return hit;
     try {
       const res = await fetch(req);

@@ -11,6 +11,7 @@ t('both written', one('9am to 10.30am: Setup'), ['09:00', '10:30', 'Setup', ''])
 t('time after the item', one('Opening prayer (10:00am)'), ['10:00', '', 'Opening prayer', '']);
 t('numbered and bulleted', [one('1. 10:00 Opening'), one('• 10:00 – Opening – Ada')], [['10:00', '', 'Opening', ''], ['10:00', '', 'Opening', 'Ada']]);
 t('a number that is not a time', [one('3 songs - Choir'), one('Session 2')], [['', '', '3 songs', 'Choir'], ['', '', 'Session 2', '']]);
+t('an item that starts with a number', [one('14:00 - 3 songs | Choir'), one('5pm – 2 testimonies'), one('5pm-7 Word'), one('5pm to 7: Word')], [['14:00', '', '3 songs', 'Choir'], ['17:00', '', '2 testimonies', ''], ['17:00', '19:00', 'Word', ''], ['17:00', '19:00', 'Word', '']]);
 t('afternoon after midday', parseRunOrder('10:00 A\n12:00 B\n1:40 C\n2:40 D').map((r) => r.time), ['10:00', '12:00', '13:40', '14:40']);
 t('after midnight stays', parseRunOrder('11:00pm A\n12:30am B\n1:00am C').map((r) => r.time), ['23:00', '00:30', '01:00']);
 t('a night in 24-hour time stays', parseRunOrder('22:00 A\n23:30 B\n00:30 C\n01:15 D').map((r) => r.time), ['22:00', '23:30', '00:30', '01:15']);

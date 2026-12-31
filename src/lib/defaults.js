@@ -102,3 +102,19 @@ export const NEWER_TEMPLATES = [
   { name: 'Session reminder', text: 'Hi {name}, a reminder that you are leading {event} on {date}{time}. {task}God bless you.' },
   { name: 'Invite', text: 'Hi {name}, you now have access to Driven Command. Open {link} and sign in with {email}.' }
 ];
+
+/**
+ * Saved settings with the standard list in place of any list that is missing, so no page can fail on a gap.
+ * Single values are left alone: a missing checklistVersion is how the app knows to offer the newer checklists.
+ * Teams are never made up.
+ */
+export function completeSettings(saved) {
+  if (!saved) return saved;
+  const standard = { ...defaultSettings(), teams: [] };
+  const whole = { ...saved };
+  Object.keys(standard).forEach((key) => {
+    if (Array.isArray(standard[key]) && !Array.isArray(saved[key])) whole[key] = standard[key];
+    else if (typeof standard[key] === 'object' && !saved[key]) whole[key] = standard[key];
+  });
+  return whole;
+}

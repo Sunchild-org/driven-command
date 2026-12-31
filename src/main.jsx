@@ -4,6 +4,7 @@ import { initDb } from './lib/db.js';
 import { initAuth } from './lib/auth.js';
 import { DEMO } from './config.js';
 import { App } from './app.jsx';
+import { Safety } from './safety.jsx';
 import { initTheme } from './lib/theme.js';
 
 initTheme();
@@ -22,7 +23,7 @@ initTheme();
   }
   const root = document.getElementById('app');
   root.innerHTML = ''; // the "Loading" words from index.html
-  render(<App />, root);
+  render(<Safety><App /></Safety>, root);
 })();
 
 /* Keep the app's files on the phone so it opens with no signal (see public/sw.js). */

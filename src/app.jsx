@@ -3,7 +3,8 @@ import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { refreshAlerts } from './lib/push.js';
 import { onStatus, onError, getDoc, getFresh, patchDoc } from './lib/db.js';
-import { NEWER_TEMPLATES, NEWER_TYPES } from './lib/defaults.js';
+import { NEWER_TEMPLATES, NEWER_TYPES, completeSettings } from './lib/defaults.js';
+import { Safety } from './safety.jsx';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
 import { pageFor, navFor } from './lib/routes.js';
 import { syncPlan, nextRepeat } from './lib/tasksync.js';
@@ -145,7 +146,8 @@ function PeopleList() {
 }
 
 function Shell({ user, member }) {
-  const [settings, sOk] = useDoc(P.settings);
+  const [saved, sOk] = useDoc(P.settings);
+  const settings = useMemo(() => completeSettings(saved), [saved]); // what every page reads
   const route = useRoute();
   const role = member.role;
   const full = role === 'owner' || role === 'coowner';
@@ -157,27 +159,27 @@ function Shell({ user, member }) {
   const [members] = useCol(full ? 'members' : null);
   // the owner's settings get any standard messages added in newer versions (Session reminder, Invite), so they are always in Library → Messages
   useEffect(() => {
-    if (!isOwner || !settings || !Array.isArray(settings.templates)) return;
-    const seen = settings.templatesSeen || [];
-    const missing = NEWER_TEMPLATES.filter((n) => !seen.includes(n.name) && !settings.templates.some((t) => t.name === n.name));
-    if (missing.length || NEWER_TEMPLATES.some((n) => !seen.includes(n.name))) patchDoc(P.settings, { templates: [...settings.templates, ...missing.map((m) => ({ id: uid(), ...m }))], templatesSeen: [...new Set([...seen, ...NEWER_TEMPLATES.map((n) => n.name)])] });
-  }, [isOwner, settings && settings.templates && settings.templates.length]);
+    if (!isOwner || !saved || !Array.isArray(saved.templates)) return;
+    const seen = saved.templatesSeen || [];
+    const missing = NEWER_TEMPLATES.filter((n) => !seen.includes(n.name) && !saved.templates.some((t) => t.name === n.name));
+    if (missing.length || NEWER_TEMPLATES.some((n) => !seen.includes(n.name))) patchDoc(P.settings, { templates: [...saved.templates, ...missing.map((m) => ({ id: uid(), ...m }))], templatesSeen: [...new Set([...seen, ...NEWER_TEMPLATES.map((n) => n.name)])] });
+  }, [isOwner, saved && saved.templates && saved.templates.length]);
   // and the event types added later (Quick event)
   useEffect(() => {
-    if (!isOwner || !settings || !Array.isArray(settings.types)) return;
-    const seen = settings.typesSeen || [];
-    const missing = NEWER_TYPES().filter((n) => !seen.includes(n.id) && !settings.types.some((t) => t.id === n.id));
-    if (missing.length || NEWER_TYPES().some((n) => !seen.includes(n.id))) patchDoc(P.settings, { types: [...settings.types, ...missing], typesSeen: [...new Set([...seen, ...NEWER_TYPES().map((n) => n.id)])] });
-  }, [isOwner, settings && settings.types && settings.types.length]);
+    if (!isOwner || !saved || !Array.isArray(saved.types)) return;
+    const seen = saved.typesSeen || [];
+    const missing = NEWER_TYPES().filter((n) => !seen.includes(n.id) && !saved.types.some((t) => t.id === n.id));
+    if (missing.length || NEWER_TYPES().some((n) => !seen.includes(n.id))) patchDoc(P.settings, { types: [...saved.types, ...missing], typesSeen: [...new Set([...seen, ...NEWER_TYPES().map((n) => n.id)])] });
+  }, [isOwner, saved && saved.types && saved.types.length]);
   /* A Teams contact with no Gmail would be a second person to the robot, and neither gets alerts: fill it in from People. */
   useEffect(() => {
-    if (!isOwner || !settings || !Array.isArray(settings.teams) || !members) return;
+    if (!isOwner || !saved || !Array.isArray(saved.teams) || !members) return;
     const h = setTimeout(() => {
-      const teams = withGmails(settings.teams, members);
+      const teams = withGmails(saved.teams, members);
       if (teams) patchDoc(P.settings, { teams });
     }, 5000); // not while a person is being added or removed
     return () => clearTimeout(h);
-  }, [isOwner, settings && settings.teams, members]);
+  }, [isOwner, saved && saved.teams, members]);
   /* the owner's phone ticks the checklist item / marks the fix in place when a task made from it is finished (last 30 days) */
   const cut30 = Math.floor((Date.now() - 30 * 864e5) / 864e5) * 864e5;
   const [recentT] = useCol(full ? 'tasks' : null, [['updatedAt', '>=', cut30]]);
@@ -297,7 +299,11 @@ function Shell({ user, member }) {
         <button class="av" aria-label="Account" onClick={() => go('account')}>{user.photo ? <img src={user.photo} alt="" referrerpolicy="no-referrer" /> : initials(ctx.name)}</button>
       </div></header>
       <PeopleList />
-      <main><SessionNotice compact={page !== 'today'} /><CoverNotice /><div key={day}>{view}</div></main>
+      <main>
+        <Safety quiet page={path}><SessionNotice compact={page !== 'today'} /></Safety>
+        <Safety quiet page={path}><CoverNotice /></Safety>
+        <Safety page={path}><div key={day}>{view}</div></Safety>
+      </main>
       <nav class="nav noprint" aria-label="Main"><div class="in">
         {nav.map(([k, l, ic]) => (
           <a href={'#/' + k} class={navKey === k ? 'on' : ''} aria-current={navKey === k ? 'page' : undefined}>

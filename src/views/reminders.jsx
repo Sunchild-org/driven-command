@@ -320,7 +320,8 @@ export function OwnerReminders({ part = 'all' }) {
   );
 }
 
-/** One calendar file with all of a person's coming sessions. Its alarms (1 hour and 10 minutes before) ring even with data off, so it backs up the phone alerts. */
+/** One calendar file with all of a person's coming sessions. It asks for alarms 1 hour and 10 minutes before, but some calendar apps
+ * drop alarms from a file, so the card tells people to check. The Alerts page has the steps (CALENDAR_STEPS). */
 export function CalendarButton({ always = false }) {
   const { names, email, everyone } = useApp();
   const { progs, prayers } = useWorld();
@@ -340,7 +341,7 @@ export function CalendarButton({ always = false }) {
   return (
     <div class="card calcard">
       <span class="ic"><Icon n="bell" /></span>
-      <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Its alarms ring even with data off. Plan changed? Tap again.</div></span>
+      <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Then open one there and check it shows a reminder: that is what rings without data. {!always && <a class="lnk" href="#/alerts">See how</a>}{always && 'Plan changed? Tap again.'}</div></span>
       <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>
   );

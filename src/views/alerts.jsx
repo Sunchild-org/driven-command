@@ -211,10 +211,20 @@ function TestAlert({ busy, reset, fix }) {
   );
 }
 
+/* Google rings each person by their own calendar settings, so nothing the app or the robot sends can switch this on for them. */
+const CALENDAR_STEPS = [
+  'Open Google Calendar, then its menu, then Settings.',
+  'Under your Gmail, tap Events. Add a notification 1 hour before and another 10 minutes before.',
+  "In your phone's settings, allow notifications for Google Calendar.",
+  'Open one coming session in the calendar. If it shows no reminder, add one there.'
+];
+const OWNER_CALENDAR_STEP = 'If you also see a calendar called Driven sessions, do the same for it.';
+
 /** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
 export function AlertsPage({ q = {} }) {
   const a = useAlerts();
   const iphone = isIphone();
+  const { full } = useApp();
 
   return (
     <div>
@@ -239,7 +249,12 @@ export function AlertsPage({ q = {} }) {
         {card(<><div class="small mute">Some phones, especially Tecno, Infinix and Xiaomi, stop alerts to save battery. Do these once:</div><Steps list={ANDROID_TIPS} /></>)}
       </>)}
 
-      <div style="margin-top:16px"><CalendarButton always /></div>
+      <Sec title="Alerts without data" />
+      {card(<>
+        <div class="small mute">Driven Command alerts need internet. Your phone's calendar can ring without it, once your sessions are in it and reminders are on. In Google Calendar, do this once:</div>
+        <Steps list={full ? [...CALENDAR_STEPS.slice(0, 2), OWNER_CALENDAR_STEP, ...CALENDAR_STEPS.slice(2)] : CALENDAR_STEPS} />
+      </>)}
+      <div style="margin-top:12px"><CalendarButton always /></div>
 
       <InstallHint />
     </div>

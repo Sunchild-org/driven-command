@@ -155,10 +155,6 @@ export function ProgrammeDetail({ id, q }) {
   const props = { prog: p, priv: pv, tasks, notes, readOnly: !full };
   return (
     <div>
-      <div class="row noprint" style="margin-bottom:10px">
-        <a class="lnk" href="#/programmes">← Events</a><span class="sp" />
-        <YearBadge s={prog.status} />
-      </div>
       <Hero prog={p} priv={pv} onLive={full && !(stage === 'during' && tab === 'live') ? () => nav('during', 'live') : null} />
       <div class="stickyhead noprint">
         <Seg className="stage" value={stage} onChange={(s) => nav(s)} options={[['before', 'Before'], ['during', 'During'], ['after', 'After']]} />
@@ -198,7 +194,10 @@ function Hero({ prog, priv, onLive }) {
   const cp = full ? checkpoint(prog, priv) : null;
   return (
     <div class={'hero' + (on ? ' on' : '')}>
-      <div class="kick">{[typeName(settings, prog.typeId) || 'Event', prog.format].filter(Boolean).join(' · ')}</div>
+      <div class="row">
+        <div class="kick grow">{[typeName(settings, prog.typeId) || 'Event', prog.format].filter(Boolean).join(' · ')}</div>
+        <span class="noprint"><YearBadge s={prog.status} /></span>
+      </div>
       <h1>{prog.name || 'Untitled event'}</h1>
       <div class="dates">{range(prog) || 'Dates not set'}{prog.theme ? ' · ' + prog.theme : ''}</div>
       <div class="hero-row">

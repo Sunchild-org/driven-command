@@ -10,7 +10,7 @@ export function More() {
   const { full, leader, isOwner, settings } = useApp();
   const items = [
     ...(full || leader ? [['overview', 'Overview', full ? 'Progress and reports, the way ' + roleName('leadership', settings) + ' sees them' : 'Progress and reports, read only', 'chart']] : []),
-    ['alerts', 'Alerts', 'Phone alerts, a test, and the calendar backup', 'bell'],
+    ['alerts', 'Alerts', 'Phone alerts, a test, and calendar reminders', 'bell'],
     ['teams', 'Teams', 'Directory, structure and decision rights', 'team'],
     ['library', 'Library', 'Lessons learned, how we run, message templates', 'lib'],
     ...(isOwner ? [['settings', 'Settings', 'Teams, event types, people and access, backups', 'gear']] : []),
@@ -48,8 +48,7 @@ export function Account() {
   const teams = (member.teamIds || []).map((id) => (settings.teams.find((t) => t.id === id) || {}).name).filter(Boolean);
   return (
     <div>
-      <a class="lnk" href="#/more">← More</a>
-      <h1 style="margin-top:6px">{member.name || user.displayName}</h1>
+      <h1>{member.name || user.displayName}</h1>
       <div class="card" style="margin-top:12px">
         <dl class="kv">
           <dt>Email</dt><dd>{user.email}</dd>

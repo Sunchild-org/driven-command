@@ -3,8 +3,8 @@ import { useApp, Icon, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
 import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, download, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
-import { sessionsFrom, endOf, coverOpensAt, coverTime } from '../lib/sessions.js';
+import { today, addDays, hm, span, openWA, lower, fmtDay, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
+import { sessionsFrom, coverOpensAt, coverTime } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { repairIfNeeded } from '../lib/push.js';
 
@@ -316,33 +316,6 @@ export function OwnerReminders({ part = 'all' }) {
       {top && cant.length > 0 && <><h2 style="color:var(--bad)">Can't make it ({cant.length})</h2><div class="list">{cant.map((s) => row(s, 'cant'))}</div></>}
       {top && unsent.length > 0 && <><h2>Reminders to send ({unsent.length})</h2><p class="small mute" style="margin:-6px 0 8px">These people do not have phone alerts on, so a WhatsApp reminder is still needed.</p><div class="list">{few(unsent).map((s) => row(s))}</div>{more(unsent)}</>}
       {later && notReadyOnly.length > 0 && <><h2>Not confirmed yet ({notReadyOnly.length})</h2><p class="small mute" style="margin:-6px 0 8px">Sessions in the next 12 hours where the person has not tapped "I'm ready".</p><div class="list">{few(notReadyOnly).map((s) => row(s))}</div>{more(notReadyOnly)}</>}
-    </div>
-  );
-}
-
-/** One calendar file with all of a person's coming sessions. It asks for alarms 1 hour and 10 minutes before, but some calendar apps
- * drop alarms from a file, so the card tells people to check. The Alerts page has the steps (CALENDAR_STEPS). */
-export function CalendarButton({ always = false }) {
-  const { names, email, everyone } = useApp();
-  const { progs, prayers } = useWorld();
-  const mine = sessionsFrom(progs, prayers, DAYS_AHEAD).filter((s) => isMySession(s, email, names, everyone) && s.at > Date.now());
-  if (!mine.length) return always ? <div class="note">No sessions for you in the next 14 days. When you have some, you can add them to your phone calendar here.</div> : null;
-  const f = (d) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '00';
-  const esc = (x) => String(x).replace(/[\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
-  const alarm = (m, t) => 'BEGIN:VALARM\r\nTRIGGER:-PT' + m + 'M\r\nACTION:DISPLAY\r\nDESCRIPTION:' + esc(t) + '\r\nEND:VALARM\r\n';
-  const make = () => {
-    const ev = mine.map((s) => {
-      const end = endOf(s);
-      return 'BEGIN:VEVENT\r\nUID:' + s.key.replace(/[^\w|-]/g, '') + '@driven-command\r\nDTSTAMP:' + f(new Date()) + '\r\nDTSTART:' + f(s.at) + '\r\nDTEND:' + f(end) + '\r\nSUMMARY:' + esc((s.isHost ? 'You host: ' : 'You lead: ') + s.event) + '\r\nDESCRIPTION:' + esc('Planned in Driven Command. Times can change, so check the app.') + '\r\n' + alarm(60, 'You ' + roleWord(s) + ' ' + s.event + ' in 1 hour') + alarm(10, 'You ' + roleWord(s) + ' ' + s.event + ' in 10 minutes') + 'END:VEVENT\r\n';
-    }).join('');
-    download('my-sessions.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Driven Command//EN\r\nCALSCALE:GREGORIAN\r\n' + ev + 'END:VCALENDAR\r\n');
-    toast('Open the file to add ' + mine.length + ' session' + (mine.length > 1 ? 's' : '') + ' to your calendar.');
-  };
-  return (
-    <div class="card calcard">
-      <span class="ic"><Icon n="bell" /></span>
-      <span class="grow"><b>Calendar backup</b><div class="small mute">Puts your {mine.length} session{mine.length > 1 ? 's' : ''} in your phone calendar. Then open one there and check it shows a reminder: that is what rings without data. {!always && <a class="lnk" href="#/alerts">See how</a>}{always && 'Plan changed? Tap again.'}</div></span>
-      <button class="btn sm pri" onClick={make}>Add to calendar</button>
     </div>
   );
 }

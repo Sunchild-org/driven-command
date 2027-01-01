@@ -1,4 +1,4 @@
-"""The owner leads a session too: More → Alerts shows the Calendar backup card and a Yours section; the file has real end times."""
+"""The owner leads a session too: More → Alerts explains how sessions reach Google Calendar, with no button that adds them twice."""
 import asyncio, datetime, json
 from playwright.async_api import async_playwright
 D=datetime.date.today().isoformat()
@@ -17,15 +17,10 @@ async def main():
             await pg.goto('http://localhost:4173/?demo#/'); await pg.reload(); await pg.wait_for_timeout(1500)
             if role=='owner':
                 await pg.goto('http://localhost:4173/?demo#/alerts'); await pg.wait_for_timeout(800)
-                ok=await pg.get_by_text('Calendar backup').count()==1
-                print(('PASS' if ok else 'FAIL')+' owner sees Calendar backup on the Alerts page'); bad+=not ok
-                async with pg.expect_download() as d:
-                    await pg.get_by_role('button',name='Add to calendar').click()
-                dl=await d.value; path=await dl.path(); txt=open(path).read()
-                import re
-                m=re.search(r'DTSTART:(\d{8}T\d{6}).*?DTEND:(\d{8}T\d{6})',txt,re.S)
-                ok=bool(m)
-                print(('PASS' if ok else 'FAIL')+' calendar file has a session', m.groups() if m else '');bad+=not ok
+                ok=await pg.get_by_text('added to your Google Calendar by themselves').count()==1
+                print(('PASS' if ok else 'FAIL')+' the Alerts page says how sessions reach the calendar'); bad+=not ok
+                ok=await pg.get_by_role('button',name='Add to calendar').count()==0
+                print(('PASS' if ok else 'FAIL')+' there is no button that would add them twice'); bad+=not ok
             ok=not errs
             print(('PASS' if ok else 'FAIL')+' no page errors for '+role, errs[:1]); bad+=not ok
         await b.close()

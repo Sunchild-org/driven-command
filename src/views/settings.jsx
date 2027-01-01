@@ -37,8 +37,7 @@ export function Settings({ section }) {
   const V = { general: General, people: People, teams: TeamsEdit, structure: StructureEdit, types: TypesEdit, lists: Lists, data: Data }[sec[0]];
   return (
     <div>
-      <a class="lnk" href="#/settings">← Settings</a>
-      <h1 style="margin-top:6px">{sec[1]}</h1>
+      <h1>{sec[1]}</h1>
       <p class="mute small" style="margin:0 0 14px">{sec[2]}</p>
       <V />
     </div>

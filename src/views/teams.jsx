@@ -14,7 +14,7 @@ export function Teams() {
   const list = settings.teams.filter((x) => !q || lower(x.name + ' ' + teamPeople(x).map((p) => p.name).join(' ')).includes(lower(q)));
   return (
     <div>
-      <div class="row"><h1 class="grow">Teams</h1>{isOwner && <a class="btn sm" href="#/settings/teams">Edit</a>}</div>
+      <div class="row" style="margin-bottom:10px"><h1 class="grow">Teams</h1>{isOwner && <a class="btn sm" href="#/settings/teams">Edit</a>}</div>
       <Seg value={tab} onChange={setTab} options={[['teams', 'Directory'], ['structure', 'Structure'], ...(full || leader ? [['rights', 'Decisions']] : [])]} />
       {tab === 'teams' && (<>
         <div style="margin:10px 0"><input placeholder="Search teams or people" value={q} onInput={(e) => setQ(e.target.value)} /></div>
@@ -97,8 +97,7 @@ export function TeamDetail({ id }) {
   ) : null);
   return (
     <div>
-      <a class="lnk" href="#/teams">← Teams</a>
-      <h1 style="margin-top:6px">{tm.name}</h1>
+      <h1>{tm.name}</h1>
       {tm.group && <div class="mute small">{tm.group}</div>}
       <Sec title="People" />
       <div class="list">

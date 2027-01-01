@@ -217,8 +217,7 @@ export function DirectorEvent({ prog: progIn }) {
   const running = runningNow(prog, null) && todayItems(prog, { live: board }, liveDate(prog, null)).items.length > 0;
   return (
     <div>
-      <a class="lnk" href="#/programmes">← Events</a>
-      <h1 style="margin-top:6px">{prog.name}</h1>
+      <h1>{prog.name}</h1>
       <div class="mute small">{range(prog)} · {typeName(settings, prog.typeId)} · {prog.format}</div>
       {running && <div style="margin-top:14px"><Live prog={prog} priv={{ live: board, days: [] }} readOnly me={names} /></div>}
       <div class="card" style="margin-top:14px">

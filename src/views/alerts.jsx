@@ -8,7 +8,6 @@ import { useApp, Icon, Sec, toast } from '../ui.jsx';
 import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
 import { alertState, refreshAlerts, isInstalled, turnOnAlerts, turnOffAlerts, requestTest, resetAlerts, needsTap, lastAlertAt, testResult, TEST_WAIT, isIphone } from '../lib/push.js';
 import { sessionsFrom } from '../lib/sessions.js';
-import { CalendarButton } from './reminders.jsx';
 import { DEMO } from '../config.js';
 import { personFor, whoFits } from '../lib/people.js';
 import { firstName, lower, openWA, appUrl, fmtShort, iso } from '../lib/util.js';
@@ -215,19 +214,17 @@ function TestAlert({ busy, reset, fix }) {
 const CALENDAR_STEPS = [
   'Open Google Calendar, then its menu, then Settings.',
   'Under your Gmail, tap Events. Add a notification 1 hour before and another 10 minutes before.',
-  "In your phone's settings, allow notifications for Google Calendar.",
-  'Open one coming session in the calendar. If it shows no reminder, add one there.'
+  "In your phone's settings, allow notifications for Google Calendar."
 ];
 
-/** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
+/** The Alerts page (More → Alerts): test, phone settings, calendar reminders and the home screen icon. */
 export function AlertsPage({ q = {} }) {
   const a = useAlerts();
   const iphone = isIphone();
 
   return (
     <div>
-      <a class="lnk" href="#/more">← More</a>
-      <h1 style="margin-top:6px">Alerts</h1>
+      <h1>Alerts</h1>
       <p class="small mute" style="margin:0 0 10px">Driven Command alerts you about your sessions, tasks, events and changes, even with the app closed.</p>
 
       {a.state === 'demo' && <div class="note">Alerts are not available in demo mode.</div>}
@@ -249,10 +246,10 @@ export function AlertsPage({ q = {} }) {
 
       <Sec title="Alerts without data" />
       {card(<>
-        <div class="small mute">Driven Command alerts need internet. Your phone's calendar can ring without it, once your sessions are in it and reminders are on. In Google Calendar, do this once:</div>
+        <div class="small mute">Driven Command alerts need internet. Google Calendar can remind you without it. Do this once:</div>
         <Steps list={CALENDAR_STEPS} />
+        <div class="small" style="margin-top:10px">Your sessions are added to your Google Calendar by themselves, about 12 hours before they start. On the day, open yours, tap Yes and check that it shows a reminder. If not, add one there.</div>
       </>)}
-      <div style="margin-top:12px"><CalendarButton always /></div>
 
       <InstallHint />
     </div>

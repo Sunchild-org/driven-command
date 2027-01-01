@@ -172,7 +172,7 @@ async def layout(b):
         chk(f'offline at {w}: nothing runs off the side', await pg.evaluate('document.documentElement.scrollWidth') <= w, await pg.evaluate('document.documentElement.scrollWidth'))
         if w == 360: await shot(pg, 'offline')
     await pg.context.set_offline(False)
-    await as_(pg, 'ada', '/alerts'); await pg.locator('.calcard').scroll_into_view_if_needed(); await shot(pg, 'calendar')
+    await as_(pg, 'ada', '/alerts'); await pg.get_by_text('Alerts without data').scroll_into_view_if_needed(); await shot(pg, 'calendar')
     await as_(pg, 'owner', '/rhythms?d=' + (T + datetime.timedelta(days=1)).isoformat()); await shot(pg, 'day')
     chk('layout: no page errors', not pg.errs, pg.errs)
 

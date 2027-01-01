@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
 import { refreshAlerts } from './lib/push.js';
@@ -6,7 +6,7 @@ import { onStatus, onError, getDoc, getFresh, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES, completeSettings } from './lib/defaults.js';
 import { Safety } from './safety.jsx';
 import { useDoc, useCol, useDocs, useRoute, go } from './lib/hooks.js';
-import { pageFor, navFor } from './lib/routes.js';
+import { pageFor, navFor, nextTrail, backFrom } from './lib/routes.js';
 import { syncPlan, nextRepeat } from './lib/tasksync.js';
 import { P, claimOwnership, savePriv } from './lib/model.js';
 import { batch } from './lib/db.js';
@@ -149,6 +149,7 @@ function Shell({ user, member }) {
   const [saved, sOk] = useDoc(P.settings);
   const settings = useMemo(() => completeSettings(saved), [saved]); // what every page reads
   const route = useRoute();
+  const trail = useRef([]);
   const role = member.role;
   const full = role === 'owner' || role === 'coowner';
   const isOwner = role === 'owner'; // a co-owner runs events and prayer; people, settings and deleting are the owner's
@@ -286,6 +287,8 @@ function Shell({ user, member }) {
 
   const nav = NAV[full ? 'full' : director ? 'director' : 'leadership'];
   const navKey = navFor(page);
+  trail.current = nextTrail(trail.current, { page, inner: a || '', href: location.hash || '#/' });
+  const back = backFrom(trail.current, full ? 'Today' : 'Home');
   const syncState = !st.online ? 'off' : st.pending ? 'busy' : 'on';
   const syncText = !st.online ? (st.pending ? 'Offline · saved' : 'Offline') : st.pending ? 'Saving…' : 'Synced';
 
@@ -300,6 +303,7 @@ function Shell({ user, member }) {
       </div></header>
       <PeopleList />
       <main>
+        {back && <a class="back noprint" href={back.href}><Icon n="chev" />{back.label}</a>}
         <Safety quiet page={path}><SessionNotice compact={page !== 'today'} /></Safety>
         <Safety quiet page={path}><CoverNotice /></Safety>
         <Safety page={path}><div key={day}>{view}</div></Safety>

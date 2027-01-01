@@ -465,6 +465,25 @@ body.scroll-down .fab { transform: translateY(140%); opacity: 0; pointer-events:
 .lnk { border: 0; background: none; color: var(--gold-ink); font-weight: 600; font-size: 0.88rem; cursor: pointer; padding: 6px 0; text-decoration: none; }
 .lnk.mute { color: var(--mute); font-weight: 500; }
 
+/* the one back button, top left on every page that is not in the bottom bar */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin: -12px 0 2px -6px;
+  padding: 0 12px 0 0;
+  color: var(--gold-ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.back svg {
+  width: 20px;
+  height: 20px;
+  transform: rotate(180deg);
+}
+
 /* ---------- forms ---------- */
 label.f { display: block; font-size: 0.8rem; color: var(--mute); font-weight: 500; margin: 0 0 12px; }
 label.f > input, label.f > select, label.f > textarea, label.f > .ctl { margin-top: 5px; }
@@ -907,23 +926,6 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .phones .state {
   font-size: 0.8rem;
   font-weight: 600;
-}
-
-/* the calendar backup: words first, the button under them on a phone */
-.calcard {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-  margin: 12px 0;
-  padding: 12px 14px;
-}
-.calcard .ic {
-  color: var(--gold-ink);
-}
-.calcard .btn {
-  grid-column: 2;
-  justify-self: start;
-  margin-top: 6px;
 }
 
 /* for a moment after a sheet closes, see holdPage in ui.jsx */

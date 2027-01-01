@@ -1,4 +1,5 @@
-import { parseByDate, planRota, moveLeads, onWeekdays, sharedTimes } from '../src/lib/rota.js';
+import { parseByDate, planRota, moveLeads, onWeekdays, sharedTimes, sessionsByTime, OWN_TIMES } from '../src/lib/rota.js';
+import { readFileSync } from 'node:fs';
 import { andList } from '../src/lib/util.js';
 let bad = 0;
 const t = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) bad++; };
@@ -76,9 +77,27 @@ is('past midnight', slots({ start: '22:00', end: '00:00', leads: [{ start: '22:0
 
 /* ---- people who share a time are shown together ---- */
 const together = (text) => sharedTimes(jan(text).rows[0].leads).map((x) => x.start + ' ' + andList(x.leads.map((l) => l.name))).join(' | ');
-is('two at the same time are one line', together('1 Jan 5pm-6pm Oyin and Omoh, 6pm-7pm Rere and Nifemi'), '17:00 Oyin and Omoh | 18:00 Rere and Nifemi');
-is('four at the same time are one line', together('1 Jan 9pm-11pm Tolu, Tofunmi, Feranmi and Setman'), '21:00 Tolu, Tofunmi, Feranmi and Setman');
+is('two at the same time are one line', together('1 Jan 5pm-6pm Tayo and Paul, 6pm-7pm Wale and Obed'), '17:00 Tayo and Paul | 18:00 Wale and Obed');
+is('four at the same time are one line', together('1 Jan 9pm-11pm Clara, Bisi, Frank and Setman'), '21:00 Clara, Bisi, Frank and Setman');
 is('same start, different end stay apart', sharedTimes([{ name: 'A', start: '17:00', end: '18:00' }, { name: 'B', start: '17:00', end: '19:00' }]).length + '', '2');
 is('leads with no time stay apart', sharedTimes([{ name: 'A' }, { name: 'B' }]).length + '', '2');
 is('no leads', sharedTimes(undefined).length + '', '0');
+
+/* ---- a month with different times each day ---- */
+const own = (text) => parseByDate(text, '2027-01-01', '2027-01-31', OWN_TIMES);
+const cut = (text) => sessionsByTime(own(text).rows).map((s) => s.date.slice(8) + ' ' + s.start + '-' + s.end + (s.title ? ' [' + s.title + ']' : '') + ' ' + s.leads.map((l) => l.name).join('+')).join(' | ');
+is('a break starts a new session', cut('5 Jan 6am-8am Ada, 4pm-5pm Ben, 5pm-6pm Chidi'), '05 06:00-08:00 Ada | 05 16:00-18:00 Ben+Chidi');
+is('blocks in any order', cut('5 Jan 9pm-11pm Ada, 6am-8am Ben'), '05 06:00-08:00 Ben | 05 21:00-23:00 Ada');
+is('an hour that fills the break joins both sides', cut('5 Jan 5pm-6pm Ada, 7pm-8pm Ben, 6pm-7pm Chidi'), '05 17:00-20:00 Ada+Chidi+Ben');
+is('past midnight stays with its evening', cut('5 Jan 10pm-12am Ada, 12am-1am Ben'), '05 22:00-01:00 Ada+Ben');
+is('midnight at the start of the day is its own', cut('5 Jan 12am-1am Ben, 10pm-12am Ada'), '05 00:00-01:00 Ben | 05 22:00-00:00 Ada');
+is('uneven slots', cut('26 Jan 8pm-8:40pm Ada and Ben, 8:40pm-9:40pm Chidi, 10:40pm-11pm Dayo'), '26 20:00-21:40 Ada+Ben+Chidi | 26 22:40-23:00 Dayo');
+is('a named session', cut('14 Jan 6am-8am Ada, 4pm-6pm Recharge Session: Ben, Chidi and Dayo, 9pm-11pm Efe'), '14 06:00-08:00 Ada | 14 16:00-18:00 [Recharge Session] Ben+Chidi+Dayo | 14 21:00-23:00 Efe');
+t('a time with no end is reported, not stretched', own('18 Jan 7am Ada, 10am Ben').unread.length === 1);
+t('a name with no time is reported', own('18 Jan 7am-8am Ada\n19 Jan Ben').unread.length === 1);
+t('"5-7" without am or pm is reported', own('18 Jan 5-7 Ada').unread.length === 1);
+const key = (s) => [s.date, s.start, s.end, s.title || '', s.leads.map((l) => l.name + l.start + l.end)].join('|');
+const month = own(readFileSync(new URL('./january-schedule.txt', import.meta.url), 'utf8'));
+const wanted = JSON.parse(readFileSync(new URL('./january-schedule.json', import.meta.url), 'utf8'));
+is('January 2027, all of it', sessionsByTime(month.rows).map(key).join('\n') + month.unread.length, wanted.map(key).join('\n') + '0');
 process.exit(bad);

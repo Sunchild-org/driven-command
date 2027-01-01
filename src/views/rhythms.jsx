@@ -7,7 +7,7 @@ import { today, addDays, fmtDay, fmtShort, span, andList, hm, uid, clean, lower,
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { PersonText } from './person.jsx';
-import { parseByDate, parseList, planRota, moveLeads, onWeekdays, sharedTimes } from '../lib/rota.js';
+import { parseByDate, parseList, planRota, moveLeads, onWeekdays, sharedTimes, sessionsByTime, OWN_TIMES } from '../lib/rota.js';
 
 /** The people leading one slot: "Ada and Ben (you)". Anyone who marked the date as unavailable carries a badge. */
 function LeadNames({ leads, date, unav, isMine }) {
@@ -63,6 +63,7 @@ export function Rhythms({ q }) {
         <div class="row"><b class="grow">{s.title || 'Prayer'} · {span(s.start, s.end)}</b>
           {canOpen && !clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
         <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
+        {clean(s.note) && <div class="small">Note: {s.note}</div>}
         {(s.leads || []).length ? (
           <div style="margin-top:6px">{sharedTimes(s.leads).map((x) => (
             <div class="small">
@@ -286,6 +287,7 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
             </button>
             {clean(s.host) && <div class="tl-role"><span>Host</span>{s.host}</div>}
             {s.moderator && <div class="tl-role"><span>Moderator</span>{s.moderator}</div>}
+            {clean(s.note) && <div class="tl-role"><span>Note</span>{s.note}</div>}
             <div class="tl">
               {timelineItems(s, leads, manage ? gp : []).map((it) => it.gap ? (
                 <div class="tl-item gap">
@@ -522,7 +524,7 @@ function PasteLeads({ within, onClose, onAdd }) {
 }
 
 /** One line for each time, with everyone who shares it: "5:00 pm to 6:00 pm Ada and Ben". */
-const slotTexts = (leads) => sharedTimes(leads).map((x) => (x.start ? span(x.start, x.end) + ' ' : '') + andList(x.leads.map((l) => l.name)));
+const slotTexts = (leads) => sharedTimes(leads).map((x) => (x.start ? span(x.start, x.end) + ' ' : '') + (x.leads[0].title ? x.leads[0].title + ': ' : '') + andList(x.leads.map((l) => l.name)));
 
 /** Pasted lines that could not be read, each with the reason. Nothing is added while one is left. */
 function Unread({ list }) {
@@ -631,29 +633,38 @@ function DatesRead({ byDate }) {
 function PlanSessions({ progs, onClose }) {
   const { settings, everyone } = useApp();
   const t = today();
-  const [f, setF] = useState({ from: t, to: addDays(t, 6), days: [0, 1, 2, 3, 4, 5, 6], start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', host: '', moderator: '', note: '', leads: '', programmeId: '', split: true, mode: '' });
+  const [f, setF] = useState({ from: t, to: addDays(t, 6), days: [0, 1, 2, 3, 4, 5, 6], start: settings.prayer.start, end: settings.prayer.end, title: 'Daily prayer', host: '', moderator: '', note: '', leads: '', programmeId: '', split: true, mode: '', ownTimes: null });
   const [busy, setBusy] = useState(false);
   const up = (v) => setF({ ...f, ...v });
   const [existing, , known] = usePrayers([['date', '>=', f.from], ['date', '<=', f.to]], !!(f.from && f.to), true); // to leave days that already have this session
-  const byDate = parseByDate(f.leads, f.from, f.to, { start: f.start, end: f.end });
+  const inSession = parseByDate(f.leads, f.from, f.to, { start: f.start, end: f.end });
+  /* a month with mornings, evenings and single hours: each date's own times are used when they don't fit Starts and Ends */
+  const asWritten = inSession && parseByDate(f.leads, f.from, f.to, OWN_TIMES);
+  const canOwn = !!asWritten && asWritten.rows.length > 0 && !asWritten.unread.length;
+  const own = canOwn && (f.ownTimes == null ? inSession.unread.length > 0 : f.ownTimes);
+  const byDate = own ? asWritten : inSession;
   const list = byDate ? null : parseList(f.leads, { start: f.start, end: f.end });
   const lines = list ? list.lines : []; // one line is one turn, even when it names two people
   const mode = byDate ? 'date' : f.mode === 'turns' && lines.length > 1 ? 'turns' : 'all';
   const unread = (byDate || list).unread;
   const dates = [];
   for (let d = f.from; d && f.to && d <= f.to && dates.length < 370; d = addDays(d, 1)) if (f.days.includes(parseDate(d).getDay())) dates.push(d);
+  const keyOf = (date, start, title) => [date, start, lower(title)].join('|');
+  const taken = new Set(existing.map((s) => keyOf(s.date, s.start, s.title)));
+  const isTaken = (s) => taken.has(keyOf(s.date, s.start, s.title || f.title));
+  const planned = own ? sessionsByTime(byDate.rows) : [];
   const clash = new Set(existing.filter((s) => s.start === f.start && lower(s.title) === lower(f.title)).map((s) => s.date));
   const fix = unread.length > 0;
-  const rows = planRota({ dates, turns: lines, mode, byDate, existing: clash });
+  const rows = own ? planned.filter((s) => !isTaken(s)) : planRota({ dates, turns: lines, mode, byDate, existing: clash });
   const wrongEnd = rows.some((r) => endsWrong(r.start || f.start, r.end || f.end));
-  const skipped = (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
+  const skipped = own ? [...new Set(planned.filter(isTaken).map((s) => s.date))] : (mode === 'date' ? byDate.rows.map((r) => r.date) : dates).filter((d) => clash.has(d));
   const make = () => {
     setBusy(true); // a second tap must not make a second set
     const made = rows.map((r) => {
       let leads = r.leads.map((l) => ({ id: uid(), ...nameToSave(l.name, everyone), start: l.start, end: l.end }));
       if (leads.length === 1 && !leads[0].start) leads = [{ ...leads[0], start: f.start, end: f.end }];
       const who = (typed) => (clean(typed) ? nameToSave(clean(typed), everyone).name : '');
-      const s = newSession(settings, { date: r.date, start: f.start, end: f.end, title: f.title, host: who(r.host || (list && list.host) || f.host), moderator: who(r.moderator || (list && list.moderator) || f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
+      const s = newSession(settings, { date: r.date, start: r.start || f.start, end: r.end || f.end, title: r.title || f.title, host: who(r.host || (list && list.host) || f.host), moderator: who(r.moderator || (list && list.moderator) || f.moderator), note: clean(f.note), programmeId: f.programmeId, leads });
       if (f.split && leads.length > 1 && leads.every((l) => !l.start)) s.leads = splitEvenly(s);
       return s;
     });
@@ -668,8 +679,8 @@ function PlanSessions({ progs, onClose }) {
       <div class="g2">
         <Text label="From" type="date" value={f.from} onSave={(v) => v && up({ from: v, to: addDays(v, Math.max(0, daysBetween(f.from, f.to) || 0)) })} />
         <Text label="To" type="date" value={f.to} onSave={(v) => up({ to: v })} />
-        <Text label="Starts" type="time" value={f.start} onSave={(v) => v && up({ start: v })} />
-        <Text label="Ends" type="time" value={f.end} onSave={(v) => v && up({ end: v })} />
+        {!own && <Text label="Starts" type="time" value={f.start} onSave={(v) => v && up({ start: v })} />}
+        {!own && <Text label="Ends" type="time" value={f.end} onSave={(v) => v && up({ end: v })} />}
       </div>
       {mode !== 'date' && (<>
         <label class="f">On these days</label>
@@ -682,6 +693,7 @@ function PlanSessions({ progs, onClose }) {
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
         hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
       <Unread list={unread} />
+      {canOwn && <Toggle label="Use the times in the schedule" hint="Each block of time becomes its own session." on={own} onChange={(v) => up({ ownTimes: v })} />}
       {mode === 'date' && <DatesRead byDate={byDate} />}
       {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => slotTexts(l).join(' and ')).join('; ')}<NotUsed titles={list.titles} /></div>}
       {mode !== 'date' && lines.length > 1 && (

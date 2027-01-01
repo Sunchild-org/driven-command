@@ -1,7 +1,7 @@
 /* Prayer rota helpers. Pure (no database), so they can be tested. */
 import { parseDate, toMin, fromMin } from './util.js';
 
-export { parseByDate, parseList } from './schedule.js';
+export { parseByDate, parseList, OWN_TIMES } from './schedule.js';
 
 /**
  * Which leads each date gets when planning a run of sessions. `turns` are the pasted lines, each a list of leads.
@@ -58,6 +58,38 @@ export function moveLeads(session, start, end) {
   const isEmpty = (l) => l.start && l.end && l.start === l.end && newLen < 1440;
   if (!moved.some(isEmpty)) return moved;
   return place((x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen)));
+}
+
+/**
+ * A dated schedule cut into sessions by its own times. Times that follow on are one session; a break starts another:
+ * "6am-8am Ada, 4pm-5pm Ben, 5pm-6pm Chidi" is a session at 6 am and one at 4 pm.
+ * Returns [{ date, start, end, title, host, moderator, leads }], earliest first.
+ */
+export function sessionsByTime(rows) {
+  return rows.flatMap((row) => {
+    let blocks = [];
+    row.leads.forEach(({ title, ...lead }) => {
+      let from = toMin(lead.start), to = toMin(lead.end);
+      if (to <= from) to += 1440;
+      if (from === 0 && blocks.some((b) => b.to === 1440)) { // carries on past midnight
+        from += 1440;
+        to += 1440;
+      }
+      const joins = (b) => from <= b.to && to >= b.from && (b.title || '') === (title || '');
+      const touching = blocks.filter(joins);
+      blocks = blocks.filter((b) => !joins(b));
+      blocks.push({
+        from: Math.min(from, ...touching.map((b) => b.from)),
+        to: Math.max(to, ...touching.map((b) => b.to)),
+        title: title || '',
+        leads: [...touching.flatMap((b) => b.leads), { lead, from }]
+      });
+    });
+    return blocks.sort((a, b) => a.from - b.from).map((b) => ({
+      date: row.date, start: fromMin(b.from), end: fromMin(b.to), title: b.title, host: row.host, moderator: row.moderator,
+      leads: b.leads.sort((x, y) => x.from - y.from).map((x) => x.lead)
+    }));
+  });
 }
 
 /** Leads who have the same time, together: [{ start, end, leads: [..] }], in order. A lead with no time stands alone. */

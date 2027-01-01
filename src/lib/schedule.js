@@ -3,8 +3,13 @@
 
   The rule for everything here: read what is certain, and hand back every line that is not, with the reason.
   Nothing is guessed, because a wrong name or day on the rota is worse than a line that must be corrected.
+
+  `within` is the session the names belong to: { start, end }. For a schedule whose days have different times it is
+  OWN_TIMES instead: every time is taken as written, so each one needs its start, its end, and am or pm.
 */
 import { addDays, clean, lower, parseDate, splitNames, toMin, fromMin } from './util.js';
+
+export const OWN_TIMES = { own: true };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = '(?:jan[uary]{0,6}|feb[ruary]{0,6}|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -120,7 +125,7 @@ function timesIn(text, place, within) {
     const b = mins(m[4], m[5], m[6] || (m[3] && +m[4] >= +m[1] ? m[3] : ''));
     if (!m[3] && m[6] && a > b && b !== 0) a = mins(m[1], m[2], ''); // "11-1pm" starts in the morning
     const start = place(a, !!(m[3] || m[6])), end = place(b, !!(m[3] || m[6]));
-    if (both && (!within || start == null || end == null)) continue; // a bare "5-7" counts only when it fits the session
+    if (both && (!within || within.own || start == null || end == null)) continue; // a bare "5-7" counts only when it fits the session
     found.push({ at: m.index, to: m.index + m[0].length, start, end, range: true });
   }
   for (const m of text.matchAll(re(ONE, 'gi'))) {
@@ -153,6 +158,9 @@ const HOST_LABEL = /^(?:hosts?|hosted by|technical(?: host)?)\s*[:-]\s*/i;
 const MODERATOR_LABEL = /^(?:moderators?|moderated by|anchors?)\s*[:-]\s*/i;
 const TIME_LABEL = /^time\s*[:-]\s*/i;
 const NOTE_LABEL = /^(?:theme|topic|focus|prayer (?:focus|points?|topics?)|scriptures?|bible (?:text|reading)|text|reading|venue|platform|(?:meeting |meet )?link|notes?|nb|reminder)\s*[:-]|https?:\/\/|\bmeet\.google|\bzoom\.us/i;
+
+/* "Recharge Session: Ada and Ben" names the session as well as its leads */
+const SESSION_TITLE = /^\s*(\p{L}[\p{L}\d ]*\b(?:session|meeting|service|prayers?|vigil|watch))\s*:\s*/iu;
 
 /** Cuts "5-7pm Femi 7-9pm Joy" so each piece has one time. */
 function cutByTime(text, place, within) {
@@ -202,17 +210,19 @@ function readLine(line, within) {
       else return { why: 'a time with no name' };
       continue;
     }
+    const titled = within && within.own ? SESSION_TITLE.exec(piece.name) : null;
+    if (titled) piece.name = piece.name.slice(titled[0].length);
     if (hasRemark(piece.name)) return { why: 'only names and times can be read, not remarks' };
     if (piece.time && waiting) return { why: 'two times with no name between them' };
     const names = splitNames(piece.name).map(trimName).filter(Boolean);
     if (!names.length || !names.every(isName)) return { why: 'the name could not be read' };
-    last = { time: piece.time || waiting || (timeFirst && last ? last.time : null), names };
+    last = { time: piece.time || waiting || (timeFirst && last ? last.time : null), names, title: titled ? clean(titled[1]) : !piece.time && last ? last.title : '' };
     waiting = null;
     out.leads.push(last);
   }
   if (waiting && out.leads.length) return { why: 'a time with no name' };
   out.time = waiting;
-  out.leads = out.leads.flatMap(({ time, names }) => names.map((name) => slot(name, time)));
+  out.leads = out.leads.flatMap(({ time, names, title }) => names.map((name) => ({ ...slot(name, time), ...(title ? { title } : {}) })));
   return out;
 }
 const slot = (name, time) => ({ name, start: time ? fromMin(time.start) : '', end: time && time.end != null ? fromMin(time.end) : '' });
@@ -346,7 +356,10 @@ export function parseByDate(text, from, to, within) {
     if (!r.leads.length && refused.has(r.date)) return;
     if (!r.leads.length) refuse(say(r.date), 'no name for this date');
     else if (isMixed(r.leads)) refuse(say(r.date) + ': ' + r.leads.filter((l) => !l.start).map((l) => l.name).join(', '), 'the others that day have a time');
-    fillEnds(r.leads, within);
+    if (within && within.own) {
+      const open = r.leads.filter((l) => !l.start || !l.end);
+      if (open.length) refuse(say(r.date) + ': ' + open.map((l) => l.name).join(', '), 'write when it starts and ends, such as "7am-8am"');
+    } else fillEnds(r.leads, within);
     r.names = r.leads.map((l) => l.name);
   });
   return { rows: list.filter((r) => r.leads.length), unmatched, unread, titles };

@@ -249,6 +249,7 @@ export function AlertsPage({ q = {} }) {
         <div class="small mute">Driven Command alerts need internet. Google Calendar can remind you without it. Do this once:</div>
         <Steps list={CALENDAR_STEPS} />
         <div class="small" style="margin-top:10px">Your sessions are added to your Google Calendar by themselves, about 12 hours before they start. On the day, open yours, tap Yes and check that it shows a reminder. If not, add one there.</div>
+        <div class="small" style="margin-top:8px"><b>Note:</b> some phone settings can stop Google Calendar from reminding you. If your data will be off, set a phone alarm too.</div>
       </>)}
 
       <InstallHint />

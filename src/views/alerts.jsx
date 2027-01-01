@@ -218,13 +218,11 @@ const CALENDAR_STEPS = [
   "In your phone's settings, allow notifications for Google Calendar.",
   'Open one coming session in the calendar. If it shows no reminder, add one there.'
 ];
-const OWNER_CALENDAR_STEP = 'If you also see a calendar called Driven sessions, do the same for it.';
 
 /** The Alerts page (More → Alerts): test, phone settings, calendar backup and the home screen icon. */
 export function AlertsPage({ q = {} }) {
   const a = useAlerts();
   const iphone = isIphone();
-  const { full } = useApp();
 
   return (
     <div>
@@ -252,7 +250,7 @@ export function AlertsPage({ q = {} }) {
       <Sec title="Alerts without data" />
       {card(<>
         <div class="small mute">Driven Command alerts need internet. Your phone's calendar can ring without it, once your sessions are in it and reminders are on. In Google Calendar, do this once:</div>
-        <Steps list={full ? [...CALENDAR_STEPS.slice(0, 2), OWNER_CALENDAR_STEP, ...CALENDAR_STEPS.slice(2)] : CALENDAR_STEPS} />
+        <Steps list={CALENDAR_STEPS} />
       </>)}
       <div style="margin-top:12px"><CalendarButton always /></div>
 

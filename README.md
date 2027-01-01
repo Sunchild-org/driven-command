@@ -39,7 +39,7 @@ All of this is enforced by `firestore.rules`, not just hidden in the screens.
 
 ## Guides
 
-The `docs/` folder holds two PDFs: the full **User Guide** (Part 1 for the Operations Director, Part 2 for directors) and a 5-page **Director Guide** for testers.
+The current guides (Director, Operations, Setman and Technical lead) are PDFs kept in the release zip, not here.
 
 ## Added since the first version
 

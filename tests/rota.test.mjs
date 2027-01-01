@@ -1,4 +1,5 @@
-import { parseByDate, planRota, moveLeads, onWeekdays } from '../src/lib/rota.js';
+import { parseByDate, planRota, moveLeads, onWeekdays, sharedTimes } from '../src/lib/rota.js';
+import { andList } from '../src/lib/util.js';
 let bad = 0;
 const t = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) bad++; };
 const dec = ['Nifemi','Ibironke','Demola','Ella','Ore','Feranmi','Praise','24hrs Prayerthon','Moserere','Feranmi','Fadeyi','Mercy','Nene','Dickson','Lois','Anita','Fadeyi','Jethro','Ayomide Oladeji','Nifemi','Semilore','Ibironke','Demola','Feyishola','Ayomikun','Praise','Nene','Fadeyi','Lois','Ore','Crossover'];
@@ -72,4 +73,12 @@ is('ends later: the last slot is stretched', slots(six, '17:00', '23:30'), '17:0
 is('starts after a whole slot: everyone keeps a share', slots(six, '20:00', '23:00'), '20:00-21:00 21:00-22:00 22:00-23:00');
 is('both ends change: everyone keeps a share', slots(six, '20:00', '22:00'), '20:00-20:40 20:40-21:20 21:20-22:00');
 is('past midnight', slots({ start: '22:00', end: '00:00', leads: [{ start: '22:00', end: '23:00' }, { start: '23:00', end: '00:00' }] }, '22:00', '01:00'), '22:00-23:00 23:00-01:00');
+
+/* ---- people who share a time are shown together ---- */
+const together = (text) => sharedTimes(jan(text).rows[0].leads).map((x) => x.start + ' ' + andList(x.leads.map((l) => l.name))).join(' | ');
+is('two at the same time are one line', together('1 Jan 5pm-6pm Oyin and Omoh, 6pm-7pm Rere and Nifemi'), '17:00 Oyin and Omoh | 18:00 Rere and Nifemi');
+is('four at the same time are one line', together('1 Jan 9pm-11pm Tolu, Tofunmi, Feranmi and Setman'), '21:00 Tolu, Tofunmi, Feranmi and Setman');
+is('same start, different end stay apart', sharedTimes([{ name: 'A', start: '17:00', end: '18:00' }, { name: 'B', start: '17:00', end: '19:00' }]).length + '', '2');
+is('leads with no time stay apart', sharedTimes([{ name: 'A' }, { name: 'B' }]).length + '', '2');
+is('no leads', sharedTimes(undefined).length + '', '0');
 process.exit(bad);

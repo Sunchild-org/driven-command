@@ -4,9 +4,10 @@ import { useCol, usePrayers, useRecentTasks, useDocs, go, homeDays } from '../li
 import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
 import { sessionsFrom, sessionsOn } from '../lib/sessions.js';
 import { personFor } from '../lib/people.js';
+import { sharedTimes } from '../lib/rota.js';
 import { LiveCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
-import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
+import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, andList, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
 import { OwnerReminders, useMySessions, MySessions } from './reminders.jsx';
 import { AlertsCard, AlertHealth, RobotQuiet } from './alerts.jsx';
@@ -88,7 +89,7 @@ export function Today() {
         <a class="card tap" href={'#/rhythms?d=' + s.date} style="text-decoration:none;color:inherit">
           <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}{s.date < t ? ' · since last night' : ''}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
           <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
-          <div class="small">{(s.leads || []).length ? s.leads.map((l) => l.name + (l.start ? ' (' + span(l.start, l.end) + ')' : '')).join(', ') : 'No leads yet'}</div>
+          <div class="small">{sharedTimes(s.leads).map((x) => andList(x.leads.map((l) => l.name)) + (x.start ? ' (' + span(x.start, x.end) + ')' : '')).join(', ') || 'No leads yet'}</div>
         </a>
       ))}
       {(clashes.length > 0 || noHostLater.length > 0 || noLeadsLater.length > 0) && (

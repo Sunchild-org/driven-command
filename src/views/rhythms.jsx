@@ -3,11 +3,22 @@ import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, to
 import { useCol, usePrayers, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
-import { today, addDays, fmtDay, fmtShort, span, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
+import { today, addDays, fmtDay, fmtShort, span, andList, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { PersonText } from './person.jsx';
-import { parseByDate, parseList, planRota, moveLeads, onWeekdays } from '../lib/rota.js';
+import { parseByDate, parseList, planRota, moveLeads, onWeekdays, sharedTimes } from '../lib/rota.js';
+
+/** The people leading one slot: "Ada and Ben (you)". Anyone who marked the date as unavailable carries a badge. */
+function LeadNames({ leads, date, unav, isMine }) {
+  return leads.map((l, i) => (
+    <>
+      {i === 0 ? '' : i === leads.length - 1 ? ' and ' : ', '}
+      <span style={isMine(l) ? 'font-weight:700' : ''}>{l.name || 'Unnamed lead'}{isMine(l) ? ' (you)' : ''}</span>
+      {isUnavailable(l, date, unav) && <span class="badge bad" style="margin-left:6px">Unavailable</span>}
+    </>
+  ));
+}
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -53,8 +64,11 @@ export function Rhythms({ q }) {
           {canOpen && !clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
         <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
         {(s.leads || []).length ? (
-          <div style="margin-top:6px">{s.leads.map((l) => (
-            <div class="small" style={isMine(l) ? 'font-weight:700' : ''}><span class="mute nowrap" style="display:inline-block;min-width:120px">{l.start ? span(l.start, l.end) : ''}</span> {l.name}{isMine(l) ? ' (you)' : ''}{isUnavailable(l, s.date, unav) && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</div>
+          <div style="margin-top:6px">{sharedTimes(s.leads).map((x) => (
+            <div class="small">
+              <span class="mute nowrap" style="display:inline-block;min-width:120px">{x.start ? span(x.start, x.end) : ''}</span>{' '}
+              <LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} />
+            </div>
           ))}</div>
         ) : canOpen ? <div class="small" style="color:var(--bad)">No leads yet</div> : <div class="small mute">Leads not set yet</div>}
         {canOpen && gp.filter((g) => !g.all).map((g) => <div class="small" style="color:var(--bad);font-weight:600">Nobody leading {span(g.start, g.end)}</div>)}
@@ -245,7 +259,7 @@ function timelineItems(session, leads, gaps) {
   const base = toM(session.start) || 0;
   const at = (x) => { let m = toM(x); if (m == null) return base; if (m < base) m += 1440; return m; };
   return [
-    ...leads.map((l) => ({ lead: l, at: at(l.start) })),
+    ...sharedTimes(leads).map((x) => ({ slot: x, at: at(x.start) })),
     ...gaps.map((g) => ({ gap: g, at: at(g.start) }))
   ].sort((a, b) => a.at - b.at);
 }
@@ -279,12 +293,12 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
                   <span class="tl-body"><b>{it.gap.all ? 'No leads yet' : 'Nobody leading'}</b><span class="small"> {it.gap.all ? '' : span(it.gap.start, it.gap.end)}</span></span>
                 </div>
               ) : (() => {
-                const l = it.lead;
-                const un = isUnavailable(l, s.date, unav);
+                const x = it.slot;
+                const isAway = x.leads.some((l) => isUnavailable(l, s.date, unav));
                 return (
-                  <div class={'tl-item' + (isMine(l) ? ' me' : '') + (un ? ' bad' : '')}>
-                    <span class="tl-time">{l.start ? hm(l.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
-                    <span class="tl-body"><b>{l.name || 'Unnamed lead'}{isMine(l) ? ' (you)' : ''}</b>{l.start && l.end && <span class="small mute"> · {span(l.start, l.end)}</span>}{un && <span class="badge bad" style="margin-left:6px">Unavailable</span>}</span>
+                  <div class={'tl-item' + (x.leads.some(isMine) ? ' me' : '') + (isAway ? ' bad' : '')}>
+                    <span class="tl-time">{x.start ? hm(x.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
+                    <span class="tl-body"><b><LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} /></b>{x.start && x.end && <span class="small mute" style="display:block">{span(x.start, x.end)}</span>}</span>
                   </div>
                 );
               })())}
@@ -500,14 +514,15 @@ function PasteLeads({ within, onClose, onAdd }) {
       <p class="small mute">One lead per line, with times if you have them: <b>05:00-05:20 Sis. Joy</b>. Without times, use Split time afterwards.</p>
       <textarea rows="10" value={t} onInput={(e) => setT(e.target.value)} placeholder={'05:00-05:20 Sis. Joy\n05:20-05:40 Bro. Femi\n05:40-06:00 Pastor Ade'} />
       <Unread list={list.unread} />
-      {parsed.length > 0 && <div class="note">{parsed.map((l) => <div class="small">{leadText(l)}</div>)}<NotUsed titles={list.titles} /></div>}
+      {parsed.length > 0 && <div class="note">{slotTexts(parsed).map((line) => <div class="small">{line}</div>)}<NotUsed titles={list.titles} /></div>}
       <UnclearNames names={list.leads.map((l) => l.name)} />
       <button class="btn pri block" style="margin-top:10px" disabled={!parsed.length || list.unread.length > 0} onClick={() => onAdd(parsed)}>Add {parsed.length ? plural(parsed.length, 'lead') : 'leads'}</button>
     </Sheet>
   );
 }
 
-const leadText = (l) => l.name + (l.start ? ' ' + span(l.start, l.end) : '');
+/** One line for each time, with everyone who shares it: "5:00 pm to 6:00 pm Ada and Ben". */
+const slotTexts = (leads) => sharedTimes(leads).map((x) => (x.start ? span(x.start, x.end) + ' ' : '') + andList(x.leads.map((l) => l.name)));
 
 /** Pasted lines that could not be read, each with the reason. Nothing is added while one is left. */
 function Unread({ list }) {
@@ -594,12 +609,17 @@ function DatesRead({ byDate }) {
   const [all, setAll] = useState(false);
   const { rows, unmatched, titles } = byDate;
   const shown = all ? rows : rows.slice(0, 3);
-  const saved = (l) => leadText({ ...l, name: nameToSave(l.name, everyone).name });
+  const slotsOf = (r) => slotTexts(r.leads.map((l) => ({ ...l, name: nameToSave(l.name, everyone).name })));
   const extra = (r) => (r.host ? ' · Host: ' + nameToSave(r.host, everyone).name : '') + (r.moderator ? ' · Moderator: ' + nameToSave(r.moderator, everyone).name : '');
   return (
     <div class="note">
       <b>By date:</b> {plural(rows.length, 'date')} read.
-      {shown.map((r) => <div class="small">{fmtDay(r.date)}: {r.leads.map(saved).join(', ')}{extra(r)}</div>)}
+      {shown.map((r) => (r.leads.some((l) => l.start) ? (
+        <div class="small" style="margin-top:6px">
+          <b>{fmtDay(r.date)}</b>{extra(r)}
+          {slotsOf(r).map((line) => <div>{line}</div>)}
+        </div>
+      ) : <div class="small">{fmtDay(r.date)}: {slotsOf(r).join(', ')}{extra(r)}</div>))}
       {rows.length > 3 && <button class="lnk" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + rows.length + ' to check'}</button>}
       <NotUsed titles={titles} />
       {unmatched.length > 0 && <div style="color:var(--bad);margin-top:4px">Not between From and To, so left out: {unmatched.slice(0, 3).join('; ')}{unmatched.length > 3 ? ' and ' + (unmatched.length - 3) + ' more' : ''}</div>}
@@ -663,7 +683,7 @@ function PlanSessions({ progs, onClose }) {
         hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
       <Unread list={unread} />
       {mode === 'date' && <DatesRead byDate={byDate} />}
-      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => l.map(leadText).join(' & ')).join('; ')}<NotUsed titles={list.titles} /></div>}
+      {mode !== 'date' && lines.length > 0 && <div class="note"><b>Leads read:</b> {lines.map((l) => slotTexts(l).join(' and ')).join('; ')}<NotUsed titles={list.titles} /></div>}
       {mode !== 'date' && lines.length > 1 && (
         <div class="chips">
           <button class={'chip' + (mode === 'all' ? ' on' : '')} onClick={() => up({ mode: 'all' })}>All {list.leads.length} lead every session</button>

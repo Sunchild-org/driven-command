@@ -60,5 +60,16 @@ export function moveLeads(session, start, end) {
   return place((x) => (x >= oldLen ? newLen : Math.round((x * newLen) / oldLen)));
 }
 
+/** Leads who have the same time, together: [{ start, end, leads: [..] }], in order. A lead with no time stands alone. */
+export function sharedTimes(leads) {
+  const slots = [];
+  (leads || []).forEach((lead) => {
+    const same = lead.start && slots.find((s) => s.start === lead.start && s.end === lead.end);
+    if (same) same.leads.push(lead);
+    else slots.push({ start: lead.start, end: lead.end, leads: [lead] });
+  });
+  return slots;
+}
+
 /** Sessions on these weekdays (0 = Sunday). */
 export const onWeekdays = (sessions, days) => sessions.filter((s) => days.includes(parseDate(s.date).getDay()));

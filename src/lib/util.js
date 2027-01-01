@@ -62,6 +62,8 @@ export const hm = (s) => {
   const h = Math.floor(m / 60);
   return ((h % 12) || 12) + ':' + pad(m % 60) + (h >= 12 ? ' pm' : ' am');
 };
+/** "Ada", "Ada and Ben", "Ada, Ben and Chidi" */
+export const andList = (names) => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
 export const span = (a, b) => (a && b ? hm(a) + ' to ' + hm(b) : hm(a) || hm(b));
 /** signed minutes from planned to actual, handling midnight */
 export const diffMin = (planned, actual) => {

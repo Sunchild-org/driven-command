@@ -24,7 +24,7 @@ export function makeRobot(db, start) {
   }
   const r = {
     clock, db, sent: [], logs: [], props: {}, cache: {}, wakeEvery: [], order: [],
-    count: { reads: 0, fetches: 0, fullRuns: 0 },
+    count: { reads: 0, fetches: 0, fullRuns: 0, calendarReads: 0, events: 0, looks: 0 },
     fault: {}, // down: Firestore answers 503 · push(msg): an answer to give instead of 200 · slowCalendar: ms per invite
     calendar: [], mail: [], checks: 0
   };
@@ -51,6 +51,7 @@ export function makeRobot(db, start) {
       const query = JSON.parse(opt.payload).structuredQuery;
       const col = query.from[0].collectionId;
       if (col === 'prayers' && !query.limit) r.count.fullRuns++;
+      if (col === 'prayers' && query.limit) r.count.looks++;
       const found = runQuery(db[col], query);
       listed(found);
       return reply(200, found);
@@ -59,15 +60,19 @@ export function makeRobot(db, start) {
   }
 
   const calendar = {
-    getEvents: () => r.calendar,
+    getEvents: () => { r.count.calendarReads++; return r.calendar; },
+    getEventById: (id) => r.calendar.find((e) => e.getId() === id) || null,
     createEvent: (title, from, to) => {
+      if (r.fault.beforeInvite) r.fault.beforeInvite();
       clock.now += r.fault.slowCalendar || 0;
       r.order.push('calendar');
       const tags = {};
+      const now = { title, from, to };
+      const id = 'e' + ++r.count.events;
       const event = {
-        getId: () => title + from, getTitle: () => title, getStartTime: () => from, getEndTime: () => to,
+        getId: () => id, getTitle: () => now.title, getStartTime: () => now.from, getEndTime: () => now.to,
         getTag: (k) => tags[k], setTag: (k, v) => { tags[k] = v; },
-        deleteEvent: () => { r.calendar = r.calendar.filter((e) => e !== event); }, setTime() {}, setTitle() {}
+        deleteEvent: () => { r.calendar = r.calendar.filter((e) => e !== event); }, setTime: (a, z) => { now.from = a; now.to = z; }, setTitle: (x) => { now.title = x; }
       };
       r.calendar.push(event);
       return event;

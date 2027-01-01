@@ -9,7 +9,7 @@
     3. Last of all, the calendar invites, so a slow calendar can never hold up an alert.
   The alert rules live in alerts.js. See robot/README.md for setup and for how the timing works.
 */
-import { decodeDoc, wantedInvites, planSync } from './core.js';
+import { decodeDoc, wantedInvites, planSync, hasChanges } from './core.js';
 import { planAlerts, dueNow, testAlerts, keepUntold, mayComeEarly } from './alerts.js';
 
 const MIN = 60e3;
@@ -20,7 +20,7 @@ const MAX_PUSHES = 150;           // phone alerts per run; any more go a minute 
 const KEEP_SENT_DAYS = 10;
 const QUICK_RETRIES = 5;          // a failed send is tried again each minute this many times, then on every full run
 
-const FULL_EVERY_MS = 4.5 * MIN;  // a full run about every 5 minutes, even when nothing changed
+const FULL_EVERY_MS = 9.5 * MIN;  // a full run about every 10 minutes, even when nothing changed. A change starts one at once.
 const RETRY_FULL_MS = 1.8 * MIN;  // after a full run that failed (Firebase down), wait 2 minutes
 const LOOKAHEAD_MS = 60 * MIN;    // alerts are saved an hour ahead, so they still go out if Firebase cannot be read
 const BUSY_MS = 90e3;             // a run that started less than this ago is treated as still going
@@ -28,8 +28,10 @@ const CAL_BUSY_MS = 6 * MIN;      // Google stops any run at 6 minutes
 
 /* Google allows 90 minutes of running time a day. The robot counts its own, and slows itself down in two steps. */
 const WAKE_COST_MS = 700;         // what Google counts for starting the script, on top of the work itself
-const SAVER_MINUTES = 60;         // from here: no more "anything new?" looks (new things take up to 5 minutes)
+const SAVER_MINUTES = 60;         // from here: "anything new?" is asked every 3 minutes instead of every minute
+const SAVER_LOOK_MS = 2.5 * MIN;
 const BRAKE_MINUTES = 75;         // from here: wake every 5 minutes until tomorrow
+const CUT_OFF_MS = 6 * MIN;       // what a run cost that Google stopped, because it could not count itself
 
 const CHECK_HOURS = [6, 18];     // when every phone's alert address is checked, silently
 const TELL_FROM_HOUR = 6;         // nobody is told about a stopped phone at night
@@ -43,15 +45,24 @@ const CACHE = () => CacheService.getScriptCache();
 
 /* ---------- signing in to Google with the service account key ---------- */
 
+/* Both are needed for every request, and each look-up takes time, so one run looks them up once. */
+let account = null;
+let signIn = '';
+
 function serviceAccount() {
+  if (account) return account;
   const text = PROPS().getProperty('SERVICE_ACCOUNT');
   if (!text) throw new Error('SERVICE_ACCOUNT is not set. See the setup steps.');
-  return JSON.parse(text);
+  account = JSON.parse(text);
+  return account;
 }
 
 function accessToken() {
-  const hit = CACHE().get('google-token-2');
-  if (hit) return hit;
+  if (!signIn) signIn = CACHE().get('google-token-2') || newAccessToken();
+  return signIn;
+}
+
+function newAccessToken() {
   const key = serviceAccount();
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o) => Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, '');
@@ -70,9 +81,9 @@ function accessToken() {
     muteHttpExceptions: true
   });
   if (res.getResponseCode() !== 200) throw new Error('Could not sign in to Firebase: ' + res.getContentText().slice(0, 200));
-  const token = JSON.parse(res.getContentText()).access_token;
-  CACHE().put('google-token-2', token, 3000);
-  return token;
+  const fresh = JSON.parse(res.getContentText()).access_token;
+  CACHE().put('google-token-2', fresh, 3000);
+  return fresh;
 }
 
 /* ---------- reading Firestore ---------- */
@@ -248,43 +259,78 @@ function somethingNew(tick, now, log) {
 
 /* ---------- job 1: calendar invites ---------- */
 
+/*
+  Reading the calendar is slow, and slower with every event on it. So the robot keeps its own list of the invites it made
+  ("invites") and only touches the calendar when that list and the plan differ. Once a day it reads the real calendar,
+  which also puts back anything deleted there by hand.
+*/
+const openCalendar = () => CalendarApp.getCalendarsByName('Driven sessions')[0] || CalendarApp.createCalendar('Driven sessions');
+const loadInvites = () => getBig((k) => PROPS().getProperty(k), 'invites');
+const saveInvites = (list) => putBig((entries) => PROPS().setProperties(entries), 'invites', list);
+
 function readCalendar(cal) {
   const from = new Date(Date.now() - 36 * 3600e3);
   const to = new Date(Date.now() + 3 * DAY);
   return cal.getEvents(from, to)
-    .filter((e) => e.getTag('dckey'))
-    .map((e) => ({ eventId: e.getId(), key: e.getTag('dckey'), start: e.getStartTime().getTime(), end: e.getEndTime().getTime(), title: e.getTitle(), ev: e }));
+    .map((e) => ({ e, key: e.getTag('dckey') }))
+    .filter((x) => x.key)
+    .map(({ e, key }) => ({ eventId: e.getId(), key, start: e.getStartTime().getTime(), end: e.getEndTime().getTime(), title: e.getTitle() }));
 }
 
 function syncCalendar(data, dry, log) {
+  const today = isoDay(new Date());
+  const saved = loadInvites();
   const { wanted, skipped } = wantedInvites(data);
-  const cal = CalendarApp.getCalendarsByName('Driven sessions')[0] || CalendarApp.createCalendar('Driven sessions');
-  const existing = readCalendar(cal);
-  const plan = planSync(existing, wanted);
-  log.push('Calendar: wanted ' + wanted.length + ', on calendar ' + existing.length +
+  const isChecked = !!saved && saved.day === today;
+  if (isChecked && !hasChanges(planSync(saved.list, wanted))) {
+    log.push('Calendar: ' + wanted.length + ' in the next 12 hours, nothing to change');
+    return;
+  }
+
+  const cal = openCalendar();
+  let list = isChecked ? saved.list : readCalendar(cal);
+  const plan = planSync(list, wanted);
+  log.push('Calendar: wanted ' + wanted.length + ', on calendar ' + list.length +
     ' · create ' + plan.create.length + ', update ' + plan.update.length + ', cancel ' + plan.remove.length);
   if (skipped.length) log.push('  no email for: ' + skipped.join(', '));
   if (dry) {
     plan.create.slice(0, 10).forEach((w) => log.push('  would invite ' + w.email + ' to ' + w.title));
     return;
   }
+
+  /* While changes are being made the list has no day. If Google stops this run halfway, the next one reads the real calendar. */
+  const keep = (day) => saveInvites({ day, list });
+  if (hasChanges(plan)) keep('');
+  let isSure = true;
+  const eventOf = (id) => {
+    const event = cal.getEventById(id);
+    if (!event) isSure = false; // deleted by hand: read the real calendar next time
+    return event;
+  };
   let n = 0;
   const room = () => n++ < MAX_CAL_CHANGES;
-  plan.remove.forEach((e) => {
-    if (room()) existing.find((x) => x.key === e.key).ev.deleteEvent();
+  plan.remove.forEach((old) => {
+    if (!room()) return;
+    const event = eventOf(old.eventId);
+    if (event) event.deleteEvent();
+    list = list.filter((x) => x !== old);
   });
   plan.update.forEach((w) => {
     if (!room()) return;
-    const e = existing.find((x) => x.eventId === w.eventId).ev;
-    e.setTime(new Date(w.start), new Date(w.end));
-    e.setTitle(w.title);
+    const event = eventOf(w.eventId);
+    if (!event) return;
+    event.setTime(new Date(w.start), new Date(w.end));
+    event.setTitle(w.title);
+    list = list.map((x) => (x.eventId === w.eventId ? Object.assign({}, x, { start: w.start, end: w.end, title: w.title }) : x));
   });
   plan.create.forEach((w) => {
     if (!room()) return;
-    const e = cal.createEvent(w.title, new Date(w.start), new Date(w.end), { description: w.description, guests: w.email, sendInvites: true });
-    e.setTag('dckey', w.key);
+    const event = cal.createEvent(w.title, new Date(w.start), new Date(w.end), { description: w.description, guests: w.email, sendInvites: true });
+    event.setTag('dckey', w.key);
+    list = list.concat({ eventId: event.getId(), key: w.key, start: w.start, end: w.end, title: w.title });
   });
   if (n > MAX_CAL_CHANGES) log.push('  more calendar changes are waiting; they go on the next run');
+  keep(isSure ? today : '');
 }
 
 /* ---------- job 2: phone alerts ---------- */
@@ -420,7 +466,10 @@ function deliver(due, phonesOf, memory, now, log) {
   const jobs = all.slice(0, MAX_PUSHES);
   const pushes = pushesFor(jobs, now);
   const answers = pushAll(pushes, now);
-  if (answers.some((a) => a.code === 401)) CACHE().remove('google-token-2'); // sign in afresh next time
+  if (answers.some((a) => a.code === 401)) { // sign in afresh next time
+    CACHE().remove('google-token-2');
+    signIn = '';
+  }
 
   const updates = {};
   const results = new Map(due.map((alert) => [alert.id, { phones: 0, ok: [], waiting: [], problems: [] }]));
@@ -635,9 +684,10 @@ function forgetOld(all, now) {
    One small note, 'tick', holds what the robot needs to decide what this minute is for:
      full    when the last full run was          next    when the next saved alert comes due
      failed  when a full run last failed         seen    the newest change noticed in each list
-     cal     when the calendar was last synced   busy    a run is going since then
+     busy    a run is going since then
      checked the last phone check
-     day/ms  the running time used today         braked  waking every 5 minutes until tomorrow */
+     day/ms  the running time used today         braked  waking every 5 minutes until tomorrow
+     looked  when it last looked for changes */
 
 const readTick = () => {
   try { return JSON.parse(PROPS().getProperty('tick') || '{}'); } catch (e) { return {}; }
@@ -645,6 +695,7 @@ const readTick = () => {
 const writeTick = (tick) => PROPS().setProperty('tick', JSON.stringify(tick));
 const dayOf = (ms) => isoDay(new Date(ms));
 const minutesUsed = (tick) => (tick.ms || 0) / MIN;
+const seconds = (ms) => (ms / 1000).toFixed(1) + ' s';
 
 function setWakeEvery(minutes) {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
@@ -681,12 +732,17 @@ function doMinute(tick, started, log) {
   const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
   const isTime = (!tick.full || started - tick.full >= FULL_EVERY_MS) && !resting;
   const hasSaved = tick.next && started >= tick.next;
-  const mayLook = tick.full && !resting && minutesUsed(tick) < SAVER_MINUTES && new Date(started).getHours() >= LOOK_FROM_HOUR;
+  const lookEvery = minutesUsed(tick) < SAVER_MINUTES ? 0 : SAVER_LOOK_MS;
+  const mayLook = tick.full && !resting && started - (tick.looked || 0) >= lookEvery && new Date(started).getHours() >= LOOK_FROM_HOUR;
   if (isTime || hasSaved) {
     tick.busy = started;
     writeTick(tick);
   }
-  const isFull = isTime || (mayLook && somethingNew(tick, started, log));
+  let isFull = isTime;
+  if (!isFull && mayLook) {
+    tick.looked = started;
+    isFull = somethingNew(tick, started, log);
+  }
   if (!isFull) {
     if (hasSaved) tick.next = sendSaved(started, log);
     return null;
@@ -700,8 +756,10 @@ function doMinute(tick, started, log) {
   let data;
   try {
     data = readData();
+    const read = Date.now();
     const check = checkDue(tick, started);
     tick.next = sendAlerts(data, false, log, !!check);
+    log.push('Time: reading ' + seconds(read - started) + ', alerts ' + seconds(Date.now() - read));
     if (check) tick.checked = check;
   } catch (e) {
     /* the plan could not be read: what was saved earlier still goes out */
@@ -718,7 +776,8 @@ function doMinute(tick, started, log) {
 function doCalendar(data, log) {
   const props = PROPS();
   const started = Date.now();
-  if (started - Number(props.getProperty('calBusy') || 0) < CAL_BUSY_MS) return;
+  const unfinished = Number(props.getProperty('calBusy') || 0);
+  if (started - unfinished < CAL_BUSY_MS) return;
   props.setProperty('calBusy', String(started));
   try {
     syncCalendar(data, false, log);
@@ -727,8 +786,9 @@ function doCalendar(data, log) {
   }
   props.deleteProperty('calBusy');
   const tick = readTick();
-  tick.ms = (tick.ms || 0) + (Date.now() - started);
+  tick.ms = (tick.ms || 0) + (Date.now() - started) + (unfinished ? CUT_OFF_MS : 0);
   writeTick(tick);
+  log.push('Time: calendar ' + seconds(Date.now() - started));
 }
 
 globalThis.runRobot = () => {
@@ -752,8 +812,6 @@ globalThis.runRobot = () => {
     log.push('This run failed: ' + e.message + '. Saved alerts still go out; trying again in 2 minutes.');
   }
 
-  const syncNow = data && started - (tick.cal || 0) >= FULL_EVERY_MS;
-  if (syncNow) tick.cal = started;
   delete tick.busy;
   tick.ms = (tick.ms || 0) + (Date.now() - started) + WAKE_COST_MS;
   if (!tick.braked && minutesUsed(tick) >= BRAKE_MINUTES) {
@@ -763,7 +821,7 @@ globalThis.runRobot = () => {
   }
   writeTick(tick);
 
-  if (syncNow) doCalendar(data, log);
+  if (data) doCalendar(data, log);
   if (data) log.push('Running time today: about ' + Math.round(minutesUsed(readTick())) + ' of 90 minutes');
   if (log.length) Logger.log(log.join('\n'));
   if (problem) throw problem; // so Executions shows this run as Failed

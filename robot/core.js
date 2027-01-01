@@ -56,3 +56,4 @@ export function planSync(existing, wanted, now = Date.now()) {
   const remove = existing.filter((e) => !kept.has(e) && e.start > now);
   return { create, update, remove };
 }
+export const hasChanges = (plan) => plan.create.length + plan.update.length + plan.remove.length > 0;

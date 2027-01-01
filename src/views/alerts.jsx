@@ -321,7 +321,7 @@ const whenWas = (ms) => {
 };
 
 /* From this moment phones report each alert as it arrives. Before someone opens this version, theirs is only known up to their last visit. */
-const REPORTS_SINCE = Date.parse('2027-01-01T20:30:00+01:00');
+const REPORTS_SINCE = Date.parse('2027-01-01T20:37:00+01:00');
 
 /** How one person's alerts stand, in words, with a colour, and when they last opened the app. The robot tells the owner separately the moment a phone stops. */
 function phoneState(phones) {

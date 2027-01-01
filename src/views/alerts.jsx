@@ -320,14 +320,14 @@ const whenWas = (ms) => {
   return day + ', ' + clockOf(ms);
 };
 
-/** How one person's alerts stand, in words, with a colour. The robot tells the owner separately the moment a phone stops. */
+/** How one person's alerts stand, in words, with a colour, and when they last opened the app. The robot tells the owner separately the moment a phone stops. */
 function phoneState(phones) {
-  if (!phones.length) return { text: 'Not on yet', color: 'var(--bad)', ok: false };
+  if (!phones.length) return { text: 'Not on yet', times: [], color: 'var(--bad)', ok: false };
   const seen = Math.max(...phones.map((x) => x.seen || 0));
   const got = Math.max(...phones.map((x) => x.got || 0));
-  const last = got ? ' · last alert ' + whenWas(got) : '';
-  if (Date.now() - seen > WEEK) return { text: 'App not opened for over a week' + last, color: 'var(--warn)', ok: false };
-  return { text: 'Alerts on' + last, color: 'var(--good)', ok: true };
+  const times = [seen && 'Last opened ' + whenWas(seen), got && 'Last alert ' + whenWas(got)].filter(Boolean);
+  if (Date.now() - seen > WEEK) return { text: 'App not opened for over a week', times, color: 'var(--warn)', ok: false };
+  return { text: 'Alerts on', times, color: 'var(--good)', ok: true };
 }
 
 const alertsHelp = (name, isOn) =>
@@ -339,10 +339,10 @@ const alertsHelp = (name, isOn) =>
 
 /** For the owner, on People: everyone's alerts at a glance, and names on the plan that no alert can reach. */
 export function AlertStatus() {
-  const { members, everyone } = useApp();
+  const { members, everyone, full } = useApp();
   const [tokens] = useCol('pushTokens');
   const [progs] = useCol('programmes', [['published', '==', true]]);
-  const [prayers] = usePrayers(homeDays());
+  const [prayers] = usePrayers(homeDays(full));
   const { active, withAlerts } = alertCounts(members, tokens);
 
   const rows = active
@@ -369,12 +369,12 @@ export function AlertStatus() {
       <div class="list">
         {rows.map(({ m, state }) => (
           <div class="li static" key={m.email}>
-            <span class="grow"><span class="t">{m.name || m.email}</span><div class="state" style={{ color: state.color }}>{state.text}</div></span>
+            <span class="grow"><span class="t">{m.name || m.email}</span><div class="state" style={{ color: state.color }}>{state.text}</div>{state.times.map((x) => <div class="s">{x}</div>)}</span>
             {!state.ok && m.phone && <button class="btn sm wa" onClick={() => openWA(m.phone, alertsHelp(m.name, state.text !== 'Not on yet'))}><Icon n="wa" />Message</button>}
           </div>
         ))}
       </div>
-      <p class="small mute" style="margin-top:8px">If someone's phone stops receiving alerts, they are emailed how to fix it and you get an alert.</p>
+      <p class="small mute" style="margin-top:8px">If someone's phone stops receiving alerts, they are emailed how to fix it and you get an alert. "Last opened" shows only for people with alerts on.</p>
     </div>
   );
 }

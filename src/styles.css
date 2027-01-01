@@ -827,8 +827,10 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 /* you: solid and larger. The day colours (green, red, amber) are kept for the week above. */
 .tl-item.me::before { left: -8px; top: 12px; width: 14px; height: 14px; background: var(--acc); }
 .tl-item.bad::before { background: var(--bad); }
-.tl-item.past { opacity: 0.55; }
-.tl-item.now::before { background: var(--good); }
+/* the hour that is on: "Now" in gold where the time was, and a gold dot. Hours that are over fade. */
+.tl-item.is-now::before { background: var(--gold); }
+.tl-item.is-now .tl-time { color: var(--gold-ink); font-size: 0.9rem; }
+.tl-item.is-past { opacity: 0.6; }
 .tl-item.gap { border-left-color: var(--bad); border-left-style: dashed; color: var(--bad); }
 .tl-item.gap::before { background: var(--bad); }
 .tl-time { width: 64px; flex: none; font-size: 0.8rem; font-weight: 700; color: var(--mute); font-variant-numeric: tabular-nums; padding-top: 1px; }
@@ -851,15 +853,99 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 .dacts .big svg { width: 20px; height: 20px; }
 .dacts .big.ok { background: var(--goodbg); color: var(--good); border-color: transparent; }
 
-/* Live card on Today: noticeable but calm */
-.evcard.islive { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 6px 26px rgba(212, 175, 90, 0.28); animation: livepulse 2.6s ease-in-out infinite; }
-@keyframes livepulse { 0%, 100% { box-shadow: 0 0 0 1px var(--gold), 0 4px 16px rgba(212, 175, 90, 0.18); } 50% { box-shadow: 0 0 0 1px var(--gold), 0 6px 32px rgba(212, 175, 90, 0.45); } }
-.livebadge { display: inline-flex; align-items: center; gap: 6px; background: var(--bad); color: var(--on-bad); font: 800 0.68rem var(--body); letter-spacing: 0.12em; text-transform: uppercase; padding: 5px 10px; border-radius: 99px; white-space: nowrap; }
-.livebadge i { width: 7px; height: 7px; border-radius: 50%; background: var(--on-bad); animation: livedot 1.2s ease-in-out infinite; }
-@keyframes livedot { 50% { opacity: 0.25; } }
-.nowbig { font: 700 1.35rem/1.2 var(--head, var(--body)); margin-top: 10px; }
-.nowbig small { font-size: 0.85rem; font-weight: 500; opacity: 0.7; }
-.yourturn { margin-top: 8px; font-weight: 700; font-size: 0.95rem; color: var(--gold2); }
+/* "On now", at the top of every home screen: one card, one row for each thing that is on */
+.onnow {
+  margin: 14px 0 12px;
+  border: 1px solid var(--gold);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--sh);
+  overflow: hidden;
+}
+:root[data-theme='midnight'] .onnow { background: linear-gradient(150deg, #1b2236 0%, #121826 60%); }
+.nowrow {
+  display: block;
+  padding: 15px 16px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.nowrow + .nowrow { border-top: 1px solid var(--line); }
+.nowrow .nowhead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.nowhead .what {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--mute);
+}
+.nowrow:not(.on) .what { color: var(--ink); font-size: 1rem; }
+.nowhead .when {
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--gold-ink);
+}
+.nowrow .lead {
+  margin-top: 6px;
+  font: var(--hw) 1.4rem/1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+.nowrow .lead small {
+  display: block;
+  margin-top: 4px;
+  font: 500 0.9rem/1.35 var(--body);
+  letter-spacing: 0;
+  color: var(--mute);
+}
+.nowrow .more {
+  margin-top: 4px;
+  font-size: 0.86rem;
+  color: var(--mute);
+}
+.nowrow .yours {
+  margin-top: 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--gold-ink);
+}
+.nowline {
+  height: 3px;
+  margin: 12px 0 8px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.nowline i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--gold);
+}
+.nowmark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--gold-ink);
+}
+.nowmark i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: nowdot 1.4s ease-in-out 3;
+}
+@keyframes nowdot {
+  50% { opacity: 0.25; }
+}
 .behind { margin-top: 8px; font-weight: 700; font-size: 0.85rem; color: var(--bad); }
 .upnext.mineup { background: var(--sa); box-shadow: inset 3px 0 0 var(--gold); }
 
@@ -958,7 +1044,6 @@ body.just-closed .fab {
 .grow,
 .sec h2,
 .snotice b,
-.nowbig,
 .evcard .nm,
 .card .n,
 .which .chip {

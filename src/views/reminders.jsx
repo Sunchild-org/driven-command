@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
-import { useCol, usePrayers, useNow, homeDays } from '../lib/hooks.js';
+import { useCol, usePrayers, useNow, homeDays, daysAhead } from '../lib/hooks.js';
 import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
-import { today, addDays, hm, span, openWA, lower, fmtDay, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
+import { today, addDays, hm, span, andList, clean, openWA, lower, fmtDay, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
 import { sessionsFrom, coverOpensAt, coverTime } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
+import { sharedTimes } from '../lib/rota.js';
+import { focusText } from '../lib/focus.js';
 import { repairIfNeeded } from '../lib/push.js';
 
 const confId = (s, email) => (s.progId || 'x') + '_' + s.date + '_' + s.itemId + '_' + lower(email);
@@ -14,7 +16,6 @@ const LEVELS = [[10 * 60e3, '10m', 'in 10 minutes or less'], [60 * 60e3, '1h', '
 const levelOf = (ms) => { for (const [lim, k] of LEVELS) if (ms <= lim) return k; return null; };
 const until = (ms) => { const m = Math.round(ms / 60e3); if (m < 1) return 'now'; if (m < 60) return 'in ' + m + ' min'; const h = Math.floor(m / 60); return 'in ' + h + ' hour' + (h > 1 ? 's' : '') + (m % 60 >= 10 && h < 6 ? ' ' + (m % 60) + ' min' : ''); };
 
-const DAYS_AHEAD = 14;
 const READY_DAYS = 3;
 
 /** Is this saved answer about this session? A prayer session is known by its own id, so linking it to an event changes nothing. */
@@ -24,8 +25,8 @@ function useWorld() {
   const { director, full, leaderOn, email } = useApp();
   const ok = director || full || leaderOn;
   const [progs] = useCol(ok ? 'programmes' : null, director ? [['published', '==', true]] : [['start', '>=', addDays(today(), -60)]]);
-  const [prayers] = usePrayers(homeDays(), ok);
-  const [conf] = useCol(ok ? 'confirmations' : null, full ? homeDays() : [['email', '==', email]]);
+  const [prayers] = usePrayers(homeDays(full), ok);
+  const [conf] = useCol(ok ? 'confirmations' : null, full ? homeDays(full) : [['email', '==', email]]);
   return { progs, prayers, conf };
 }
 
@@ -110,12 +111,12 @@ export function SessionNotice({ compact = false }) {
   );
 }
 
-/** Everything this person leads or hosts in the next two weeks. */
+/** Everything this person leads or hosts in the days ahead (see daysAhead). */
 export function useMySessions() {
-  const { names, email, everyone } = useApp();
+  const { names, email, everyone, full } = useApp();
   const { progs, prayers } = useWorld();
   const from = Date.now() - 30 * 60e3;
-  return sessionsFrom(progs, prayers, DAYS_AHEAD).filter((s) => s.at.getTime() > from && isMySession(s, email, names, everyone));
+  return sessionsFrom(progs, prayers, daysAhead(full)).filter((s) => s.at.getTime() > from && isMySession(s, email, names, everyone));
 }
 
 /** The answer line under one session: two buttons until it is answered, then what was said and a way to change it. */
@@ -141,7 +142,8 @@ function AnswerLine({ s, said, answer }) {
 
 /** "Your sessions" on the home screens: what, when, and an answer for every one of them. */
 export function MySessions({ list, unav = [], max = 8 }) {
-  const { conf } = useWorld();
+  const { full } = useApp();
+  const { conf, prayers } = useWorld();
   const { answerOf, answer } = useAnswers(conf);
   const [all, setAll] = useState(false);
   if (!list.length) return null;
@@ -150,7 +152,7 @@ export function MySessions({ list, unav = [], max = 8 }) {
   const waiting = list.filter((s) => s.at > now && s.at - now <= SOON && !answerOf(s));
   return (<>
     <div class="sec"><h2>Your sessions</h2><span class="count">{list.length}</span><span class="sp" /><a class="lnk" href="#/rhythms">Mark dates away</a></div>
-    <p class="small mute" style="margin:-4px 0 8px">What you lead or host in the next 14 days. Tell Operations early if you can't make one.</p>
+    <p class="small mute" style="margin:-4px 0 8px">What you lead or host in the next {daysAhead(full)} days. Tell Operations early if you can't make one.</p>
     {waiting.length > 1 && <button class="btn sm pri" style="margin-bottom:8px" onClick={() => answer(waiting, 'ready')}><Icon n="check" />I'm ready for all {waiting.length} in the next 24 hours</button>}
     <div class="list">
       {shown.map((s) => (
@@ -159,6 +161,7 @@ export function MySessions({ list, unav = [], max = 8 }) {
           <a class="grow" href={s.kind === 'prayer' ? '#/rhythms?d=' + s.date : '#/programmes/' + s.progId} style="text-decoration:none;color:inherit">
             <span class="t">{s.kind === 'prayer' ? s.event : s.item}</span>
             <div class="s">{s.isHost ? 'You host' : 'You lead'} · {span(s.time, s.end) || hm(s.time)} · {rel(s.day)}</div>
+            <PrayerDetails s={s} prayers={prayers} />
           </a>
           {unav.some((u) => u.date === s.date) && <span class="badge bad">You're unavailable</span>}
           {s.at > now && <AnswerLine s={s} said={answerOf(s)} answer={answer} />}
@@ -166,6 +169,19 @@ export function MySessions({ list, unav = [], max = 8 }) {
       ))}
     </div>
     {list.length > max && <button class="btn sm block ghost" style="margin-top:6px" onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
+  </>);
+}
+
+/** Who leads the same hour with you, and the prayer focus. */
+function PrayerDetails({ s, prayers }) {
+  const session = s.kind === 'prayer' && prayers.find((p) => 'prayers/' + p.id === s.ref);
+  if (!session) return null;
+  const slot = !s.isHost && sharedTimes(session.leads).find((x) => x.start === s.time && x.end === s.end);
+  const others = slot ? slot.leads.map((l) => clean(l.name)).filter((n) => n && lower(n) !== lower(s.who)) : [];
+  const focus = focusText(session.note);
+  return (<>
+    {others.length > 0 && <div class="s">With {andList(others)}</div>}
+    {focus && <div class="s">Focus: {focus}</div>}
   </>);
 }
 

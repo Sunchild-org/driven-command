@@ -127,26 +127,55 @@ export const Sec = ({ title, count, children }) => (
   <div class="sec"><h2>{title}</h2>{count != null && <span class="count">{count}</span>}<span class="sp" />{children}</div>
 );
 
-/* The page behind stays still while any sheet is open. Counted, because one sheet can open another. */
-let openSheets = 0;
-const holdPage = () => {
-  openSheets++;
+/* The page behind stays still while any sheet is open. They are kept in a list, because one sheet can open another. */
+const openSheets = [];
+const holdPage = (sheet) => {
+  openSheets.push(sheet);
   document.body.style.overflow = 'hidden';
+  addBackStep();
   return () => {
-    openSheets--;
+    openSheets.splice(openSheets.indexOf(sheet), 1);
     /* the second tap of a double tap must not land on whatever was under the sheet */
     document.body.classList.add('just-closed');
     setTimeout(() => document.body.classList.remove('just-closed'), 400);
-    if (!openSheets) document.body.style.overflow = '';
+    if (openSheets.length) return;
+    document.body.style.overflow = '';
+    setTimeout(dropBackStep, 50); // a moment later, in case closing it opened another sheet or another page
   };
 };
 
+/*
+  The phone's Back button closes the open sheet instead of leaving the page. While any sheet is open there is one extra
+  step in the browser's history, with the same address: Back uses up that step, and the sheet on top closes.
+*/
+let isDropping = false;
+const onBackStep = () => !!(history.state && history.state.sheet);
+const addBackStep = () => { if (!onBackStep()) history.pushState({ sheet: true }, ''); };
+const dropBackStep = () => {
+  if (openSheets.length || !onBackStep()) return;
+  isDropping = true;
+  history.back();
+};
+addEventListener('popstate', () => {
+  const wasOurs = isDropping;
+  isDropping = false;
+  const top = openSheets[openSheets.length - 1];
+  if (!top || onBackStep()) return;
+  if (!wasOurs) {
+    if (document.activeElement) document.activeElement.blur(); // saves the box being typed in, as a tap outside does
+    top.close();
+  }
+  setTimeout(() => { if (openSheets.length) addBackStep(); }, 50); // another sheet is still open under it
+});
+
 /** Bottom sheet modal. */
 export function Sheet({ title, onClose, children }) {
+  const closeNow = useRef(onClose);
+  closeNow.current = onClose;
   useEffect(() => {
-    const k = (e) => e.key === 'Escape' && onClose();
+    const k = (e) => e.key === 'Escape' && closeNow.current();
     addEventListener('keydown', k);
-    const release = holdPage();
+    const release = holdPage({ close: () => closeNow.current() });
     return () => { removeEventListener('keydown', k); release(); };
   }, []);
   return (

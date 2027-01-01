@@ -8,7 +8,7 @@ import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
-import { LiveCard, PrayerNow } from './livecard.jsx';
+import { OnNow } from './livecard.jsx';
 import { Live } from './live.jsx';
 import { atTime, minsOf, sessionsOn } from '../lib/sessions.js';
 import { useMySessions, MySessions } from './reminders.jsx';
@@ -46,14 +46,13 @@ export function MyTasks() {
   const live = tasks.filter((x) => x.status !== 'done').sort(taskSort);
   const done = tasks.filter((x) => x.status === 'done' && (x.updatedAt || 0) > Date.now() - 30 * 864e5); // finished in the last 30 days
   const doneRecent = done.filter((x) => (x.updatedAt || 0) > Date.now() - 3 * 864e5);
-  const happening = events.filter((e) => runningNow(e, null));
   const overdue = live.filter((x) => x.deadline && x.deadline < t);
   const next = events.filter((e) => (e.end || e.start) >= t).sort((a, b) => (a.start || '').localeCompare(b.start || '')).slice(0, 3);
   return (
     <div>
       <h1 class="greet">Hello, {firstName(name)}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
 
-      <PrayerNow events={happening} />
+      <OnNow events={events} me={names} />
 
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>
@@ -62,8 +61,6 @@ export function MyTasks() {
       </div>
 
       <AlertsCard />
-
-      {happening.map((e) => <LiveCard p={e} priv={null} me={names} />)}
 
       {techLead && <HostDuty />}
 
@@ -177,13 +174,13 @@ const hasEnded = (s) => {
 
 /** Technical lead: set the host for upcoming sessions. */
 function HostDuty() {
-  const { email } = useApp();
+  const { email, full } = useApp();
   const setHost = (s, host) => {
     saveSession(s.id, { host, updatedBy: email });
     /* only Operations can remove a cover, so until then the person who took it still shows */
     if (slotCovers(s, 'host').some(([, c]) => lower(c.from) === lower(host))) toast('Someone is covering for ' + host + '. Ask Operations to tap Undo.', true);
   };
-  const [sessions] = usePrayers(homeDays());
+  const [sessions] = usePrayers(homeDays(full));
   const [all, setAll] = useState(false);
   const ahead = sessions.filter((s) => s.date > today() && s.date <= addDays(today(), 7));
   const week = [...sessionsOn(today(), sessions), ...ahead].filter((s) => !hasEnded(s)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));

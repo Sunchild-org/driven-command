@@ -12,9 +12,9 @@ async def run(b, who, hh, mm, shot=None, theme='midnight', w=390, seed='12:00', 
     dd=(datetime.date.today()+datetime.timedelta(days=1 if nextday else 0)).isoformat()
     await pg.clock.set_fixed_time(datetime.datetime.fromisoformat(f'{dd}T{hh:02d}:{mm:02d}:00'))
     await pg.reload(); await pg.wait_for_timeout(1500)
-    card=pg.locator('a.evcard').first
+    card=pg.locator('.onnow a.nowrow').first
     txt=(await card.inner_text()).replace('\n',' | ') if await card.count() else 'NO CARD'
-    badge=await pg.locator('.livebadge').count()
+    badge=await pg.locator('.nowmark').count()
     print(f'{who:6} {"+1d " if nextday else ""}{hh:02d}:{mm:02d} live={badge}  {txt[:170]}')
     if shot: await pg.screenshot(path=shot)
     await ctx.close()

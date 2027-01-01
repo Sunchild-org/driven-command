@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
-import { refreshAlerts } from './lib/push.js';
+import { refreshAlerts, noteOpened } from './lib/push.js';
 import { onStatus, onError, getDoc, getFresh, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES, completeSettings } from './lib/defaults.js';
 import { Safety } from './safety.jsx';
@@ -252,8 +252,14 @@ function Shell({ user, member }) {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, []);
 
-  /* phone alerts: keep this phone's alert address fresh (at most one small write a day) */
-  useEffect(() => { refreshAlerts({ email: user.email, name: myName }); }, [user.email]);
+  /* phone alerts: keep this phone's alert address fresh, and note when the app was last opened */
+  useEffect(() => {
+    const me = { email: user.email, name: myName };
+    refreshAlerts(me);
+    const cameBack = () => document.visibilityState === 'visible' && noteOpened(me);
+    document.addEventListener('visibilitychange', cameBack);
+    return () => document.removeEventListener('visibilitychange', cameBack);
+  }, [user.email]);
 
   /* everyone a name on the rota can mean. Directors cannot read the People list, so they know themselves and the Teams contacts. */
   const everyone = useMemo(

@@ -18,12 +18,14 @@ function timedSlots(session) {
   });
 }
 
+const untimedLeads = (session) => (session.leads || []).filter((l) => clean(l.name) && !l.start);
+
 /** Minutes from midnight of the session's date to now. */
 const minutesSince = (date, now) => (now - atTime(date, 0)) / 60e3;
 
 /**
  * Where a prayer session stands right now, or null when it is not on.
- * { leads, until, next }: who leads now, when their time ends, and the slot after them.
+ * { leads, until, next, part }: who leads now, when their time ends, the slot after them, and how much of it has gone (0 to 1).
  * It follows the rota, so it cannot know who is really on the call.
  */
 export function prayerNow(session, now = new Date()) {
@@ -39,11 +41,23 @@ export function prayerNow(session, now = new Date()) {
   const next = slots.find((s) => s.from > at) || null;
   if (current.length) {
     const soonest = current.reduce((a, b) => (b.to < a.to ? b : a));
-    return { leads: current.flatMap((s) => s.leads), until: soonest.end, next };
+    return { leads: current.flatMap((s) => s.leads), until: soonest.end, next, part: (at - soonest.from) / (soonest.to - soonest.from) };
   }
   /* leads without times share the whole session */
-  const untimed = (session.leads || []).filter((l) => clean(l.name) && !l.start);
-  return { leads: untimed, until: untimed.length ? session.end : '', next };
+  const untimed = untimedLeads(session);
+  return { leads: untimed, until: untimed.length ? session.end : '', next, part: untimed.length ? (at - start) / (end - start) : null };
+}
+
+const SOON = 15; // minutes
+
+/** The people who open a session that starts within 15 minutes, or null when it is not about to start. */
+export function prayerSoon(session, now = new Date()) {
+  const start = minsOf(session.start);
+  if (!session.date || start == null) return null;
+  const at = minutesSince(session.date, now);
+  if (at >= start || at < start - SOON) return null;
+  const first = timedSlots(session).filter((s) => s.from === start).flatMap((s) => s.leads);
+  return { leads: first.length ? first : untimedLeads(session) };
 }
 
 /** For one slot on the day's timeline: 'now', 'past' or ''. */

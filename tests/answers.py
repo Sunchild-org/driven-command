@@ -83,7 +83,7 @@ async def main():
         night = [{'date': '2027-01-01', 'start': '22:00', 'end': '04:00', 'leads': [lead(1, '22:00', '02:00', 'Julius', ''), lead(2, '02:00', '04:00')]}]
         pg = await page(b, dt.datetime(2027, 1, 2, 1, 40), night)
         t = await pg.inner_text('main')
-        ok('1:40am: Today still shows the session that is on', 'since last night' in t and 'No prayer session on the rota today' not in t, t[:400])
+        ok('1:40am: Today still shows the session that is on', 'Julius\nUntil 2:00 am' in t and 'No prayer session on the rota today' not in t, t[:400])
         pg = await page(b, dt.datetime(2027, 1, 2, 1, 40), night, who=ADA)
         t = await pg.inner_text('.snotice')
         ok('and her 2am turn has the right date', 'Sat 2 Jan' in t and '2:00 am' in t, t)

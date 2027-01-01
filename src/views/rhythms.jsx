@@ -7,6 +7,8 @@ import { today, addDays, fmtDay, fmtShort, span, andList, hm, uid, clean, lower,
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
 import { prayerNow, slotState } from '../lib/prayernow.js';
+import { focusText, parseFocus } from '../lib/focus.js';
+import { NowMark } from './livecard.jsx';
 import { PersonText } from './person.jsx';
 import { parseByDate, parseList, planRota, moveLeads, onWeekdays, sharedTimes, sessionsByTime, OWN_TIMES } from '../lib/rota.js';
 
@@ -37,6 +39,7 @@ export function Rhythms({ q }) {
   const [open, setOpen] = useState(null);
   const [plan, setPlan] = useState(false);
   const [mark, setMark] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
   // The grid is a rolling seven days that starts today, so the days that matter are always in view.
   const goDay = q.d && /^\d{4}-\d{2}-\d{2}$/.test(q.d) && q.d >= t ? q.d : t; // a warning on Today can open a given day
   const [weekStart, setWeekStart] = useState(goDay > addDays(t, 6) ? goDay : t);
@@ -56,15 +59,17 @@ export function Rhythms({ q }) {
   const canOpen = full || techLead;
   const onSession = (s) => canOpen && setOpen(s);
 
+  const now = new Date(useNow());
   const card = (s) => {
     const mine = (s.leads || []).some(isMine);
     const gp = leadGaps(s);
     return (
       <button class={'card tap' + (mine ? ' gold' : '')} style="margin-top:8px" onClick={() => onSession(s)}>
         <div class="row"><b class="grow">{s.title || 'Prayer'} · {span(s.start, s.end)}</b>
+          {prayerNow(s, now) && <NowMark />}
           {canOpen && !clean(s.host) ? <span class="badge bad">No host</span> : null}{s.headcount ? <span class="badge">{s.headcount} present</span> : null}</div>
         <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>
-        {clean(s.note) && <div class="small">Note: {s.note}</div>}
+        {focusText(s.note) && <div class="small">Focus: {focusText(s.note)}</div>}
         {(s.leads || []).length ? (
           <div style="margin-top:6px">{sharedTimes(s.leads).map((x) => (
             <div class="small">
@@ -91,6 +96,7 @@ export function Rhythms({ q }) {
             <button class="lnk" onClick={() => setPick({ from: t, to: addDays(t, 30) })}>Select</button>
           </div>
         )}
+        {full && !pick && <button class="lnk" style="margin:-4px 0 6px" onClick={() => setFocusOpen(true)}>Add the prayer focus by date</button>}
         {pick && <PickSessions sessions={sessions} ok={ok} range={pick} setRange={setPick} onDone={() => setPick(null)} />}
         {!pick && (<>
         {full && gaps.length > 0 && <div class="warn">{plural(gaps.length, 'session')} in the next {days} days {gaps.length === 1 ? 'needs' : 'need'} attention: a missing host, no leads, or a time nobody covers.</div>}
@@ -132,6 +138,7 @@ export function Rhythms({ q }) {
       </>)}
       {open && <SessionSheet s={open.new ? null : sessions.find((x) => x.id === open.id) || open} newDate={open.date} all={sessions} progs={progs} onClose={() => setOpen(null)} />}
       {plan && <PlanSessions progs={progs} onClose={() => setPlan(false)} />}
+      {focusOpen && <AddFocus onClose={() => setFocusOpen(false)} />}
       {mark && <MarkUnavailable full={full} unav={unav} onClose={() => setMark(false)} />}
     </div>
   );
@@ -215,6 +222,59 @@ function ChangeSessions({ chosen, onClose }) {
   );
 }
 
+/* ---------- the prayer focus for many dates, from one paste ---------- */
+const FOCUS_DAYS = 60;
+
+function AddFocus({ onClose }) {
+  const t = today();
+  const [text, setText] = useState('');
+  const [sessions, ok, known] = usePrayers([['date', '>=', addDays(t, -1)], ['date', '<=', addDays(t, FOCUS_DAYS)]], true, true);
+  const coming = sessions.filter((s) => s.date >= t);
+  const dates = [...new Set(coming.map((s) => s.date))].sort();
+  const read = parseFocus(text, dates, t);
+  const days = dates.filter((d) => read.byDate.has(d)).map((d) => {
+    const own = coming.filter((s) => s.date === d);
+    const focus = read.byDate.get(d);
+    const replaced = own.map((s) => clean(s.note)).find((n) => n && focusText(n) !== focus);
+    return { date: d, focus, own, replaced };
+  });
+  const count = days.reduce((n, d) => n + d.own.length, 0);
+  const left = [...read.titles, ...read.past];
+  const save = () => {
+    changeSessions(days.flatMap((d) => d.own.map((s) => ({ id: s.id, data: { note: d.focus } }))));
+    toast('Prayer focus added to ' + plural(count, 'session'));
+    onClose();
+  };
+  const waiting = !ok || !known;
+  const label = read.unread.length ? 'Fix the red ' + (read.unread.length === 1 ? 'line' : 'lines') + ' first'
+    : waiting ? 'Checking the rota. This needs a connection…'
+    : count ? 'Add to ' + plural(count, 'session') : 'Paste the list first';
+  return (
+    <Sheet title="Prayer focus" onClose={onClose}>
+      <p class="small mute">Paste the whole list, one date on each line. Every session on a date gets that date's focus.</p>
+      <Text label="Focus for each date" multiline rows={7} value={text} onSave={setText} placeholder={'5 Jan: Thanksgiving\n6 Jan: Families\n11 - 17 Jan: The nations'} />
+      {!waiting && read.unread.length > 0 && <Unread list={read.unread} />}
+      {!waiting && read.empty.length > 0 && <div class="warn"><b>No session on these dates:</b> {read.empty.join('; ')}</div>}
+      {days.length > 0 && (
+        <div class="list" style="margin:10px 0">
+          {days.map((d) => (
+            <div class="li static">
+              <span class="grow">
+                <span class="t">{fmtDay(d.date)}</span>
+                <div class="s">{d.focus}</div>
+                {d.replaced && <div class="s">Replaces: {d.replaced}</div>}
+              </span>
+              <span class="small mute nowrap">{plural(d.own.length, 'session')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {text && !waiting && left.length > 0 && <p class="tiny mute">Left out (a heading, or a day that has passed): {left.join('; ')}</p>}
+      <button class="btn pri block" disabled={!count || waiting || read.unread.length > 0} onClick={save}>{label}</button>
+    </Sheet>
+  );
+}
+
 /* ---------- week grid: seven days, gaps in red ---------- */
 /* Owners and the Technical lead see what needs fixing. Everyone else sees the days they lead, without other people's gaps. */
 function WeekGrid({ sessions, unav, weekStart, setWeekStart, sel, setSel, minWeek, needs, manage, isMine }) {
@@ -285,12 +345,12 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
           <div class="tl-session">
             <button class="tl-head" onClick={() => onOpen(s)} disabled={!canOpen}>
               <span class="grow"><b>{s.title || 'Prayer'}</b><span class="small mute" style="display:block">{span(s.start, s.end)}</span></span>
-              {prayerNow(s, now) && <span class="livebadge"><i></i>LIVE</span>}
+              {prayerNow(s, now) && !sharedTimes(leads).some((x) => slotState(s, x, now) === 'now') && <NowMark />}
               {!clean(s.host) && manage ? <span class="badge bad">No host</span> : null}
             </button>
             {clean(s.host) && <div class="tl-role"><span>Host</span>{s.host}</div>}
             {s.moderator && <div class="tl-role"><span>Moderator</span>{s.moderator}</div>}
-            {clean(s.note) && <div class="tl-role"><span>Note</span>{s.note}</div>}
+            {focusText(s.note) && <div class="tl-role"><span>Focus</span>{focusText(s.note)}</div>}
             <div class="tl">
               {timelineItems(s, leads, manage ? gp : []).map((it) => it.gap ? (
                 <div class="tl-item gap">
@@ -302,9 +362,9 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
                 const isAway = x.leads.some((l) => isUnavailable(l, s.date, unav));
                 const state = slotState(s, x, now);
                 return (
-                  <div class={'tl-item' + (state ? ' ' + state : '') + (x.leads.some(isMine) ? ' me' : '') + (isAway ? ' bad' : '')}>
-                    <span class="tl-time">{x.start ? hm(x.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
-                    <span class="tl-body"><b><LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} /></b>{state === 'now' && <span class="badge good" style="margin-left:6px">Now</span>}{x.start && x.end && <span class="small mute" style="display:block">{span(x.start, x.end)}</span>}</span>
+                  <div class={'tl-item' + (state ? ' is-' + state : '') + (x.leads.some(isMine) ? ' me' : '') + (isAway ? ' bad' : '')}>
+                    <span class="tl-time">{state === 'now' ? 'Now' : x.start ? hm(x.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
+                    <span class="tl-body"><b><LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} /></b>{x.start && x.end && <span class="small mute" style="display:block">{state === 'now' ? 'until ' + hm(x.end) : span(x.start, x.end)}</span>}</span>
                   </div>
                 );
               })())}

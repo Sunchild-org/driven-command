@@ -14,7 +14,7 @@ import { lower } from './util.js';
 
 const DEVICE_KEY = 'dc-device-id';
 const ON_KEY = 'dc-push-on';
-const SEEN_EVERY = 24 * 3600e3; // the "last seen" date is refreshed at most once a day
+const SEEN_EVERY = 10 * 60e3; // "last opened" is saved at most once in ten minutes
 
 export const tokenPath = (deviceId) => 'pushTokens/' + deviceId;
 
@@ -225,8 +225,7 @@ export async function requestTest() {
 
 /**
  * On every app start: if alerts are on, make sure the saved token is still the
- * phone's current one (browsers sometimes renew it), and mark the phone as seen
- * at most once a day so Operations can tell which phones are still active.
+ * phone's current one (browsers sometimes renew it), and note that the app was opened.
  */
 export const refreshAlerts = (user) => inTurn(() => inTime(refresh(user)).catch(() => {}));
 async function refresh(user) {
@@ -239,13 +238,22 @@ async function refresh(user) {
       saveToken(token, user);
       return;
     }
-    const lastSeen = Number(store.get(ON_KEY + '-seen')) || 0;
-    if (Date.now() - lastSeen > SEEN_EVERY) {
-      patchDoc(tokenPath(deviceId()), { seen: Date.now(), name: user.name || '' });
-      store.set(ON_KEY + '-seen', String(Date.now()));
-    }
+    await noteOpened(user);
     await shareLastAlert();
   } catch (e) {
     /* no signal or a browser hiccup: try again next time the app opens */
   }
+}
+
+/**
+ * The app was opened, or came back to the screen: keep the time, so Operations can see who is using it.
+ * Only phones with alerts on have a record to keep it in. It is never worth an error message, so a failure stays quiet.
+ */
+export async function noteOpened(user) {
+  if (alertState() !== 'on' || store.get(ON_KEY + '-email') !== lower(user.email)) return;
+  const now = Date.now();
+  const lastSaved = Number(store.get(ON_KEY + '-seen')) || 0;
+  if (now - lastSaved < SEEN_EVERY) return;
+  store.set(ON_KEY + '-seen', String(now));
+  await getEngine().patch(tokenPath(deviceId()), { seen: now, name: user.name || '' }).catch(() => {});
 }

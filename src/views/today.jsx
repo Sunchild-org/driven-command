@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
 import { useApp, Icon, Empty, Sec, YearBadge, toast } from '../ui.jsx';
-import { useCol, usePrayers, useRecentTasks, useDocs, go, homeDays } from '../lib/hooks.js';
+import { useCol, usePrayers, useRecentTasks, useDocs, useNow, go, homeDays } from '../lib/hooks.js';
 import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/model.js';
 import { sessionsFrom, sessionsOn } from '../lib/sessions.js';
 import { personFor } from '../lib/people.js';
 import { sharedTimes } from '../lib/rota.js';
-import { LiveCard, PrayerNow } from './livecard.jsx';
+import { OnNow, isOnCard } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, andList, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
@@ -19,7 +19,7 @@ export function Today() {
   const mySessions = useMySessions();
   const [tasks] = useRecentTasks(3);
   const [progs] = useCol('programmes', [['start', '>=', addDays(today(), -60)]]);
-  const [prayers] = usePrayers(homeDays());
+  const [prayers] = usePrayers(homeDays(full));
   const [unav] = useCol(full ? 'unavailable' : null, [['date', '>=', addDays(today(), -1)]]);
   const [open, setOpen] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -38,7 +38,9 @@ export function Today() {
   /* An event that is on today has its own Live card, so "Next event" is the first one after it. */
   const later = upcoming.filter((p) => !happening.some((h) => h.id === p.id));
   const nextEv = later[0];
-  const todayPrayer = sessionsOn(t, prayers).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)); // last night's too, while it is still on
+  const now = new Date(useNow());
+  const isAtTop = (s) => isOnCard(s, now);
+  const todayPrayer = sessionsOn(t, prayers).filter((s) => !isAtTop(s)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)); // last night's too, while it is still on
   const noHost = prayers.filter((s) => s.date >= t && s.date <= addDays(t, 3) && !clean(s.host));
   const noHostLater = noHost.filter((s) => s.date !== t);
   const noLeadsLater = prayers.filter((s) => s.date > t && s.date <= addDays(t, 3) && !(s.leads || []).some((l) => clean(l.name)));
@@ -59,7 +61,7 @@ export function Today() {
     <div>
       <h1 class="greet">{hello}, {firstName(name)}<small>{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</small></h1>
 
-      <PrayerNow events={happening} />
+      <OnNow events={progs} privOf={privOf} linkTo={(p) => '#/programmes/' + p.id + '?s=during&t=live'} />
 
       <div class="strip">
         <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>
@@ -74,7 +76,6 @@ export function Today() {
 
       {/* ---- Act now: what needs you before anything else ---- */}
       <div class="month group">Act now</div>
-      {happening.map((p) => <LiveCard p={p} priv={privOf(p.id)} href={'#/programmes/' + p.id + '?s=during&t=live'} />)}
       <OwnerReminders part="top" />
       <Sec title="Needs you" count={needs.length || null} />
       {!needs.length ? <Empty title="All clear">No flagged or overdue tasks right now.</Empty> : (
@@ -87,7 +88,7 @@ export function Today() {
       {/* ---- Today: prayer, your own sessions and tasks ---- */}
       <div class="month group">Today</div>
       <Sec title="Today's prayer"><a class="lnk" href="#/rhythms">Rota</a></Sec>
-      {!todayPrayer.length ? <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty> : todayPrayer.map((s) => (
+      {!todayPrayer.length ? (prayers.some(isAtTop) ? <p class="small mute">It is at the top of this page.</p> : <Empty title="No prayer session on the rota today">Set up the rota in Prayer.</Empty>) : todayPrayer.map((s) => (
         <a class="card tap" href={'#/rhythms?d=' + s.date} style="text-decoration:none;color:inherit">
           <div class="row"><b class="grow">{s.title} · {span(s.start, s.end)}{s.date < t ? ' · since last night' : ''}</b>{!clean(s.host) && <span class="badge bad">No host</span>}</div>
           <div class="small mute">Host: {s.host || 'not set'}{s.moderator ? ' · Moderator: ' + s.moderator : ''}</div>

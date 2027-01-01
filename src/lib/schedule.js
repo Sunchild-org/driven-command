@@ -38,8 +38,17 @@ const tidy = (text) => String(text || '')
 /* WhatsApp's *bold* and _italic_ marks, and bullets or emoji in front of a line */
 const tidyLine = (line) => line.replace(/[*_~`]/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
 
+/**
+ * One pasted line without its bullet, marks and hidden characters. `plain` has every dash written the same way, so a date
+ * can be read from it. `raw` is the same length and keeps the line's own words and dashes.
+ */
+export const plainLine = (line) => {
+  const raw = tidyLine(line.replace(INVISIBLE, '').replace(SPACES, ' '));
+  return { raw, plain: raw.replace(DASHES, '-') };
+};
+
 /* ---------- dates ---------- */
-const WEEKDAY = /^(?:mon|tues?|weds?|wednes|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b[\s.,:)-]*/i;
+export const WEEKDAY = /^(?:mon|tues?|weds?|wednes|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\b[\s.,:)-]*/i;
 const FULL_DATES = [ // each with where its year, month and day are
   [/^(\d{4})-(\d{2})-(\d{2})\b/, (m) => [m[1], +m[2], m[3]]],
   [/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)/, (m) => [m[3], +m[2], m[1]]], // day first: 02/01/27 is 2 January
@@ -53,17 +62,17 @@ const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight',
 const DAY_N = re('^day\\s*(\\d{1,2}|' + NUMBERS.join('|') + ')\\b[\\s.,:)-]*'); // "Day 1" is the first day of the run
 const DATE_INSIDE = re('\\b\\d{1,2}(?:st|nd|rd|th)?[\\s-]*(?:of\\s+)?' + MONTH + '\\b|\\b' + MONTH + '[\\s.-]*\\d{1,2}(?:st|nd|rd|th)?\\b(?![:.]\\d)|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b\\d{1,2}/\\d{1,2}\\b');
 
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+export const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 /** The day of the week written at the start of the text ("Fri 1 Jan", "1. Fri", "(Friday)"), as 'fri', or ''. */
-const weekdaySaid = (text) => {
+export const weekdaySaid = (text) => {
   const m = WEEKDAY.exec(withoutLabel(text).replace(LIST_NUMBER, '').replace(/^[\s:,(|.-]+/, ''));
   return m ? lower(m[0]).slice(0, 3) : '';
 };
-const fullDay = (date) => parseDate(date).toLocaleDateString('en-GB', { weekday: 'long' });
-const say = (date) => +date.slice(8) + ' ' + MONTHS[+date.slice(5, 7) - 1].replace(/^./, (c) => c.toUpperCase());
+export const fullDay = (date) => parseDate(date).toLocaleDateString('en-GB', { weekday: 'long' });
+export const say = (date) => +date.slice(8) + ' ' + MONTHS[+date.slice(5, 7) - 1].replace(/^./, (c) => c.toUpperCase());
 
 /** A date with its month at the start of the text: { day, month, year, rest }, or null. */
-function fullDate(text) {
+export function fullDate(text) {
   for (const [pattern, parts] of FULL_DATES) {
     const m = pattern.exec(text);
     if (!m) continue;
@@ -75,7 +84,7 @@ function fullDate(text) {
 }
 const withoutLabel = (line) => line.replace(/^(?:date\s*[:-]\s*|on\s+(?=\d))/i, '');
 /** What date a line starts with, however it is written. `full` means it has a month, or is "Day 1". */
-function dateOf(line) {
+export function dateOf(line) {
   let rest = withoutLabel(line);
   const n = DAY_N.exec(rest);
   if (n) {

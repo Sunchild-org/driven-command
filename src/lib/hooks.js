@@ -124,8 +124,14 @@ export function useNow(every = 30e3) {
   return now;
 }
 
-/** The days the home screens need: yesterday (a night session may still be on) to two weeks ahead. One shared query, so it is read once. */
-export const homeDays = () => [['date', '>=', addDays(today(), -1)], ['date', '<=', addDays(today(), 14)]];
+/**
+ * How many days ahead the home screens look. Operations plans two weeks ahead. Everyone else gets one week, because the
+ * free plan counts every session loaded on every phone.
+ */
+export const daysAhead = (full) => (full ? 14 : 7);
+
+/** The days the home screens load: from yesterday, because a night session may still be on. One shared query, so it is read once. */
+export const homeDays = (full) => [['date', '>=', addDays(today(), -1)], ['date', '<=', addDays(today(), daysAhead(full))]];
 
 /** Prayer-rota sessions, with covers applied (see withPrayerCovers). Same shape as useCol: [list, loaded]. */
 export function usePrayers(filters, on = true, needAll = false) {

@@ -65,7 +65,7 @@ async def main():
         s = [v for v in await stored(pg) if v['date'] == '2027-01-05' and v['start'] == '06:00'][0]
         chk(s['note'] == 'Focus: thanksgiving' and len(s['leads']) == 4, 'a prayer focus goes on without touching the leads')
         await pg.reload(); await pg.wait_for_timeout(1000)
-        chk('Focus: thanksgiving' in await pg.locator('.tl-session').first.inner_text(), 'the focus shows on the rota')
+        chk('thanksgiving' in await pg.locator('.tl-session').first.inner_text(), 'the focus shows on the rota')
         await pg.locator('.tl-session').first.scroll_into_view_if_needed(); await pg.screenshot(path='/tmp/month-focus.png')
         chk(not errs, 'no errors ' + str(errs[:2]))
         await b.close()

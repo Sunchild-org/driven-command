@@ -827,6 +827,8 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 /* you: solid and larger. The day colours (green, red, amber) are kept for the week above. */
 .tl-item.me::before { left: -8px; top: 12px; width: 14px; height: 14px; background: var(--acc); }
 .tl-item.bad::before { background: var(--bad); }
+.tl-item.past { opacity: 0.55; }
+.tl-item.now::before { background: var(--good); }
 .tl-item.gap { border-left-color: var(--bad); border-left-style: dashed; color: var(--bad); }
 .tl-item.gap::before { background: var(--bad); }
 .tl-time { width: 64px; flex: none; font-size: 0.8rem; font-weight: 700; color: var(--mute); font-variant-numeric: tabular-nums; padding-top: 1px; }
@@ -857,6 +859,7 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--ink); }
 @keyframes livedot { 50% { opacity: 0.25; } }
 .nowbig { font: 700 1.35rem/1.2 var(--head, var(--body)); margin-top: 10px; }
 .nowbig small { font-size: 0.85rem; font-weight: 500; opacity: 0.7; }
+.yourturn { margin-top: 8px; font-weight: 700; font-size: 0.95rem; color: var(--gold2); }
 .behind { margin-top: 8px; font-weight: 700; font-size: 0.85rem; color: var(--bad); }
 .upnext.mineup { background: var(--sa); box-shadow: inset 3px 0 0 var(--gold); }
 

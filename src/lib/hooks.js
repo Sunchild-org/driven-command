@@ -114,6 +114,16 @@ export function useRoute() {
 }
 export const go = (path) => { location.hash = '#/' + path; };
 
+/** The time now, refreshed every 30 seconds (or `every` ms) so the screen keeps up without a tap. */
+export function useNow(every = 30e3) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
 /** The days the home screens need: yesterday (a night session may still be on) to two weeks ahead. One shared query, so it is read once. */
 export const homeDays = () => [['date', '>=', addDays(today(), -1)], ['date', '<=', addDays(today(), 14)]];
 

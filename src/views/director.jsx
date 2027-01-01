@@ -8,7 +8,7 @@ import { taskSort, teamName } from './tasks.jsx';
 import { TeamNoteForm } from './after.jsx';
 import { typeName } from './programmes.jsx';
 import { DayPlans, ReadItems, isMeIn } from './during.jsx';
-import { LiveCard } from './livecard.jsx';
+import { LiveCard, PrayerNow } from './livecard.jsx';
 import { Live } from './live.jsx';
 import { atTime, minsOf, sessionsOn } from '../lib/sessions.js';
 import { useMySessions, MySessions } from './reminders.jsx';
@@ -52,6 +52,8 @@ export function MyTasks() {
   return (
     <div>
       <h1 class="greet">Hello, {firstName(name)}<small>{live.length ? `You have ${live.length} open task${live.length > 1 ? 's' : ''}${overdue.length ? `, ${overdue.length} overdue` : ''}.` : "You're all caught up."}</small></h1>
+
+      <PrayerNow events={happening} />
 
       <div class="strip" style="grid-template-columns:repeat(3,1fr)">
         <div class="hot"><b>{live.length}</b><span>Open</span></div>

@@ -5,7 +5,7 @@ import { P, checkpoint, saveTask, taskContact, reminderMessage } from '../lib/mo
 import { sessionsFrom, sessionsOn } from '../lib/sessions.js';
 import { personFor } from '../lib/people.js';
 import { sharedTimes } from '../lib/rota.js';
-import { LiveCard } from './livecard.jsx';
+import { LiveCard, PrayerNow } from './livecard.jsx';
 import { runningNow } from '../lib/plan.js';
 import { firstName, today, addDays, daysBetween, fmtDay, fmtShort, rel, range, span, andList, clean, lower, plural, openWA, isMeIn } from '../lib/util.js';
 import { TaskList, TaskSheet, taskSort } from './tasks.jsx';
@@ -58,6 +58,8 @@ export function Today() {
   return (
     <div>
       <h1 class="greet">{hello}, {firstName(name)}<small>{fmtDay(t)} · {live.length ? plural(live.length, 'open task') : 'No open tasks'}</small></h1>
+
+      <PrayerNow events={happening} />
 
       <div class="strip">
         <div class={flagged.length ? 'bad' : ''}><b>{flagged.length}</b><span>Flagged</span></div>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useApp, Icon, toast } from '../ui.jsx';
-import { useCol, usePrayers, homeDays } from '../lib/hooks.js';
+import { useCol, usePrayers, useNow, homeDays } from '../lib/hooks.js';
 import { setDoc, getDoc, patchDoc, addCover, DELETE } from '../lib/db.js';
 import { P, saveProg, sessionMessage } from '../lib/model.js';
 import { today, addDays, hm, span, openWA, lower, fmtDay, stageOf, isForSession, isMeIn, rel, tookOver, lastCover, isSuperseded, undoOnRota, placeCover, holderOf, splitNames } from '../lib/util.js';
@@ -53,7 +53,6 @@ function useAnswers(conf) {
   return { answerOf, answer };
 }
 
-const useNow = (every = 30000) => { const [n, setN] = useState(Date.now()); useEffect(() => { const h = setInterval(() => setN(Date.now()), every); return () => clearInterval(h); }, []); return n; };
 
 const SOON = 24 * 3600e3;
 const roleWord = (s) => (s.isHost ? 'host' : 'lead');

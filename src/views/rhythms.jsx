@@ -1,11 +1,12 @@
 import { useState, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, toast, arr, RowTools } from '../ui.jsx';
-import { useCol, usePrayers, go } from '../lib/hooks.js';
+import { useCol, usePrayers, useNow, go } from '../lib/hooks.js';
 import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, andList, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
 import { sessionsOn } from '../lib/sessions.js';
+import { prayerNow, slotState } from '../lib/prayernow.js';
 import { PersonText } from './person.jsx';
 import { parseByDate, parseList, planRota, moveLeads, onWeekdays, sharedTimes, sessionsByTime, OWN_TIMES } from '../lib/rota.js';
 
@@ -267,6 +268,7 @@ function timelineItems(session, leads, gaps) {
 
 /* ---------- one day as a timeline ---------- */
 function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAdd, manage }) {
+  const now = new Date(useNow());
   return (
     <div style="margin-top:16px">
       <div class="month">{date === today() ? 'Today · ' : ''}{fmtDay(date)}</div>
@@ -283,6 +285,7 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
           <div class="tl-session">
             <button class="tl-head" onClick={() => onOpen(s)} disabled={!canOpen}>
               <span class="grow"><b>{s.title || 'Prayer'}</b><span class="small mute" style="display:block">{span(s.start, s.end)}</span></span>
+              {prayerNow(s, now) && <span class="livebadge"><i></i>LIVE</span>}
               {!clean(s.host) && manage ? <span class="badge bad">No host</span> : null}
             </button>
             {clean(s.host) && <div class="tl-role"><span>Host</span>{s.host}</div>}
@@ -297,10 +300,11 @@ function DayTimeline({ date, sessions, unav, isMine, onOpen, canOpen, full, onAd
               ) : (() => {
                 const x = it.slot;
                 const isAway = x.leads.some((l) => isUnavailable(l, s.date, unav));
+                const state = slotState(s, x, now);
                 return (
-                  <div class={'tl-item' + (x.leads.some(isMine) ? ' me' : '') + (isAway ? ' bad' : '')}>
+                  <div class={'tl-item' + (state ? ' ' + state : '') + (x.leads.some(isMine) ? ' me' : '') + (isAway ? ' bad' : '')}>
                     <span class="tl-time">{x.start ? hm(x.start) : someUntimed(s) ? 'No time' : hm(s.start)}</span>
-                    <span class="tl-body"><b><LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} /></b>{x.start && x.end && <span class="small mute" style="display:block">{span(x.start, x.end)}</span>}</span>
+                    <span class="tl-body"><b><LeadNames leads={x.leads} date={s.date} unav={unav} isMine={isMine} /></b>{state === 'now' && <span class="badge good" style="margin-left:6px">Now</span>}{x.start && x.end && <span class="small mute" style="display:block">{span(x.start, x.end)}</span>}</span>
                   </div>
                 );
               })())}

@@ -12,7 +12,7 @@
 */
 const CACHE = 'dc-app-v4';
 const PAGE = './index.html';
-const ALERTS = 'dc-alerts'; // holds one note: when this phone last got an alert (read by src/lib/push.js)
+const ALERTS = 'dc-alerts'; // two notes shared with src/lib/push.js: when this phone last got an alert, and where to report it
 
 /** Keep a page only once the files it needs are on the phone too, so the saved copy always opens. */
 async function keepPage(cache, res) {
@@ -111,9 +111,68 @@ async function noteArrival() {
   }
 }
 
+/** The signed-in person, as Firebase keeps them on this phone. Null when nobody is signed in. */
+function savedUser(key) {
+  return new Promise((done) => {
+    const open = indexedDB.open('firebaseLocalStorageDb');
+    open.onupgradeneeded = () => open.transaction.abort(); // it was not there: do not leave an empty one behind
+    open.onerror = () => done(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      const finish = (user) => {
+        db.close();
+        done(user);
+      };
+      try {
+        const read = db.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').get(key);
+        read.onsuccess = () => finish(read.result ? read.result.value : null);
+        read.onerror = () => finish(null);
+      } catch (e) {
+        finish(null);
+      }
+    };
+  });
+}
+
+/** Proof of who is signed in, for the database. It lasts an hour, so after that a new one is asked for. */
+async function signInProof(user, renewUrl) {
+  const saved = user.stsTokenManager;
+  if (saved.expirationTime > Date.now() + 60e3) return saved.accessToken;
+  const res = await fetch(renewUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(saved.refreshToken)
+  });
+  return res.ok ? (await res.json()).id_token : '';
+}
+
+/**
+ * Tells Operations that an alert reached this phone, at the moment it does, with the app closed.
+ * When it cannot (no signal, signed out), the app sends the time itself the next time it opens.
+ */
+async function reportArrival(time) {
+  try {
+    const note = await (await caches.open(ALERTS)).match('./report-to');
+    if (!note) return;
+    const to = await note.json();
+    const user = await savedUser(to.userKey);
+    if (!user || String(user.email).toLowerCase() !== to.email) return;
+    const proof = await signInProof(user, to.renewUrl);
+    if (!proof) return;
+    await fetch(to.saveUrl, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer ' + proof, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { got: { integerValue: String(time) } } })
+    });
+  } catch (e) {
+    /* the alert itself matters more than the report */
+  }
+}
+
 self.addEventListener('push', (event) => {
   const alert = readAlert(event);
   event.waitUntil(noteArrival());
+  event.waitUntil(reportArrival(Date.now()));
   event.waitUntil(self.registration.showNotification(alert.title, {
     body: alert.body,
     icon: './icon-192.png',

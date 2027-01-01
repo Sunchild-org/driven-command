@@ -8,7 +8,7 @@
 
   One document per phone, so a person with two phones gets alerts on both.
 */
-import { DEMO, VAPID_KEY } from '../config.js';
+import { DEMO, FIREBASE_CONFIG, VAPID_KEY } from '../config.js';
 import { setDoc, patchDoc, delDoc, getEngine } from './db.js';
 import { lower } from './util.js';
 
@@ -97,7 +97,25 @@ async function currentToken() {
   return m.getToken(msg, options);
 }
 
+/**
+ * Leaves a note for public/sw.js, which receives the alerts: where to report that one arrived, and for whom.
+ * The saved address must already exist, so a phone that was removed is never added back.
+ */
+async function setReporting(user) {
+  const { apiKey, projectId } = FIREBASE_CONFIG;
+  const note = {
+    email: lower(user.email),
+    userKey: 'firebase:authUser:' + apiKey + ':[DEFAULT]',
+    renewUrl: 'https://securetoken.googleapis.com/v1/token?key=' + apiKey,
+    saveUrl: 'https://firestore.googleapis.com/v1/projects/' + projectId + '/databases/(default)/documents/' + tokenPath(deviceId()) +
+      '?updateMask.fieldPaths=got&currentDocument.exists=true'
+  };
+  await (await caches.open('dc-alerts')).put('./report-to', new Response(JSON.stringify(note)));
+}
+const stopReporting = async () => (await caches.open('dc-alerts')).delete('./report-to');
+
 function saveToken(token, user) {
+  setReporting(user).catch(() => {});
   const now = Date.now();
   setDoc(tokenPath(deviceId()), {
     email: lower(user.email),
@@ -128,6 +146,7 @@ export async function turnOnAlerts(user) {
 
 export const turnOffAlerts = () => inTurn(turnOff);
 async function turnOff() {
+  stopReporting().catch(() => {});
   delDoc(tokenPath(deviceId())); // first: on weak data the next step can take longer than signing out waits
   try {
     const { m, messaging: msg } = await messaging();
@@ -238,6 +257,7 @@ async function refresh(user) {
       saveToken(token, user);
       return;
     }
+    await setReporting(user).catch(() => {});
     await noteOpened(user);
     await shareLastAlert();
   } catch (e) {

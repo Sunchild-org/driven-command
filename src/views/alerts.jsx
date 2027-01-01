@@ -320,12 +320,15 @@ const whenWas = (ms) => {
   return day + ', ' + clockOf(ms);
 };
 
+/* From this moment phones report each alert as it arrives. Before someone opens this version, theirs is only known up to their last visit. */
+const REPORTS_SINCE = Date.parse('2027-01-01T20:30:00+01:00');
+
 /** How one person's alerts stand, in words, with a colour, and when they last opened the app. The robot tells the owner separately the moment a phone stops. */
 function phoneState(phones) {
   if (!phones.length) return { text: 'Not on yet', times: [], color: 'var(--bad)', ok: false };
   const seen = Math.max(...phones.map((x) => x.seen || 0));
   const got = Math.max(...phones.map((x) => x.got || 0));
-  const times = [seen && 'Last opened ' + whenWas(seen), got && 'Last alert ' + whenWas(got)].filter(Boolean);
+  const times = [seen && 'Last opened ' + whenWas(seen), got && (seen < REPORTS_SINCE ? 'Last alert, up to that time: ' : 'Last alert received ') + whenWas(got)].filter(Boolean);
   if (Date.now() - seen > WEEK) return { text: 'App not opened for over a week', times, color: 'var(--warn)', ok: false };
   return { text: 'Alerts on', times, color: 'var(--good)', ok: true };
 }

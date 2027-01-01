@@ -45,7 +45,7 @@ async def main():
         await pg.reload(); await pg.wait_for_timeout(1300)
         t = await pg.inner_text('.phones')
         await pg.locator('.phones').screenshot(path='/tmp/audit/people.png')
-        ok('People shows how each phone stands', 'Alerts on' in t and 'Last opened today, ' in t and 'Last alert today, ' in t and 'not opened for over a week' in t and 'Not on yet' in t, t)
+        ok('People shows how each phone stands', 'Alerts on' in t and 'Last opened today, ' in t and ('Last alert received today, ' in t or 'up to that time: today, ' in t) and 'not opened for over a week' in t and 'Not on yet' in t, t)
         ok('and no word like "inactive"', 'inactive' not in t.lower())
         ok('no errors', not errs, errs)
         await b.close()

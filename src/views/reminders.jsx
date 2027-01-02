@@ -8,7 +8,7 @@ import { sessionsFrom, coverOpensAt, coverTime } from '../lib/sessions.js';
 import { personFor, isMySession } from '../lib/people.js';
 import { sharedTimes } from '../lib/rota.js';
 import { focusText } from '../lib/focus.js';
-import { repairIfNeeded } from '../lib/push.js';
+import { checkAddress } from '../lib/push.js';
 
 const confId = (s, email) => (s.progId || 'x') + '_' + s.date + '_' + s.itemId + '_' + lower(email);
 /* The banner shows again at the same moments as the phone alerts: the day before or morning of, 1 hour before, and 10 minutes before. */
@@ -56,6 +56,7 @@ function useAnswers(conf) {
 
 
 const SOON = 24 * 3600e3;
+const LATEST = 6 * 60e3; // after this, "You are on at" can no longer arrive
 const roleWord = (s) => (s.isHost ? 'host' : 'lead');
 
 /**
@@ -70,9 +71,14 @@ export function SessionNotice({ compact = false }) {
   const [, bump] = useState(0);
   const mine = sessionsFrom(progs, prayers, 2).filter((s) => isMySession(s, email, names, everyone));
 
-  /* if the alert for a session just gone never reached this phone, its address is renewed */
-  const lastDue = Math.max(0, ...mine.filter((s) => s.at < now && now - s.at < SOON && (answerOf(s) || {}).status !== 'cant').map((s) => s.at - 10 * 60e3));
-  useEffect(() => { repairIfNeeded({ email, name }, lastDue); }, [email, lastDue]);
+  /* if the alert for a session just gone never reached this phone, its address is checked. It may still come up to 5 minutes after the start. */
+  const lastDue = Math.max(0, ...mine.filter((s) => now - s.at > LATEST && now - s.at < SOON && (answerOf(s) || {}).status !== 'cant').map((s) => s.at - 10 * 60e3));
+  useEffect(() => {
+    const check = () => checkAddress({ email, name }, lastDue);
+    check();
+    const timer = setInterval(check, 60e3);
+    return () => clearInterval(timer);
+  }, [email, lastDue]);
 
   const soon = mine.filter((s) => s.at - now > -3 * 60e3 && s.at - now <= SOON);
   const waiting = soon.filter((s) => s.at > now && !answerOf(s));

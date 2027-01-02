@@ -98,6 +98,16 @@ async function currentToken() {
 }
 
 /**
+ * Cancels this phone's address on the phone itself. Google's own "deleteToken" asks the server first, and when the answer gets
+ * lost on weak data it keeps handing out the cancelled address for ever. Without its subscription it must make a new one.
+ */
+async function dropAddress() {
+  const registration = await navigator.serviceWorker.getRegistration('./');
+  const subscription = registration && await registration.pushManager.getSubscription();
+  if (subscription) await subscription.unsubscribe();
+}
+
+/**
  * Leaves a note for public/sw.js, which receives the alerts: where to report that one arrived, and for whom.
  * The saved address must already exist, so a phone that was removed is never added back.
  */
@@ -131,6 +141,7 @@ function saveToken(token, user) {
   store.set(ON_KEY + '-email', lower(user.email));
   store.set(ON_KEY + '-renewed', String(now));
   store.del(ON_KEY + '-ask');
+  store.del(ON_KEY + '-renewing');
 }
 
 /** Must be called from a tap: phones only show the permission question after a tap. */
@@ -138,6 +149,7 @@ export async function turnOnAlerts(user) {
   const answer = await Notification.requestPermission();
   if (answer !== 'granted') throw new Error(answer === 'denied' ? 'blocked' : 'not-now');
   await inTurn(() => inTime((async () => {
+    await dropAddress(); // one left from before may have been cancelled already
     const token = await currentToken();
     if (!token) throw new Error('No alert address came back. Check your data connection and try again.');
     saveToken(token, user);
@@ -154,7 +166,9 @@ async function turnOff() {
   } catch (e) {
     /* already gone; the robot stops either way, because the saved token is removed */
   }
+  await dropAddress().catch(() => {});
   store.del(ON_KEY);
+  store.del(ON_KEY + '-renewing');
 }
 
 /** When an alert last reached this phone (0 when none has). The service worker writes it down. */
@@ -177,54 +191,92 @@ export function testResult(askedAt, arrivedAt, now = Date.now()) {
   return now - askedAt < TEST_WAIT ? 'waiting' : 'missing';
 }
 
-/** Give this phone a new alert address. If the connection drops halfway, refreshAlerts finishes it the next time the app opens. */
+/**
+ * Give this phone a new alert address. The old one has to be cancelled first, so until the new one is saved the phone gets
+ * nothing. A note is kept meanwhile: if the data drops or the app is closed halfway, finishRenewal picks it up.
+ */
 export const resetAlerts = (user) => inTurn(() => inTime(reset(user)));
 async function reset(user) {
-  const { m, messaging: msg } = await messaging();
-  await m.deleteToken(msg);
+  await messaging(); // loaded first, so weak data cannot stop this halfway for that reason
+  store.set(ON_KEY + '-renewing', '1');
+  await dropAddress();
   const token = await currentToken();
   if (!token) throw new Error('No alert address came back.');
   saveToken(token, user);
 }
 
-const QUIET_DAYS = 3;
+/** Was a renewal cut short? Then this phone has no working address yet. */
+export const isHalfRenewed = () => store.get(ON_KEY + '-renewing') === '1';
 
-/**
- * Does this phone's address need renewing? Yes when an alert that was due (`expectedAt`) never came,
- * or when nothing at all has come for a few days. A renewal is not repeated for the same reason.
- */
-export function needsRepair({ now, arrivedAt, renewedAt, expectedAt = 0 }) {
-  const lastGood = Math.max(arrivedAt, renewedAt);
-  return expectedAt > lastGood || now - lastGood > QUIET_DAYS * 24 * 3600e3;
+/** Gets the new address that a cut-short renewal still owes this phone. Called when the app opens or returns, and while it is open. */
+export function finishRenewal(user) {
+  if (!isHalfRenewed() || alertState() !== 'on' || !navigator.onLine) return Promise.resolve(false);
+  return inTurn(() => inTime((async () => {
+    if (!isHalfRenewed()) return false; // finished while this one waited its turn
+    const token = await currentToken();
+    if (!token) return false;
+    saveToken(token, user);
+    return true;
+  })())).catch(() => false); // still no data: tried again shortly
 }
 
-let repairing = false;
+const QUIET_DAYS = 3;
+const HOUR = 3600e3;
 
-/** True when this phone looks dead but needs a tap to repair (see repairIfNeeded). */
+/**
+ * Might this phone's address have stopped working? Perhaps, when an alert that was due (`expectedAt`) never came,
+ * or when nothing at all has come for a few days. It may also just have been offline, so this only asks for a test.
+ */
+export function looksSilent({ now, arrivedAt, renewedAt, expectedAt = 0 }) {
+  const lastGood = Math.max(arrivedAt, renewedAt);
+  return expectedAt > lastGood || now - lastGood > QUIET_DAYS * 24 * HOUR;
+}
+
+/** The app's own test may take a little longer than one asked for by hand, and is not repeated within a day. */
+export const CHECK_WAIT = 12 * 60e3;
+const CHECK_AGAIN = 24 * HOUR;
+
+/**
+ * What to do about this phone's address: 'nothing', 'test' (ask the robot for one), 'wait' (one is on its way) or
+ * 'renew' (the test never came, so the address really is dead). `testedAt` is when the app last asked for a test itself.
+ */
+export function nextStep({ now, arrivedAt, renewedAt, expectedAt, testedAt }) {
+  const isAnswered = arrivedAt >= testedAt || renewedAt >= testedAt;
+  if (testedAt && !isAnswered) return now - testedAt < CHECK_WAIT ? 'wait' : 'renew';
+  const hour = new Date(now).getHours();
+  const isRobotAwake = hour >= 6 && hour < 23; // at night it answers slowly
+  if (!isRobotAwake || now - testedAt < CHECK_AGAIN) return 'nothing';
+  return looksSilent({ now, arrivedAt, renewedAt, expectedAt }) ? 'test' : 'nothing';
+}
+
+let isChecking = false;
+
+/** True when this phone looks dead but needs a tap to repair (see checkAddress). */
 export const needsTap = () => store.get(ON_KEY + '-ask') === '1';
 
 /**
- * Run when the app opens: renews the address by itself when it looks dead.
+ * Run while the app is open: makes sure alerts still reach this phone, and renews its address only when a test shows that they do not.
  * `expectedAt`: when this person's last session alert was due.
  * An iPhone may refuse a new address without a tap, so there it asks on the home screen instead of risking a working one.
  */
-export async function repairIfNeeded(user, expectedAt) {
-  if (repairing || alertState() !== 'on' || !navigator.onLine) return false;
-  const arrivedAt = await lastAlertAt();
-  const renewedAt = Number(store.get(ON_KEY + '-renewed')) || 0;
-  if (isIphone()) {
-    if (expectedAt > Math.max(arrivedAt, renewedAt)) store.set(ON_KEY + '-ask', '1');
-    return false;
-  }
-  if (!needsRepair({ now: Date.now(), arrivedAt, renewedAt, expectedAt })) return false;
-  repairing = true;
+export async function checkAddress(user, expectedAt) {
+  if (isChecking || isHalfRenewed() || alertState() !== 'on' || !navigator.onLine) return;
+  isChecking = true;
   try {
-    await resetAlerts(user);
-    return true;
+    const numberIn = (name) => Number(store.get(ON_KEY + name)) || 0;
+    const arrivedAt = await lastAlertAt();
+    const step = nextStep({ now: Date.now(), arrivedAt, renewedAt: numberIn('-renewed'), expectedAt, testedAt: numberIn('-tested') });
+    if (step === 'nothing') store.del(ON_KEY + '-ask');
+    if (step === 'test') {
+      store.set(ON_KEY + '-tested', String(Date.now()));
+      await requestTest();
+    }
+    if (step === 'renew' && isIphone()) store.set(ON_KEY + '-ask', '1');
+    else if (step === 'renew') await resetAlerts(user);
   } catch (e) {
-    return false; // tried again the next time the app opens
+    /* tried again a little later */
   } finally {
-    repairing = false;
+    isChecking = false;
   }
 }
 

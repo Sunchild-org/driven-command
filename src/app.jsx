@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { DEMO } from './config.js';
 import { onUser, signIn, signOut, demoAs } from './lib/auth.js';
-import { refreshAlerts, noteOpened } from './lib/push.js';
+import { refreshAlerts, noteOpened, finishRenewal } from './lib/push.js';
 import { onStatus, onError, getDoc, getFresh, patchDoc } from './lib/db.js';
 import { NEWER_TEMPLATES, NEWER_TYPES, completeSettings } from './lib/defaults.js';
 import { Safety } from './safety.jsx';
@@ -256,9 +256,20 @@ function Shell({ user, member }) {
   useEffect(() => {
     const me = { email: user.email, name: myName };
     refreshAlerts(me);
-    const cameBack = () => document.visibilityState === 'visible' && noteOpened(me);
+    const finish = () => finishRenewal(me);
+    const cameBack = () => {
+      if (document.visibilityState !== 'visible') return;
+      noteOpened(me);
+      finish();
+    };
+    const timer = setInterval(finish, 20e3); // does nothing unless a renewal was cut short
     document.addEventListener('visibilitychange', cameBack);
-    return () => document.removeEventListener('visibilitychange', cameBack);
+    addEventListener('online', finish);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', cameBack);
+      removeEventListener('online', finish);
+    };
   }, [user.email]);
 
   /* everyone a name on the rota can mean. Directors cannot read the People list, so they know themselves and the Teams contacts. */

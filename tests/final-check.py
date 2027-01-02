@@ -5,7 +5,8 @@ T = datetime.date.today(); D = T.isoformat()
 SHOTS = os.environ.get('SHOTS')
 URL = 'http://localhost:4173/?demo'
 USERS = {'owner': ('demo-owner', 'owner@demo.local', 'Demo Owner'), 'coowner': ('demo-co', 'co@demo.local', 'Programmes director'),
-         'ada': ('demo-music', 'music@demo.local', 'Ada'), 'tolu': ('demo-tech', 'tech@demo.local', 'Tolu'), 'setman': ('demo-lead', 'setman@demo.local', 'Setman')}
+         'ada': ('demo-music', 'music@demo.local', 'Ada'), 'tolu': ('demo-tech', 'tech@demo.local', 'Tolu'), 'setman': ('demo-lead', 'setman@demo.local', 'Setman'),
+         'zara': ('demo-zara', 'zara@demo.local', 'Zara')}
 BAD = [0]
 def chk(name, ok, extra=''):
     print(('PASS ' if ok else 'FAIL ') + name + ('' if ok else ' | ' + str(extra)[:300]))
@@ -46,8 +47,11 @@ async def covers(b):
         for k in [k for k in s if k.startswith('prayers/')]: del s[k]
         s['prayers/p1'] = {'date': D, 'start': '17:00', 'end': '18:00', 'title': 'Prayer', 'programmeId': '', 'host': 'Tolu', 'moderator': '', 'note': '', 'headcount': '',
                            'leads': [{'id': 'a1', 'name': 'Ada', 'email': 'music@demo.local', 'start': '17:00', 'end': '18:00'}]}
+        s['members/zara@demo.local'] = {'email': 'zara@demo.local', 'name': 'Zara', 'role': 'director', 'teamIds': [], 'techLead': False, 'phone': '', 'active': True}
         s['confirmations/c1'] = {'email': 'music@demo.local', 'name': 'Ada', 'progId': 'x', 'date': D, 'itemId': 'p1ia1', 'item': 'Prayer', 'status': 'cant', 'at': 1}
     await put(pg, rota); await clock(pg, '16:30')
+    await as_(pg, 'setman')
+    chk('Setman is not asked to take a session over', await pg.get_by_role('button', name="I'll take it").count() == 0)
     await as_(pg, 'tolu')
     await pg.context.set_offline(True)
     await pg.get_by_role('button', name="I'll take it").click(); await pg.wait_for_timeout(400)
@@ -57,16 +61,16 @@ async def covers(b):
     chk('Tolu takes it', len((await db(pg))['prayers/p1'].get('covers', {})) == 1)
     s = await db(pg); s['confirmations/c2'] = {**s['confirmations/c1'], 'email': 'tech@demo.local', 'name': 'Tolu', 'at': 2}
     await pg.evaluate("(s) => localStorage.setItem('driven-command-demo-v1', s)", json.dumps(s))
-    await as_(pg, 'setman')
+    await as_(pg, 'zara')
     chk('Tolu cannot make it either: others are asked', await pg.get_by_text("Tolu can't make it").count() == 1)
     await pg.get_by_role('button', name="I'll take it").click(); await pg.wait_for_timeout(500)
     await as_(pg, 'owner', '/rhythms')
-    chk('the rota shows the second cover', 'Setman' in await pg.locator('.tl').inner_text(), await pg.locator('.tl').inner_text())
+    chk('the rota shows the second cover', 'Zara' in await pg.locator('.tl').inner_text(), await pg.locator('.tl').inner_text())
     await as_(pg, 'ada')
-    chk('Ada is told who has it now', await pg.get_by_text('Setman is leading Prayer for you').count() == 1)
+    chk('Ada is told who has it now', await pg.get_by_text('Zara is leading Prayer for you').count() == 1)
     await as_(pg, 'owner')
     await shot(pg, 'covered')
-    chk('the owner sees one line, the person who has it', await pg.get_by_text('Covered (1)').count() == 1 and await pg.get_by_text('Setman is leading').count() == 1)
+    chk('the owner sees one line, the person who has it', await pg.get_by_text('Covered (1)').count() == 1 and await pg.get_by_text('Zara is leading').count() == 1)
     await pg.get_by_role('button', name='Undo').click(); await pg.wait_for_timeout(500)
     chk('undo steps back to Tolu', await pg.get_by_text('Tolu is leading').count() == 1)
     # editing the session writes the coverer into the plan; undo must still give it back to Ada

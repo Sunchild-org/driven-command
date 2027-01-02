@@ -17,7 +17,7 @@ const member = (email, name, role, more) => doc('members', email, { email, name,
 const phone = (id, email) => doc('pushTokens', id, { email, name: email, token: 'tok-' + id, at: at(9, 0), testAt: 0 });
 const world = (over = {}) => ({
   members: [
-    member('own@x', 'Samson Owner', 'owner'), member('ada@x', 'Ada Obi', 'director'),
+    member('own@x', 'Chidera Owner', 'owner'), member('ada@x', 'Ada Obi', 'director'),
     member('jul@x', 'Julius Eze', 'director'), member('tolu@x', 'Tolu Tech', 'director', { techLead: true })
   ],
   prayers: [session()], confirmations: [], tasks: [], programmes: [],
@@ -209,7 +209,7 @@ const ready = (email, itemId, when) => doc('confirmations', email, { email, name
   const people = Array.from({ length: 24 }, (_, i) => 'd' + i);
   const day = (n) => '2026-12-' + String(14 + n).padStart(2, '0');
   const db = {
-    members: [member('own@x', 'Samson Owner', 'owner'), ...people.map((p, i) => member(p + '@x', 'Name' + String.fromCharCode(97 + i) + 'x Fam' + String.fromCharCode(97 + i) + 'y', 'director'))],
+    members: [member('own@x', 'Chidera Owner', 'owner'), ...people.map((p, i) => member(p + '@x', 'Name' + String.fromCharCode(97 + i) + 'x Fam' + String.fromCharCode(97 + i) + 'y', 'director'))],
     pushTokens: [phone('own', 'own@x'), ...people.map((p) => phone(p, p + '@x'))],
     prayers: Array.from({ length: 17 }, (_, n) => session({ id: 's' + n, date: day(n), start: '22:00', leads: [lead('a' + n, 'Name' + String.fromCharCode(97 + n) + 'x', '22:00')] })),
     tasks: Array.from({ length: 50 }, (_, i) => doc('tasks', 't' + i, { title: 'Task ' + i, status: 'todo', assigneeEmail: 'd' + (i % 24) + '@x', deadline: day(i % 9), createdAt: at(9, 0, 10), updatedAt: at(9, 0, 10), seenAt: at(9, 5, 10) })),

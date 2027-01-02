@@ -17,7 +17,7 @@ const D1 = iso(dayFromToday(1)); // tomorrow
 const D2 = iso(dayFromToday(2));
 
 const members = [
-  { name: 'Samson Owner', email: 'owner@x.com', role: 'owner' },
+  { name: 'Chidera Owner', email: 'owner@x.com', role: 'owner' },
   { name: 'Grace Co', email: 'co@x.com', role: 'coowner' },
   { name: 'Tolu Tech', email: 'tolu@x.com', role: 'director', techLead: true },
   { name: 'Ada Obi', email: 'ada@x.com', role: 'director' },
@@ -55,7 +55,7 @@ const confirmed = [{ id: 'c1', email: 'ada@x.com', name: 'Ada', date: D1, itemId
 r = run(data({ confirmations: confirmed }), at(D1, 8, 2));
 t('someone who already confirmed is not asked', !find(r.due, 'ask|', 'ada@x.com') && !!find(r.due, 'ask|', 'bisi@x.com'));
 
-const askSent = (who, when2) => ({ ['ask|pr|p1|' + who + '|l' + (who === 'ada' ? 0 : 1)]: when2 });
+const askSent = (who, when2) => ({ ['ask|pr|p1|' + who + '|l' + (who === 'ada' ? 0 : 1) + '|' + D1]: when2 });
 r = run(data(), at(D1, 19, 2), askSent('ada', at(D1, 8)));
 t('3 hours before, not confirmed: one nudge', !!find(r.due, 'nudge|', 'ada@x.com'), ids(r.due));
 r = run(data({ confirmations: confirmed }), at(D1, 19, 2), askSent('ada', at(D1, 8)));
@@ -90,8 +90,8 @@ t('one list of everyone not confirmed', escList && escList.title === '3 not conf
 t('the Technical lead does not hear about leads, or about himself', !escFor(r.due, 'tolu@x.com').length);
 const otherHost = escFor(run(data({ prayers: [prayer({ host: 'Bisi' })] }), at(D1, 20, 2)).due, 'tolu@x.com');
 t('another host unconfirmed: the Technical lead hears', otherHost.length === 1 && /hosting/.test(otherHost[0].body), JSON.stringify(otherHost));
-const ownerLeads = run(data({ prayers: [prayer({ leads: [{ name: 'Samson', start: '22:00', end: '23:00' }] })] }), at(D1, 20, 2)).due;
-t('the owner is never alerted about himself', !/Samson/.test(escFor(ownerLeads, 'owner@x.com')[0].body) && /Samson/.test(escFor(ownerLeads, 'co@x.com')[0].body));
+const ownerLeads = run(data({ prayers: [prayer({ leads: [{ name: 'Chidera', start: '22:00', end: '23:00' }] })] }), at(D1, 20, 2)).due;
+t('the owner is never alerted about himself', !/Chidera/.test(escFor(ownerLeads, 'owner@x.com')[0].body) && /Chidera/.test(escFor(ownerLeads, 'co@x.com')[0].body));
 r = run(data({ confirmations: confirmed }), at(D1, 21, 16), Object.fromEntries(['owner@x.com', 'co@x.com'].flatMap((e) => ['ada|l0', 'bisi|l1', 'tolu|host'].map((k) => ['esc|pr|p1|' + k + '|' + (k[0] === 'b' ? at(D1, 22, 30) : at(D1, 22)) + '|' + e, 1]))));
 t('45 minutes before: only those still not confirmed', r.due.some((a) => a.id.startsWith('late|') && a.to[0] === 'owner@x.com' && !/Ada/.test(a.body) && /Tolu/.test(a.body)), JSON.stringify(r.due.map((a) => a.title + a.body)));
 
@@ -125,7 +125,7 @@ t('and one reminder for those in the next 12 hours', r.due.filter((a) => a.id.st
 
 /* ---- nights ---- */
 const dawn = data({ prayers: [prayer({ date: D2, start: '05:00', end: '07:00', leads: [{ id: 'd', name: 'Ada', start: '05:00', end: '07:00' }] }), prayer({ id: 'p9', date: D2, start: '05:30', host: '', leads: [] })] });
-const dawnAsk = { 'ask|pr|p1|ada|id': at(D1, 20), 'ask|pr|p1|tolu|host': at(D1, 20) };
+const dawnAsk = { ['ask|pr|p1|ada|id|' + D2]: at(D1, 20), ['ask|pr|p1|tolu|host|' + D2]: at(D1, 20) };
 r = run(dawn, at(D1, 21, 2), dawnAsk);
 t('5am prayer: the reminder comes at 9pm the evening before', !!find(r.due, 'nudge|', 'ada@x.com') && !!find(r.due, 'nohost|', 'owner@x.com'), ids(r.due));
 r = run(dawn, at(D1, 21, 32), dawnAsk);
@@ -156,7 +156,7 @@ t('directors are not alerted yet (that comes 1 hour before)', !r.due.some((a) =>
 t('and Bisi gets no more alerts for it', !r.due.some((a) => a.to.includes('bisi@x.com')));
 r = run(data({ confirmations: cant }), at(D1, 21, 32), { 'cant|c2|mgr': 1 });
 const cantAll = r.due.find((a) => a.id.endsWith('|all'));
-t('1 hour before: directors and Setman can take it', !!cantAll && cantAll.to.includes('ada@x.com') && cantAll.to.includes('set@x.com') && !cantAll.to.includes('bisi@x.com'));
+t('1 hour before: directors can take it, and Setman is not asked', !!cantAll && cantAll.to.includes('ada@x.com') && !cantAll.to.includes('set@x.com') && !cantAll.to.includes('bisi@x.com'));
 
 const coverKey = D1 + '_p1l1_bisi';
 const covers = { [coverKey]: { from: 'Bisi', fromEmail: 'bisi@x.com', name: 'Ada Obi', email: 'ada@x.com', at: at(D1, 21, 35), item: 'Daily prayer', date: D1, itemId: 'p1l1', time: '22:30' } };

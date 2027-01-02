@@ -19,7 +19,7 @@ const nextWeekday = (weekday, shift = 0) => {
 };
 
 const members = [
-  { name: 'Samson Owner', email: 'owner@x.com', role: 'owner' },
+  { name: 'Chidera Owner', email: 'owner@x.com', role: 'owner' },
   { name: 'Tolu Tech', email: 'tolu@x.com', role: 'director', techLead: true },
   { name: 'Ada Obi', email: 'ada@x.com', role: 'director' },
   { name: 'Bisi Lade', email: 'bisi@x.com', role: 'director' },

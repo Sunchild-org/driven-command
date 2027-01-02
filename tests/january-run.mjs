@@ -5,7 +5,7 @@ import { pageFor } from '../src/lib/routes.js';
 let seed = +process.argv[2] || 5; const R = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const first = ['Ada','Ben','Chidi','Dayo','Emeka','Femi','Grace','Hope','Ife','Joy','Kunle','Lola','Musa','Ngozi','Ola','Peace','Quadri','Ruth','Sade','Tolu','Uche','Victor','Wale','Yemi'];
 const last = ['Obi','Eze','Ade','Bello','Musa','Okoro']; const dirs = first.map((f, i) => ({ name: f + ' ' + last[i % 6], email: f.toLowerCase() + '@x.com', role: 'director' })); dirs[19].techLead = true;
-const all = [{ name: 'Samson Sun', email: 'owner@x.com', role: 'owner' }, { name: 'Prog Director', email: 'co@x.com', role: 'coowner' }, { name: 'Set Man', email: 'set@x.com', role: 'leadership' }, ...dirs];
+const all = [{ name: 'Chidera Sun', email: 'owner@x.com', role: 'owner' }, { name: 'Prog Director', email: 'co@x.com', role: 'coowner' }, { name: 'Set Man', email: 'set@x.com', role: 'leadership' }, ...dirs];
 const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime();
 /* the rota as pasted in the new app */
 const text = [...Array(30)].map((_, i) => `${i + 1} Jan ` + [0, 1, 2].map((k) => { const s = 17 + 2 * k; return `${s}:00-${s + 2}:00 ${dirs[(i * 3 + k) % 24].name}`; }).join(', ')).join('\n');

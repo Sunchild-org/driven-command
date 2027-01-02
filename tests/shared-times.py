@@ -57,8 +57,8 @@ async def main():
           const me = Object.entries(db).find(([p, v]) => p.startsWith('members/') && v.role === 'director')[1];
           const s = Object.values(db).find((v) => v.title === 'January prayer' && v.date === '2027-01-01');
           Object.assign(s.leads[0], { name: me.name, email: me.email });
-          s.leads[1].email = 'omoh@x.com';
-          db['unavailable/u1'] = { email: 'omoh@x.com', name: 'Paul', date: '2027-01-01', note: '' };
+          s.leads[1].email = 'halima@x.com';
+          db['unavailable/u1'] = { email: 'halima@x.com', name: 'Paul', date: '2027-01-01', note: '' };
           localStorage.setItem(k, JSON.stringify(db));
           window.me = me; localStorage.setItem('shared-me', JSON.stringify(me)); }""")
         await pg.goto('http://localhost:4173/?demo#/rhythms'); await pg.reload(); await pg.wait_for_timeout(1200)

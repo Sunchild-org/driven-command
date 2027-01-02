@@ -1,11 +1,11 @@
 import { useState, useRef } from 'preact/hooks';
 import { useApp, Icon, Text, Select, Sheet, Empty, Sec, Confirm, Seg, Toggle, toast, arr, RowTools } from '../ui.jsx';
 import { useCol, usePrayers, useNow, go } from '../lib/hooks.js';
-import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, leadGaps, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
+import { newSession, saveSession, delSession, addSessions, changeSessions, delSessions, splitEvenly, someUntimed, leadMessage, isUnavailable, addUnavailable, delUnavailable, P } from '../lib/model.js';
 import { setDoc, DELETE } from '../lib/db.js';
 import { today, addDays, fmtDay, fmtShort, span, andList, hm, uid, clean, lower, openWA, plural, range, daysBetween, parseDate, rel, slotId, slotCovers, withoutCovers, endsWrong } from '../lib/util.js';
 import { personFor, isMySession, settleNames, whoFits, nameToSave } from '../lib/people.js';
-import { sessionsOn } from '../lib/sessions.js';
+import { sessionsOn, leadGaps } from '../lib/sessions.js';
 import { prayerNow, slotState } from '../lib/prayernow.js';
 import { focusText, parseFocus } from '../lib/focus.js';
 import { NowMark } from './livecard.jsx';
@@ -755,7 +755,7 @@ function PlanSessions({ progs, onClose }) {
         <PersonText label="Moderator (optional)" value={f.moderator} onSave={(v) => up({ moderator: v })} />
       </div>
       <Text label="Leads (optional)" multiline rows={6} value={f.leads} onSave={(v) => up({ leads: v })}
-        hint={'One line per date, such as "1 Jan Nifemi". For more than one lead: "1 Jan 17:00-19:00 Nifemi, 19:00-23:00 Julius". A plain list of names works too.'} />
+        hint={'One line per date, such as "1 Jan Kelechi". For more than one lead: "1 Jan 17:00-19:00 Kelechi, 19:00-23:00 Julius". A plain list of names works too.'} />
       <Unread list={unread} />
       {canOwn && <Toggle label="Use the times in the schedule" hint="Each block of time becomes its own session." on={own} onChange={(v) => up({ ownTimes: v })} />}
       {mode === 'date' && <DatesRead byDate={byDate} />}

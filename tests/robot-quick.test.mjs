@@ -24,7 +24,7 @@ const date = '2026-12-14';
 const db = {
   settings: { teams: [] },
   members: [
-    doc('members', 'owner@x.com', { name: 'Samson', email: 'owner@x.com', role: 'owner' }),
+    doc('members', 'owner@x.com', { name: 'Chidera', email: 'owner@x.com', role: 'owner' }),
     doc('members', 'ada@x.com', { name: 'Ada Obi', email: 'ada@x.com', role: 'director' })
   ],
   // Ada leads at 12:35 and has already confirmed; a host is set, so only Ada's own alerts matter
@@ -122,15 +122,15 @@ t('Ada gets the 10-minute alert, once', m10.length === 1, JSON.stringify(ada.map
 t('the 10-minute alert goes out within a minute of 12:25', m10.length === 1 && m10[0].at - at(12, 25) >= 0 && m10[0].at - at(12, 25) <= 60e3, m10[0] && hhmm(m10[0].at));
 t('the alerts state the real time, never "in 1 hour"', ada.every((s) => !/in 1 hour|in 10 minutes/.test(s.title + ' ' + s.body)), JSON.stringify(ada.map((s) => s.title)));
 t('nothing is sent twice', new Set(sent.map((s) => s.token + '|' + s.title)).size === sent.length, JSON.stringify(sent.map((s) => hhmm(s.at) + ' ' + s.token + ' ' + s.title)));
-t('full runs happen about every 5 minutes', fullRuns >= 12 && fullRuns <= 16, 'full runs: ' + fullRuns);
+t('a full run about every 10 minutes, and when an alert comes due', fullRuns >= 6 && fullRuns <= 16, 'full runs: ' + fullRuns);
 t('in between, a minute costs only the small look (and a due alert)', mostCalls <= 7, 'calls: ' + mostCalls);
 
 /* ---------- a new assignment is still caught by the next full run ---------- */
 clock.now = at(12, 41);
 db.prayers.push(doc('prayers', 'p2', { date, start: '13:30', end: '', title: 'Evening prayer', host: 'Tolu', leads: [{ name: 'Ada', start: '13:30', end: '' }] }));
 const n0 = sent.length;
-for (let i = 0; i < 6; i++) { clock.now += 60e3; wake(); }
-t('a session added mid-day reaches the phone within 5 minutes', sent.slice(n0).some((s) => s.token === 'tok-ada' && /New assignment/.test(s.title)), JSON.stringify(sent.slice(n0).map((s) => s.title)));
+for (let i = 0; i < 11; i++) { clock.now += 60e3; wake(); }
+t('a session saved without a change time is still found by the next full run', sent.slice(n0).some((s) => s.token === 'tok-ada' && /New assignment/.test(s.title)), JSON.stringify(sent.slice(n0).map((s) => s.title)));
 
 /* ---------- an overlapping run is skipped ---------- */
 {

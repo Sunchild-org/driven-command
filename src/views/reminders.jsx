@@ -185,11 +185,14 @@ function PrayerDetails({ s, prayers }) {
   </>);
 }
 
-/** For directors and Setman: someone cannot make a session that starts soon (see coverOpensAt), and the first person to tap takes it. */
+/**
+ * For directors: someone cannot make a session that starts soon (see coverOpensAt), and the first person to tap takes it.
+ * Setman is not asked to take sessions over; he only hears who is covering for him.
+ */
 export function CoverNotice() {
-  const { email, names, doer, everyone } = useApp();
+  const { email, names, director, everyone } = useApp();
   const { progs, prayers } = useWorld();
-  const [cants] = useCol(doer ? 'confirmations' : null, [['status', '==', 'cant']]);
+  const [cants] = useCol(director ? 'confirmations' : null, [['status', '==', 'cant']]);
   const [, bump] = useState(0);
   const now = useNow(30000);
   const [busy, setBusy] = useState(false);
@@ -236,7 +239,7 @@ export function CoverNotice() {
         <button class="icon" aria-label="Dismiss" onClick={() => { dismiss({ key: c.k }, 'cv'); bump((x) => x + 1); }}><Icon n="x" /></button>
       </div>
     </div>
-  )), ...(doer ? hits.slice(0, 2) : []).map((h) => (
+  )), ...(director ? hits.slice(0, 2) : []).map((h) => (
     <div class="snotice cover" key={h.s.key}>
       <div class="row" style="align-items:flex-start">
         <Icon n="bell" />

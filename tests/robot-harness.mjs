@@ -47,6 +47,11 @@ export function makeRobot(db, start) {
     if (url.endsWith('/settings/main')) return reply(200, listed([doc('settings', 'main', db.settings || { teams: [] })])[0]);
     if (url.includes('/members?')) return reply(200, { documents: listed(db.members) });
     if (url.includes('/pushTokens?')) return reply(200, { documents: listed(db.pushTokens) });
+    const one = /\/programmes\/([^/?]+)$/.exec(url);
+    if (one) {
+      const found = db.programmes.find((d) => d.name.endsWith('/' + one[1]));
+      return found ? reply(200, listed([found])[0]) : reply(404, 'not found');
+    }
     if (url.endsWith(':runQuery')) {
       const query = JSON.parse(opt.payload).structuredQuery;
       const col = query.from[0].collectionId;

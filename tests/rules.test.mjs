@@ -40,6 +40,14 @@ const cov = (k, who) => ({ [k]: { from: 'Ada', name: who, email: who + '@x.com',
 await ok('director may add a cover to an approved event', updateDoc(doc(d, 'programmes/p2'), { covers: cov('k1', 'dir') }));
 await no('a second director cannot replace that cover', updateDoc(doc(as('tech@x.com'), 'programmes/p2'), { covers: cov('k1', 'tech') }));
 await no('a director cannot change other fields of an event', updateDoc(doc(d, 'programmes/p2'), { name: 'Hacked' }));
+await no('a director cannot put someone else down as the cover', updateDoc(doc(d, 'prayers/s1'), { covers: cov('k8', 'tech') }));
+await ok('the owner can change their own phone number', updateDoc(doc(o, 'members/owner@x.com'), { phone: '1' }));
+await no('the owner cannot take away their own role', updateDoc(doc(o, 'members/owner@x.com'), { role: 'director' }));
+await no('the owner cannot pause themselves', updateDoc(doc(o, 'members/owner@x.com'), { active: false }));
+const answer = (who, status) => ({ email: who + '@x.com', name: who, progId: 'x', date: '2026-12-01', itemId: 'i1', item: 'Closing', status, at: 1 });
+await ok('a director answers', setDoc(doc(d, 'confirmations/c1'), answer('dir', 'cant')));
+await ok('and changes their own answer', setDoc(doc(d, 'confirmations/c1'), answer('dir', 'ready')));
+await no('nobody writes over that answer', setDoc(doc(t, 'confirmations/c1'), answer('tech', 'cant')));
 await no('a director cannot add a cover to an idea', updateDoc(doc(d, 'programmes/p1'), { covers: cov('k2', 'dir') }));
 await ok('director may add a cover to a prayer session', updateDoc(doc(d, 'prayers/s1'), { covers: cov('k9', 'dir') }));
 await no('a director cannot change who leads a prayer session directly', updateDoc(doc(d, 'prayers/s1'), { host: 'Me' }));

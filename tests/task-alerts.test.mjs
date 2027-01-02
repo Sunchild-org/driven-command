@@ -18,7 +18,7 @@ const D1 = iso(dayFromToday(1));
 const D3 = iso(dayFromToday(3));
 
 const members = [
-  { name: 'Samson Owner', email: 'owner@x.com', role: 'owner' },
+  { name: 'Chidera Owner', email: 'owner@x.com', role: 'owner' },
   { name: 'Ada Obi', email: 'ada@x.com', role: 'director', teamIds: ['media'] },
   { name: 'Bisi Lade', email: 'bisi@x.com', role: 'director', teamIds: ['media'] }
 ];

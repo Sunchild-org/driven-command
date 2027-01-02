@@ -303,33 +303,6 @@ export const someUntimed = (session) => {
   return leads.some((l) => l.start) && leads.some((l) => !l.start);
 };
 
-/** Stretches of a session that no lead covers. A lead with no times covers the whole session. */
-export function leadGaps(session) {
-  const toM = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
-  let a = toM(session.start), b = toM(session.end);
-  const leads = (session.leads || []).filter((l) => clean(l.name));
-  if (a == null || b == null) return [];
-  if (b <= a) b += 1440;
-  if (!leads.length) return [{ start: session.start, end: session.end, all: true }];
-  if (leads.some((l) => toM(l.start) == null || toM(l.end) == null)) return [];
-  const iv = leads.map((l) => {
-    let x = toM(l.start), y = toM(l.end);
-    if (x < a) x += 1440;
-    if (y <= x) y += 1440;
-    return [x, y];
-  }).sort((p, q) => p[0] - q[0]);
-  const f = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
-  const gaps = [];
-  let cur = a;
-  for (const [x, y] of iv) {
-    if (x > cur) gaps.push({ start: f(cur), end: f(Math.min(x, b)) });
-    cur = Math.max(cur, y);
-    if (cur >= b) break;
-  }
-  if (cur < b) gaps.push({ start: f(cur), end: f(b) });
-  return gaps.filter((g) => g.start !== g.end);
-}
-
 /** Split a session evenly between its leads. */
 export function splitEvenly(session) {
   const toM = (s) => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };

@@ -130,8 +130,10 @@ function queryRequest(col, where, extra) {
 /** Runs several queries at the same time. Answers one list of documents per query. */
 function runQueries(requests) {
   return UrlFetchApp.fetchAll(requests).map((res) => {
+    if (res.getResponseCode() === 404) return []; // one document that is not there any more
     if (res.getResponseCode() >= 300) throw new Error('Firebase said ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
-    return JSON.parse(res.getContentText()).filter((x) => x.document).map((x) => decodeDoc(x.document));
+    const answer = JSON.parse(res.getContentText());
+    return Array.isArray(answer) ? answer.filter((x) => x.document).map((x) => decodeDoc(x.document)) : [decodeDoc(answer)];
   });
 }
 
@@ -188,6 +190,22 @@ function withChanges(list, changed) {
   return [...byId.values()];
 }
 
+/** One document, read together with the queries. */
+const docRequest = (path) => ({
+  url: firestore() + '/' + path, method: 'get', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + accessToken() }
+});
+
+const readPeople = () => ({ settings: getDoc('settings/main'), members: listCol('members') });
+const PEOPLE_MINUTES = 15;
+
+/** Someone turned alerts on, or was put on the rota, after the list of people was read, and is not in it: they were just added. */
+function isSomeoneNew(people, tokens, sessions) {
+  const known = new Set(people.value.members.map((m) => String(m.email).toLowerCase()));
+  const isNew = (email, since) => !!email && since > people.at - MIN && !known.has(String(email).toLowerCase());
+  return tokens.some((t) => isNew(t.email, Number(t.at))) ||
+    sessions.some((s) => (s.leads || []).some((l) => isNew(l.email, Number(s.updatedAt))));
+}
+
 const rota = (from, to) => queryRequest('prayers', [['date', 'GREATER_THAN_OR_EQUAL', from], ['date', 'LESS_THAN_OR_EQUAL', to]]);
 
 /**
@@ -195,7 +213,7 @@ const rota = (from, to) => queryRequest('prayers', [['date', 'GREATER_THAN_OR_EQ
  * so long lists are read whole only now and then; in between, only what changed is read.
  */
 function readData() {
-  const people = kept('people', 15, () => ({ settings: getDoc('settings/main'), members: listCol('members') }));
+  let people = kept('people', PEOPLE_MINUTES, readPeople);
   const progs = kept('progs', 15, () => {
     const [list] = runQueries([queryRequest('programmes', [['start', 'GREATER_THAN_OR_EQUAL', daysAgo(60)]])]);
     countOpenItems(list);
@@ -203,34 +221,58 @@ function readData() {
   });
   const tasks = kept('tasks', 30, () => runQueries([queryRequest('tasks', [['status', 'NOT_EQUAL', 'done']])])[0]);
   const tokens = kept('tokens', 30, () => listCol('pushTokens'));
-  const week = kept('week', 30, () => runQueries([rota(daysAgo(6), daysAgo(-9))])[0]); // the past week too, for Saturday's thank-you
+  const week = kept('week', 30, () => runQueries([rota(daysAgo(7), daysAgo(-9))])[0]); // the past week too, for Saturday's thank-you
+  const isThankYouTime = new Date().getDay() === 6 && new Date().getHours() >= 16;
+  const pastAnswers = isThankYouTime ? kept('said', 240, () => runQueries([queryRequest('confirmations', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(7)]])])[0]).value : [];
 
   /* the days that alerts are about are read every time; the rest of the rota comes from the kept copy */
   const nearFrom = daysAgo(1);
   const nearTo = daysAgo(-3);
   const nearIds = (docs) => new Set(docs.map((p) => p.id));
   const since = (list) => list.at - 10 * MIN; // phones' clocks are not exact
-  const [near, confirmations, newProgs, newTasks, newTokens, tests] = runQueries([
+  /* events on now or tomorrow are read every time too: a cover on one does not change its `updatedAt` */
+  const current = progs.value.filter((p) => p.published === true && p.start <= daysAgo(-1) && (p.end || p.start) >= nearFrom).slice(0, 5);
+  const [near, confirmations, newProgs, newTasks, newTokens, tests, ...events] = runQueries([
     rota(nearFrom, nearTo),
     queryRequest('confirmations', [['date', 'GREATER_THAN_OR_EQUAL', daysAgo(1)]]),
     queryRequest('programmes', [['updatedAt', 'GREATER_THAN', since(progs)]]),
     queryRequest('tasks', [['updatedAt', 'GREATER_THAN', since(tasks)]]),
     queryRequest('pushTokens', [['at', 'GREATER_THAN', since(tokens)]]),
-    queryRequest('pushTokens', [['testAt', 'GREATER_THAN', Date.now() - 60 * MIN]])
+    queryRequest('pushTokens', [['testAt', 'GREATER_THAN', Date.now() - 60 * MIN]]),
+    ...current.map((p) => docRequest('programmes/' + p.id))
   ]);
+  const deleted = new Set(current.filter((p, i) => !events[i].length).map((p) => p.id));
+
+  if (isSomeoneNew(people, newTokens, near)) {
+    CACHE().remove('people:n');
+    people = kept('people', PEOPLE_MINUTES, readPeople);
+  }
   return {
     settings: people.value.settings,
     members: people.value.members,
-    progs: withChanges(progs.value, newProgs).filter((p) => p.start >= daysAgo(60)),
+    progs: withChanges(progs.value, newProgs.concat(...events)).filter((p) => p.start >= daysAgo(60) && !deleted.has(p.id)),
     tasks: withChanges(tasks.value, newTasks).filter((t) => t.status !== 'done'),
     tokens: withChanges(tokens.value, newTokens.concat(tests)),
     prayers: near.concat(week.value.filter((p) => (p.date < nearFrom || p.date > nearTo) && !nearIds(near).has(p.id))),
-    confirmations
+    confirmations,
+    pastAnswers
   };
 }
 
 /** Where a change shows up: the newest time in each of these fields. */
 const WATCHED = { prayers: 'updatedAt', programmes: 'updatedAt', tasks: 'updatedAt', confirmations: 'at', pushTokens: 'at' };
+
+/**
+ * What the next looks compare with: the newest change this run has read, per list. Not the time of the run, because a change that
+ * was on its way while the run was reading would then be missed until the next full run.
+ */
+function newestIn(data, seen, started) {
+  const read = { prayers: data.prayers, programmes: data.progs, tasks: data.tasks, confirmations: data.confirmations, pushTokens: data.tokens };
+  return Object.fromEntries(Object.entries(WATCHED).map(([col, field]) => {
+    const times = read[col].map((d) => Number(d[field]) || 0).filter((t) => t <= started + MIN); // a phone whose clock is ahead must not hide the rest
+    return [col, Math.max(seen[col] || 0, started - 5 * MIN, ...times)];
+  }));
+}
 
 /** The every-minute look: has anything changed since the last one? Costs one small read per list. */
 function somethingNew(tick, now, log) {
@@ -347,14 +389,19 @@ const hash = (text) => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Uti
 
 function loadMemory(alerts) {
   const all = PROPS().getProperties();
-  const sentAt = (id, old) => Number(all['a:' + hash(id)] || (old && all['a:' + hash(old)]) || 0);
+  /* `oldFrom`: sent under the old id counts only from then on, because the old id could not tell two alerts apart */
+  const sentAt = (id, old, oldFrom) => {
+    const at = Number(all['a:' + hash(id)] || 0);
+    const before = old ? Number(all['a:' + hash(old)] || 0) : 0;
+    return at || (before >= (oldFrom || 0) ? before : 0);
+  };
   const sent = {};
   const partial = {};
   alerts.forEach((a) => {
-    const at = sentAt(a.id, a.old);
+    const at = sentAt(a.id, a.old, a.oldFrom);
     if (at) sent[a.id] = at;
     if (a.afterAsk) {
-      const asked = sentAt(a.afterAsk, a.afterAskOld);
+      const asked = sentAt(a.afterAsk, a.afterAskOld, a.afterAskOldFrom);
       if (asked) sent[a.afterAsk] = asked;
     }
     const p = all['p:' + hash(a.id)];
@@ -392,6 +439,10 @@ function pushRequest(token, alert, now) {
   };
 }
 
+const MAX_JOINED = 6;
+/** One alert as a line of a longer list: its title, and the first sentence of what it says (who and when). */
+const inShort = (a) => '• ' + a.title + '. ' + String(a.body).split(/\n|(?<=[.;]) /)[0].replace(/;$/, '.').slice(0, 110);
+
 /**
  * Some phones show only one of two alerts that arrive in the same second, so everything due together for
  * one phone goes as one notification. Each alert is still remembered as sent on its own.
@@ -405,7 +456,9 @@ function joined(alerts, phone, now) {
     until: Math.max.apply(null, list.map((a) => a.until)),
     url: list.every((a) => a.url === list[0].url) ? list[0].url : '#/',
     title: list.length + ' alerts for you',
-    body: list.map((a) => (inFull ? a.title + '\n' + a.body : '• ' + a.title)).join(inFull ? '\n\n' : '\n')
+    body: inFull
+      ? list.map((a) => a.title + '\n' + a.body).join('\n\n')
+      : list.slice(0, MAX_JOINED).map(inShort).concat(list.length > MAX_JOINED ? '• and ' + (list.length - MAX_JOINED) + ' more' : []).join('\n')
   };
 }
 
@@ -511,6 +564,7 @@ function deliver(due, phonesOf, memory, now, log) {
       if (memory.partial[alert.id]) props.deleteProperty(name);
       if (alert.tokenId) updates['t:' + alert.tokenId] = String(alert.testAt);
       else updates['a:' + hash(alert.id)] = String(now);
+      [alert.id].concat(alert.alsoMark || []).forEach((id) => { memory.sent[id] = now; });
       (alert.alsoMark || []).forEach((id) => { updates['a:' + hash(id)] = String(now); });
     }
     const who = (alert.to || ['the phone that asked']).join(', ');
@@ -525,8 +579,8 @@ function deliver(due, phonesOf, memory, now, log) {
 
 /** The part of an alert the every-minute check needs. */
 const savedAlert = (a) => ({
-  id: a.id, old: a.old, to: a.to, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways,
-  afterAsk: a.afterAsk, afterAskOld: a.afterAskOld, alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body,
+  id: a.id, old: a.old, oldFrom: a.oldFrom, to: a.to, from: a.from, until: a.until, sessionAt: a.sessionAt, quietAlways: a.quietAlways,
+  afterAsk: a.afterAsk, afterAskOld: a.afterAskOld, afterAskOldFrom: a.afterAskOldFrom, alsoMark: a.alsoMark, url: a.url, title: a.title, body: a.body,
   kind: a.kind, chase: a.chase, line: a.line
 });
 const readSaved = () => getBig((k) => PROPS().getProperty(k), 'due') || { alerts: [], tokens: [] };
@@ -543,8 +597,12 @@ const phonesFrom = (tokens, dead) => {
 };
 
 /** When the robot next has something to send: next minute if a send must be tried again, else the first alert still to come. */
-const nextTime = (alerts, again, now) =>
-  (again ? now + 1 : alerts.reduce((m, a) => (a.from > now && (!m || a.from < m) ? a.from : m), 0));
+const nextTime = (alerts, again, now, sent) => {
+  if (again) return now + 1;
+  /* a reminder also waits for an hour after the first ask */
+  const opensAt = (a) => Math.max(a.from, a.afterAsk && sent[a.afterAsk] ? sent[a.afterAsk] + 60 * MIN : 0);
+  return alerts.map(opensAt).filter((at) => at > now).reduce((first, at) => Math.min(first || at, at), 0);
+};
 
 /* ---------- phones that stopped receiving ---------- */
 
@@ -624,6 +682,16 @@ function tellStopped(tokens, memory, active, now, log) {
   });
 }
 
+/** "Cover needed" must reach someone. When no manager has a phone with alerts on, the owners get it by email instead. */
+function emailWhenNoPhone(due, phonesOf, memory, active, log) {
+  const owners = [...active.values()].filter((m) => m.role === 'owner' || m.role === 'coowner').map((m) => String(m.email).toLowerCase());
+  const key = (a) => 'a:' + hash('email|' + a.id);
+  due.filter((a) => a.needsSomeone && !phonesOf(a).length && !memory.all[key(a)]).forEach((a) => {
+    const isSent = owners.filter((to) => a.to.includes(to)).map((to) => emailAbout(to, a.title, a.body + '\n\n' + APP, log)).some(Boolean);
+    if (isSent) PROPS().setProperty(key(a), String(Date.now()));
+  });
+}
+
 /** Send what is due, then save the alerts of the next hour. Answers when the next one comes. */
 function sendAlerts(data, dry, log, isTimeToCheck) {
   const now = Date.now();
@@ -644,6 +712,7 @@ function sendAlerts(data, dry, log, isTimeToCheck) {
     return 0;
   }
 
+  emailWhenNoPhone(due, phonesFrom(tokens, memory.dead), memory, active, log);
   const { finished, again } = deliver(due, phonesFrom(tokens, memory.dead), memory, now, log);
   if (isTimeToCheck) checkPhones(tokens, memory, now, log);
   tellStopped(tokens, memory, active, now, log);
@@ -657,18 +726,18 @@ function sendAlerts(data, dry, log, isTimeToCheck) {
   });
   putBig((entries) => props.setProperties(entries), 'snap', keepUntold(plan.snap, oldSnap, plan.alerts, isDone));
   forgetOld(memory.all, now);
-  return nextTime(upcoming, again, now);
+  return nextTime(upcoming, again, now, memory.sent);
 }
 
-/** Send the saved alerts whose time has come, without reading Firebase. Answers when the next one comes. */
+/** When Firebase cannot be read: send the saved alerts whose time has come. Answers when the next one comes. */
 function sendSaved(now, log) {
   const saved = readSaved();
   const memory = loadMemory(saved.alerts);
   const due = dueNow(saved.alerts, now, memory.sent);
-  if (!due.length) return nextTime(saved.alerts, false, now);
+  if (!due.length) return nextTime(saved.alerts, false, now, memory.sent);
   log.push('Saved alerts: ' + due.length + ' due now');
   const { again } = deliver(due, phonesFrom(saved.tokens, memory.dead), memory, now, log);
-  return nextTime(saved.alerts, again, now);
+  return nextTime(saved.alerts, again, now, memory.sent);
 }
 
 /** Forget sent alerts older than 10 days, so the robot's memory stays small. */
@@ -697,9 +766,11 @@ const dayOf = (ms) => isoDay(new Date(ms));
 const minutesUsed = (tick) => (tick.ms || 0) / MIN;
 const seconds = (ms) => (ms / 1000).toFixed(1) + ' s';
 
+/** The new timer first, then the old one goes: if Google stops the run in between, the robot still wakes. */
 function setWakeEvery(minutes) {
-  ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
+  const old = ScriptApp.getProjectTriggers();
   ScriptApp.newTrigger('runRobot').timeBased().everyMinutes(minutes).create();
+  old.forEach((t) => ScriptApp.deleteTrigger(t));
 }
 
 /** A new day: the running time counts from zero, and a braked robot goes back to every minute. */
@@ -727,7 +798,11 @@ function checkDue(tick, now) {
   return name && name !== tick.checked ? name : '';
 }
 
-/** Send saved alerts, then a full run if it is time or something changed. Answers the data read, or null. */
+/**
+ * A full run when it is time, when something changed, or when a saved alert comes due: the plan is read again first, so nobody hears
+ * about a session that was just covered or deleted. If Firebase cannot be read, the saved alerts go out as they are.
+ * Answers the data read, or null.
+ */
 function doMinute(tick, started, log) {
   const resting = tick.failed && started - tick.failed < RETRY_FULL_MS;
   const isTime = (!tick.full || started - tick.full >= FULL_EVERY_MS) && !resting;
@@ -738,7 +813,7 @@ function doMinute(tick, started, log) {
     tick.busy = started;
     writeTick(tick);
   }
-  let isFull = isTime;
+  let isFull = isTime || (hasSaved && !resting);
   if (!isFull && mayLook) {
     tick.looked = started;
     isFull = somethingNew(tick, started, log);
@@ -767,7 +842,7 @@ function doMinute(tick, started, log) {
     throw e;
   }
   tick.full = started;
-  tick.seen = Object.fromEntries(Object.keys(WATCHED).map((col) => [col, Math.max((tick.seen || {})[col] || 0, started)]));
+  tick.seen = newestIn(data, tick.seen || {}, started);
   delete tick.failed;
   return data;
 }

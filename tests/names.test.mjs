@@ -6,12 +6,12 @@ t('splits a list of leaders', JSON.stringify(splitNames('Julius, Fagoyinbo Temit
 t('a first name matches the full name', isMeIn('Ada', 'Ada Obi'));
 t('a full name matches itself', isMeIn('Ada Obi', 'Ada Obi'));
 t('two different Adas are not confused', !isMeIn('Ada Bello', 'Ada Obi') && !isMeIn('Ada Obi', 'Ada Bello'));
-t('a longer name still matches a shorter member name', isMeIn('Bolatito Adebayo', 'Bolatito'));
-t('a leader in a list is found', isMeIn('Julius, Fagoyinbo Temitayo', 'Fagoyinbo Temitayo') && isMeIn('Omoh & Abimbola Ogunmokun', 'Abimbola Ogunmokun'));
-t('honorifics are ignored', isMeIn('Sir Ezra', 'Ezra'));
+t('a longer name still matches a shorter member name', isMeIn('Yetunde Adebayo', 'Yetunde'));
+t('a leader in a list is found', isMeIn('Julius, Fagoyinbo Temitayo', 'Fagoyinbo Temitayo') && isMeIn('Halima & Abimbola Ogunmokun', 'Abimbola Ogunmokun'));
+t('honorifics are ignored', isMeIn('Sir Ikenna', 'Ikenna'));
 t('a team name matches nobody', !isMeIn('Moderators', 'Ada Obi'));
 t('empty names match nobody', !isMeIn('', 'Ada') && !isMeIn('Ada', ''));
-t('a list of names: any of them can match', isMeIn('Ada Obi', ['Samson A.', 'Ada Obi']) && !isMeIn('Ada Bello', ['Samson A.', 'Ada Obi']));
+t('a list of names: any of them can match', isMeIn('Ada Obi', ['Chidera A.', 'Ada Obi']) && !isMeIn('Ada Bello', ['Chidera A.', 'Ada Obi']));
 const H = 3600e3;
 t('reminder stages: 12h, 3h, 1h', stageOf(13 * H) === null && stageOf(12 * H) === 12 && stageOf(5 * H) === 12 && stageOf(3 * H) === 3 && stageOf(2 * H) === 3 && stageOf(H) === 1 && stageOf(10 * 60e3) === 1);
 const cv = { [coverKey('2026-12-01', 'i1', 'Ada')]: { name: 'Tolu', from: 'Ada' } };

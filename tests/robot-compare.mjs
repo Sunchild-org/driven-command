@@ -69,7 +69,7 @@ if (process.argv[2] === '--run') {
   B.forEach((times, k) => { const a = A.get(k) || []; times.slice(a.length).forEach((t) => { extra++; say.push('only in the new: ' + T(t) + ' ' + k.replace(/\n/g, ' / ')); }); });
   const late = gaps.filter(([g]) => Math.abs(g) >= 1).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]));
   console.log('alerts: old ' + before.sent.length + ', new ' + after.sent.length + ' · only old ' + missing + ', only new ' + extra + ' · same minute ' + (gaps.length - late.length) + ', moved ' + late.length);
-  say.slice(0, 12).forEach((x) => console.log('  ' + x.slice(0, 230)));
+  say.slice(0, +process.env.SHOW || 12).forEach((x) => console.log('  ' + x.slice(0, 230)));
   late.slice(0, 12).forEach(([g, t, k]) => console.log('  moved ' + g + ' min: ' + T(t) + ' ' + k.slice(0, 150).replace(/\n/g, ' / ')));
   console.log('calendar the same at the end: ' + (JSON.stringify(before.calendar) === JSON.stringify(after.calendar)) + ' (' + after.calendar.length + ' invites) · failed: ' + (before.failed || 'never') + ' / ' + (after.failed || 'never'));
   console.log('day   old: full looks calReads reads   new: full looks calReads reads');

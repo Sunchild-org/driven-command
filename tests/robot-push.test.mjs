@@ -18,7 +18,7 @@ const hm = pad(soon.getHours()) + ':' + pad(soon.getMinutes());
 const db = {
   settings: { teams: [] },
   members: [
-    doc('members', 'owner@x.com', { name: 'Samson', email: 'owner@x.com', role: 'owner' }),
+    doc('members', 'owner@x.com', { name: 'Chidera', email: 'owner@x.com', role: 'owner' }),
     doc('members', 'ada@x.com', { name: 'Ada Obi', email: 'ada@x.com', role: 'director' })
   ],
   prayers: [doc('prayers', 'p1', { date, start: hm, end: '', title: 'Daily prayer', host: '', leads: [{ name: 'Ada', start: hm, end: '' }] })],
@@ -118,7 +118,7 @@ fcmAnswer = (m) => (m.token === 'tok-old' ? { code: 404, text: '{"error":{"statu
 runRobot();
 t('a gone phone is remembered and skipped from now on', props['x:dev-old'] === 'tok-old');
 
-db.prayers[0] = doc('prayers', 'p1', { date, start: hm, end: '', title: 'Daily prayer', host: '', leads: [{ name: 'Ada', start: hm, end: '' }, { name: 'Samson', start: hm, end: '' }] });
+db.prayers[0] = doc('prayers', 'p1', { date, start: hm, end: '', title: 'Daily prayer', host: '', leads: [{ name: 'Ada', start: hm, end: '' }, { name: 'Chidera', start: hm, end: '' }] });
 fcmAnswer = () => ({ code: 503, text: 'busy' });
 const beforeBusy = sent.length;
 runRobot();

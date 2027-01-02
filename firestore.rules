@@ -39,11 +39,16 @@ service cloud.firestore {
 
     // A cover is a director or Setman taking a session someone cannot make: it only ADDS one entry to the `covers` map and changes nothing else,
     // so the first to take it keeps it (a second write would be changing or replacing an existing cover).
+    // The cover must name the person saving it: nobody can put someone else down for a session.
     function addsOneCover() {
+      let before = resource.data.get('covers', {});
+      let after = request.resource.data.covers;
+      let added = after.keys().removeAll(before.keys());
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['covers'])
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).addedKeys().size() == 1
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).changedKeys().size() == 0
-        && request.resource.data.covers.diff(resource.data.get('covers', {})).removedKeys().size() == 0;
+        && added.size() == 1
+        && after.diff(before).changedKeys().size() == 0
+        && after.diff(before).removedKeys().size() == 0
+        && after[added[0]].email == myEmail();
     }
 
     match /meta/bootstrap {
@@ -57,7 +62,9 @@ service cloud.firestore {
       allow create: if (signedIn() && em == myEmail() && request.resource.data.role == 'owner' && claiming())
         || (isOwner() && request.resource.data.role != 'owner' && request.resource.data.email == em);
       // Only the owner manages people and roles. A co-owner can read the directory but not change it.
-      allow update: if isOwner();
+      // The owner cannot take away their own role or access by mistake, which would lock everyone out.
+      allow update: if isOwner()
+        && (em != myEmail() || (request.resource.data.role == 'owner' && request.resource.data.get('active', true) != false));
       allow delete: if isOwner() && em != myEmail();
     }
 
@@ -129,10 +136,13 @@ service cloud.firestore {
     match /confirmations/{cid} {
       // a director or Setman may read the "can't make it" answers so they can offer to cover the session (the query must ask for status == 'cant')
       allow read: if full() || (isMember() && resource.data.email == myEmail()) || (doer() && resource.data.status == 'cant');
-      allow create, update: if full()
-        || (isMember() && request.resource.data.email == myEmail()
-            && request.resource.data.keys().hasOnly(['email', 'name', 'progId', 'date', 'itemId', 'item', 'status', 'at'])
-            && request.resource.data.status in ['ready', 'cant']);
+      function isMyAnswer() {
+        return isMember() && request.resource.data.email == myEmail()
+          && request.resource.data.keys().hasOnly(['email', 'name', 'progId', 'date', 'itemId', 'item', 'status', 'at'])
+          && request.resource.data.status in ['ready', 'cant'];
+      }
+      allow create: if full() || isMyAnswer();
+      allow update: if full() || (isMyAnswer() && resource.data.email == myEmail()); // never over someone else's answer
       allow delete: if full();
     }
 

@@ -190,7 +190,7 @@ const HONORIFICS = ['sir', 'ma', 'mr', 'mrs', 'miss', 'bro', 'sis', 'pastor', 'p
 const words = (x) => lower(x).normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter((w) => w.length > 1);
 export const nameTokens = (x) => words(x).filter((w) => !HONORIFICS.includes(w));
 export const titlesIn = (x) => words(x).filter((w) => HONORIFICS.includes(w));
-/** Is this person named in a "who leads" text like "Sir Daniel & Ma Nifemi."? */
+/** Is this person named in a "who leads" text like "Sir Ronald & Ma Kelechi."? */
 /* Each person named must match fully: "Ada" matches Ada Obi, but "Ada Bello" does not match Ada Obi. A short name on either side still matches a longer one,
    but "Sis. Joy Ade" is not "Pastor Ade": a longer name with another title is another person. */
 export const isMeIn = (who, name) => {

@@ -39,7 +39,7 @@ async def main():
         sh=pg.locator('.sheet').last
         await fill(pg,'From',day(20).isoformat(),sh); await fill(pg,'To',day(29).isoformat(),sh)
         await fill(pg,'Starts','22:00',sh); await fill(pg,'Ends','22:30',sh)
-        names=['Nifemi','Ibironke','Demola','Ella','Ore','Feranmi','Praise','Moserere','Fadeyi','Mercy']
+        names=['Kelechi','Ibironke','Demola','Ella','Ore','Segun','Praise','Chinwe','Fadeyi','Mercy']
         lines='\n'.join('%d. %s'%(day(20+i).day,n) for i,n in enumerate(names))
         await fill(pg,'Leads (optional)',lines,sh)
         chk(await sh.get_by_text('By date:').count()==1,'a dated list is read by date')

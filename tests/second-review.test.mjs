@@ -65,7 +65,7 @@ t('a night just ended can still be reopened, for half an hour', ended(1, 5) === 
 t('a list by weekday asks for dates', parseList('Monday Ada\nTuesday Ben', evening).unread.length === 2 && parseList('Sunday Okafor\nBen', evening).leads.length === 2);
 
 /* fourth review */
-t('a longer name with another title is another person', !isMeIn('Sis. Joy Ade', 'Pastor Ade') && isMeIn('Ma Nifemi', 'Sis. Nifemi Ojo') && isMeIn('Bolatito Adebayo', 'Bolatito'));
+t('a longer name with another title is another person', !isMeIn('Sis. Joy Ade', 'Pastor Ade') && isMeIn('Ma Kelechi', 'Sis. Kelechi Ojo') && isMeIn('Yetunde Adebayo', 'Yetunde'));
 t('a mistaken end is noticed, a late night is not', endsWrong('22:00', '21:00') && endsWrong('17:00', '17:00') && !endsWrong('23:30', '00:30') && !endsWrong('17:00', '23:00') && !endsWrong('22:00', '05:00') && !endsWrong('17:00', ''));
 const morning = { start: '2027-01-04', end: '2027-01-08', runOrder: [item(1, '06:00', '08:00')] };
 t('a morning that ended yesterday does not come back today', liveDate(morning, { live: { date: '2027-01-04', started: {}, ended: '08:02' } }, new Date(2027, 0, 5, 8, 10)) === '2027-01-05');

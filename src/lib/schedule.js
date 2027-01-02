@@ -272,8 +272,8 @@ const LOOSE_HEADING = /\b(?:prayers?|fasting|leads|leaders|month|year)\b/i;
 
 /**
  * A schedule written by date, in any of the usual ways:
- *   "1. Nifemi"  "1 Jan Nifemi"  "Fri 1st: Nifemi"  "01/01 Nifemi"  "1.1.27 Nifemi"  "Day 1: Nifemi"
- *   "1 Jan 17:00-19:00 Nifemi, 7-11pm Julius"
+ *   "1. Kelechi"  "1 Jan Kelechi"  "Fri 1st: Kelechi"  "01/01 Kelechi"  "1.1.27 Kelechi"  "Day 1: Kelechi"
+ *   "1 Jan 17:00-19:00 Kelechi, 7-11pm Julius"
  *   or a date on its own line with the leads (and "Host: Tolu") under it.
  * Returns null when no line has a date. Otherwise:
  *   rows       [{ date, names, leads: [{ name, start, end }], host, moderator }]
@@ -375,7 +375,7 @@ export function parseByDate(text, from, to, within) {
 }
 
 /**
- * A list of leads without dates, one line each: "Nifemi", "1. Nifemi & Ada", "5-7pm Sis. Joy".
+ * A list of leads without dates, one line each: "Kelechi", "1. Kelechi & Ada", "5-7pm Sis. Joy".
  * Returns { lines: [[{ name, start, end }]], leads: all of them, host, moderator, unread: [{ line, why }], titles }.
  */
 export function parseList(text, within) {
@@ -385,9 +385,9 @@ export function parseList(text, within) {
   const said = lines.map(weekdaySaid).filter(Boolean);
   const isByWeekday = new Set(said).size > 1 || lines.some((l) => weekdaySaid(l) && /\d/.test(l)); // "Monday Ada", "Tuesday Ben", or "Fri 5-7pm Kay"
   for (const line of lines) {
-    if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Nifemi". If it is a name, put a title before it, such as "Bro"' }); continue; }
+    if (isByWeekday && weekdaySaid(line)) { out.unread.push({ line, why: 'write the date, such as "1 Jan Kelechi". If it is a name, put a title before it, such as "Bro"' }); continue; }
     if (HEADING.test(line) || HEADING_WORDS.test(line) || HOURS_HEADING.test(line) || NOTE_LABEL.test(line)) { out.titles.push(line); continue; }
-    if (DATE_INSIDE.test(line)) { out.unread.push({ line, why: 'the date must come first on the line, such as "1 Jan Nifemi"' }); continue; }
+    if (DATE_INSIDE.test(line)) { out.unread.push({ line, why: 'the date must come first on the line, such as "1 Jan Kelechi"' }); continue; }
     const got = readLine(line.replace(/^\d{1,2}\s*(?:[.)]|-(?!\s*\d))\s*(?!\d)|^\d{1,2}\s+(?=\p{L})(?!\s*(?:am|pm)\b)/iu, ''), within);
     if (got.why) { out.unread.push({ line, why: got.why }); continue; }
     if (waiting && got.leads.length && got.leads.every((l) => !l.start)) got.leads.forEach((l) => Object.assign(l, slot(l.name, waiting)));

@@ -1,6 +1,6 @@
 import { parseByDate, parseList, moveLeads } from '../src/lib/rota.js';
 let seed = +process.argv[2] || 1; const R = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648; const pick = (a) => a[Math.floor(R() * a.length)];
-const M = ['Jan','January','jan','JAN'], N = ['Ada Obi','Ben Eze','Sis. Joy Ade','Pastor Tunde','Bro Femi','Nifemi','Ma Bola','Dr. Kay Okoro','Oluwaṣeun','Chidi Nna-Emeka',"O'Brien Uche",'Bisi'];
+const M = ['Jan','January','jan','JAN'], N = ['Ada Obi','Ben Eze','Sis. Joy Ade','Pastor Tunde','Bro Femi','Kelechi','Ma Bola','Dr. Kay Okoro','Oluwaṣeun','Chidi Nna-Emeka',"O'Brien Uche",'Bisi'];
 const W = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const pad = (n) => String(n).padStart(2, '0'); const ord = (n) => n + (n > 3 && n < 21 ? 'th' : ['th','st','nd','rd'][n % 10] || 'th');
 const h12 = (h) => (h % 12 || 12);

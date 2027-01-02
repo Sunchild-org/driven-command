@@ -499,7 +499,7 @@
   }
   var timed = (kind, s) => ({ id: kind + "|" + s.key + "|" + s.at, old: kind + "|" + (s.oldKey || s.key) });
   var askIdOf = (key, date) => "ask|" + key + "|" + date;
-  var askOf = (s) => ({ id: askIdOf(s.key, s.date), old: "ask|" + (s.oldKey || s.key), oldFrom: askTime(s.at) - CHANGE_WINDOW });
+  var askOf = (s) => ({ id: askIdOf(s.key, s.date), old: "ask|" + s.key, oldFrom: askTime(s.at) - CHANGE_WINDOW });
   var without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
   var doing = (s) => (s.isHost ? "hosting " : "leading ") + s.event;
   function sessionAlerts(ctx) {

@@ -216,7 +216,7 @@ const timed = (kind, s) => ({ id: kind + '|' + s.key + '|' + s.at, old: kind + '
  * `oldFrom` is how far back an ask under the old id still counts as this one.
  */
 const askIdOf = (key, date) => 'ask|' + key + '|' + date;
-const askOf = (s) => ({ id: askIdOf(s.key, s.date), old: 'ask|' + (s.oldKey || s.key), oldFrom: askTime(s.at) - CHANGE_WINDOW });
+const askOf = (s) => ({ id: askIdOf(s.key, s.date), old: 'ask|' + s.key, oldFrom: askTime(s.at) - CHANGE_WINDOW });
 
 const without = (list, ...emails) => list.filter((e) => e && !emails.includes(e));
 

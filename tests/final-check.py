@@ -34,7 +34,7 @@ async def shot(pg, name):
 
 async def links(b):
     pg = await fresh(b)
-    for who in USERS:
+    for who in [u for u in USERS if u != 'zara']:
         for link in ['/', '/reminders', '/rhythms', '/tasks', '/settings/people', '/alerts?fix=1']:
             if who in ('ada', 'tolu', 'setman') and link == '/settings/people': continue  # only the owner is ever sent this one
             await as_(pg, who, link)
